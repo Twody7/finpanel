@@ -32,6 +32,7 @@ import httpx
 from finpanel.modules.investments.exchange.provider import (
     ExchangeAuthError,
     ExchangeBalance,
+    ExchangeNonceRejected,
     ExchangePermissionError,
     ExchangeRateLimited,
     ExchangeUnavailable,
@@ -51,6 +52,7 @@ _AUTH = frozenset({"EAPI:Invalid key", "EAPI:Invalid signature"})
 _PERMISSION = frozenset({"EGeneral:Permission denied"})
 _RATE = frozenset({"EAPI:Rate limit exceeded", "EGeneral:Too many requests"})
 _THROTTLED = "EService:Throttled"
+_NONCE = frozenset({"EAPI:Invalid nonce"})
 
 # Fiat Kraken holds as cash. Anything else is a coin (or an unknown asset).
 FIAT = frozenset({"EUR", "USD", "GBP", "CAD", "JPY", "CHF", "AUD"})
@@ -119,6 +121,8 @@ def _raise_for(errors: list[str]) -> None:
         raise ExchangeAuthError("Kraken refused the key")
     if any(e in _PERMISSION for e in errors):
         raise ExchangePermissionError("The key may not query funds")
+    if any(e in _NONCE for e in errors):
+        raise ExchangeNonceRejected("Kraken refused the request's nonce")
     if any(e in _RATE or e.startswith(_THROTTLED) for e in errors):
         raise ExchangeRateLimited(_retry_at(errors))
     # Kraken's codes name no account data, but none is kept: a code it adds later is still

@@ -1,4 +1,5 @@
-"""Investments and children's savings come back whole from a backup: the daily `backup.run`
+"""Investments (Kraken's stored key and entries too) and children's savings come back whole
+from a backup: the daily `backup.run`
 writes them, `restore.restore` puts them back, row for row (Task 16c).
 
 Every table is compared in PostgreSQL's own text form of the row, so a Numeric keeps its
@@ -15,12 +16,15 @@ from pathlib import Path
 
 from sqlalchemy import select, text
 
+from finpanel.core import crypto
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.master_key import MasterKey
 from finpanel.modules.backup import restore
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household, HouseholdChild
+from finpanel.modules.investments.exchange.service import AAD as KRAKEN_AAD
 from finpanel.modules.investments.models import (
+    ExchangeConnection,
     FxRate,
     Holding,
     Instrument,
@@ -47,6 +51,7 @@ MakeDb = Callable[[], Awaitable[str]]
 TABLES = (
     "household_child",
     "account",
+    "exchange_connection",
     "instrument",
     "instrument_logo",
     "holding",
@@ -59,6 +64,9 @@ TABLES = (
 # An invented PNG: the signature, then bytes that cover every value a byte can take.
 LOGO = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
 AV_KEY = "invented-av-key-5678"
+# An invented Kraken key and private key, stored encrypted as the connect stores them.
+KRAKEN_KEY = "INVENTEDkrakenKEY0123456789abcdefghijklmnopqrstuvwxyzAB"
+KRAKEN_SECRET = base64.b64encode(b"an invented kraken private key").decode()
 
 
 async def _seed_investments(url: str) -> None:
@@ -88,7 +96,14 @@ async def _seed_investments(url: str) -> None:
                 currency="EUR",
                 owner_child_id=child.id,
             )
-            s.add_all([broker, childs])
+            kraken = Account(
+                household_id=hid,
+                kind="exchange",
+                provider_name="Kraken",
+                display_name="Invented Kraken",
+                currency="EUR",
+            )
+            s.add_all([broker, childs, kraken])
             etf = Instrument(
                 household_id=hid,
                 kind="etf",
@@ -125,6 +140,20 @@ async def _seed_investments(url: str) -> None:
                     ),
                 ]
             )
+            data_key = await DataKeyProvider(base64.b64decode(MASTER_KEY)).get(s)
+            s.add(
+                ExchangeConnection(
+                    account_id=kraken.id,
+                    provider="kraken",
+                    key_encrypted=crypto.encrypt(data_key, KRAKEN_KEY.encode(), KRAKEN_AAD),
+                    secret_encrypted=crypto.encrypt(data_key, KRAKEN_SECRET.encode(), KRAKEN_AAD),
+                    status="active",
+                )
+            )
+            at_kraken = Holding(
+                account_id=kraken.id, instrument_id=coin.id, source="exchange", exchange_asset="IVC"
+            )
+            s.add(at_kraken)
             held = Holding(account_id=broker.id, instrument_id=etf.id, source="manual")
             held_coin = Holding(account_id=broker.id, instrument_id=coin.id, source="manual")
             in_name = Holding(account_id=childs.id, instrument_id=etf.id, source="manual")
@@ -177,6 +206,13 @@ async def _seed_investments(url: str) -> None:
                         units=Decimal("2.0000000000"),
                         price=Decimal("99.9000000000"),
                         source="manual",
+                    ),
+                    LedgerEntry(
+                        holding_id=at_kraken.id,
+                        day=date(2026, 7, 1),
+                        type="opening",
+                        units=Decimal("0.4200000000"),
+                        source="kraken",
                     ),
                     LedgerEntry(
                         holding_id=held.id,
@@ -269,7 +305,7 @@ async def _change_everything(url: str) -> None:
             await c.execute(
                 text(
                     "truncate ledger_entry, holding, instrument_logo, price, instrument, fx_rate,"
-                    " valuation_snapshot, investment_month_close"
+                    " valuation_snapshot, investment_month_close, exchange_connection"
                 )
             )
             await c.execute(text("update account set owner_child_id = null"))
@@ -294,11 +330,12 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
     # Each table holds what was seeded, so an empty table can't pass as equal.
     assert {table: len(rows) for table, rows in before.items()} == {
         "household_child": 1,
-        "account": 2,
+        "account": 3,
+        "exchange_connection": 1,
         "instrument": 2,
         "instrument_logo": 2,
-        "holding": 3,
-        "ledger_entry": 6,
+        "holding": 4,
+        "ledger_entry": 7,
         "price": 2,
         "fx_rate": 2,
         "valuation_snapshot": 2,
@@ -338,6 +375,7 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
             assert [str(u) for u in units] == [
                 "-0.2500000000",
                 "0.0012345670",
+                "0.4200000000",
                 "0.5000000000",
                 "1.2500000000",
                 "2.0000000000",
@@ -365,6 +403,18 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
             ]
 
             keys = DataKeyProvider(base64.b64decode(MASTER_KEY))
+            # Kraken's key still opens with the restored data key, and only as Kraken's.
+            stored = (await s.execute(select(ExchangeConnection))).scalar_one()
+            data_key = await keys.get(s)
+            assert crypto.decrypt(data_key, stored.key_encrypted, KRAKEN_AAD) == KRAKEN_KEY.encode()
+            assert (
+                crypto.decrypt(data_key, stored.secret_encrypted, KRAKEN_AAD)
+                == KRAKEN_SECRET.encode()
+            )
+            kraken_units = (
+                await s.execute(select(LedgerEntry.units).where(LedgerEntry.source == "kraken"))
+            ).scalar_one()
+            assert str(kraken_units) == "0.4200000000"
             settings = SettingsService(s, keys)
             assert "children" in await settings.get("navigation.enabled_pages")
             assert await settings.get("investments.fetch_logos") is False

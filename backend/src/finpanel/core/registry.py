@@ -394,6 +394,11 @@ account_owner_changing = AccountOwnerChangingRegistry()
 # (job name, account id): one targeted run of that job, queued with {"account_id": ...}.
 ExternalSyncTarget = tuple[str, uuid.UUID]
 ExternalSyncTargets = Callable[["AsyncSession", uuid.UUID], Awaitable[list[ExternalSyncTarget]]]
+# (session, account ids) -> each such account's connection status ("active", "failed", or
+# "revoked" once disconnected), for the accounts the module syncs.
+ExternalConnectionStatus = Callable[
+    ["AsyncSession", list[uuid.UUID]], Awaitable[dict[uuid.UUID, str]]
+]
 
 
 class ExternalSyncRegistry:
@@ -410,9 +415,19 @@ class ExternalSyncRegistry:
 
     def __init__(self) -> None:
         self._items: dict[str, ExternalSyncTargets] = {}
+        self._statuses: dict[str, ExternalConnectionStatus] = {}
 
-    def register(self, name: str, targets: ExternalSyncTargets) -> None:
+    def register(
+        self,
+        name: str,
+        targets: ExternalSyncTargets,
+        connection_status: ExternalConnectionStatus | None = None,
+    ) -> None:
+        """`connection_status` says, for the accounts the module syncs, how their link stands:
+        banking shows it as the account's `connection_status`, as it does a bank's."""
         self._items[name] = targets
+        if connection_status is not None:
+            self._statuses[name] = connection_status
 
     def names(self) -> list[str]:
         return list(self._items)
@@ -423,6 +438,16 @@ class ExternalSyncRegistry:
         out: list[ExternalSyncTarget] = []
         for targets in self._items.values():
             out.extend(await targets(session, household_id))
+        return out
+
+    async def connection_statuses(
+        self, session: AsyncSession, account_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        out: dict[uuid.UUID, str] = {}
+        if not account_ids:
+            return out
+        for status in self._statuses.values():
+            out.update(await status(session, account_ids))
         return out
 
 

@@ -8,6 +8,7 @@ invented. Every test lists `household` before `db` (see test_ledger.py).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import uuid
@@ -15,11 +16,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +37,7 @@ from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.exchange.provider import (
     ExchangeAuthError,
     ExchangeBalance,
+    ExchangeNonceRejected,
     ExchangePermissionError,
     ExchangeRateLimited,
     ExchangeUnavailable,
@@ -125,17 +128,18 @@ async def _connect(
     name: str = "Kraken",
     key: str = KEY,
 ) -> Account:
+    """Connect (which only queues the first sync, Ruling 103 M8), then run that sync here."""
     connected = await exchange.connect(
         db,
         keys,
-        svc,
-        pricing,
         ACTOR,
         household.id,
         display_name=name,
         key=SecretStr(key),
         secret=SecretStr(SECRET),
     )
+    assert connected.sync_run.payload == {"account_id": str(connected.account_id)}
+    await exchange.sync_account(db, keys, svc, pricing, connected.account_id)
     return await banking.get_account(db, connected.account_id, household.id)
 
 
@@ -294,7 +298,7 @@ async def test_with_no_fiat_the_account_is_in_the_base_currency(
     assert account.currency == household.base_currency == "EUR"
     assert account.last_sync_status == "ok" and account.last_sync_error is None
 
-    fake_exchange.balances = balances(ZUSD="5", ZEUR="1", XXBT="0.1")
+    fake_exchange.balances = balances(ZUSD="5", ZEUR="1", XXBT="0.3")
     other = await _connect(db, keys, svc, pricing, household, name="Kraken 2", key=KEY + "2")
     assert other.currency == "USD"
 
@@ -569,23 +573,28 @@ async def test_a_kraken_entry_cant_be_deleted_undone_or_restored(
         await ledger.undo_save(db, ACTOR, household.id, [entry.id])
     holding = await db.get(Holding, entry.holding_id)
     assert holding is not None
-    payload = DeletedEntry(
-        id=uuid.uuid4(),
-        holding_id=holding.id,
-        account_id=kraken.id,
-        instrument_id=holding.instrument_id,
-        owner_child_id=None,
-        day=TODAY,
-        type="adjust",
-        units=Decimal("1"),
-        price=None,
-        fees=None,
-        cash_amount=None,
-        cash_currency=None,
-        source="kraken",
-        external_id=None,
-        note=None,
-    )
+    fields: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "holding_id": holding.id,
+        "account_id": kraken.id,
+        "instrument_id": holding.instrument_id,
+        "owner_child_id": None,
+        "day": TODAY,
+        "type": "adjust",
+        "units": Decimal("1"),
+        "price": None,
+        "fees": None,
+        "cash_amount": None,
+        "cash_currency": None,
+        "source": "kraken",
+        "external_id": None,
+        "note": None,
+    }
+    # No undo ever carries a Kraken entry (none is deleted): its source is refused outright,
+    # never taken from the client (Ruling 103).
+    with pytest.raises(ValidationError):
+        DeletedEntry(**fields)
+    payload = DeletedEntry(**{**fields, "source": "manual"})
     with pytest.raises(Conflict) as restored:
         await ledger.restore_entry(db, ACTOR, household.id, payload)
     assert restored.value.detail == "Kraken's units come from Kraken"
@@ -724,15 +733,17 @@ async def test_the_key_and_secret_are_stored_encrypted_and_never_returned_or_log
 
     r = await _post_connect(logged_in)
     assert r.status_code == 201, r.text
-    body = r.json()
+    body = r.json()["account"]
     assert body["kind"] == "exchange" and body["provider_name"] == "Kraken"
-    assert body["balance"]["amount"] == "10.0000"
+    assert body["connection_status"] == "active"
     assert fake_exchange.keys == [(KEY, SECRET)]
     account_id = uuid.UUID(body["id"])
 
-    # A sync, and a key refused later: neither logs it either.
+    # The first sync, as queued, and a key refused later: neither logs it either.
     ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
-    await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)})
+    await exchange_jobs.kraken_sync(ctx, r.json()["sync_run"]["payload"])
+    synced = (await logged_in.get("/api/v1/accounts")).json()[0]
+    assert synced["balance"]["amount"] == "10.0000"
     fake_exchange.error = ExchangeAuthError("Kraken refused the key")
     await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)})
     refused = await _post_connect(logged_in, key=KEY + "x", name="Again")
@@ -788,10 +799,16 @@ async def test_disconnect_forgets_the_key_only(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
 ) -> None:
     fake_exchange.balances = balances(ZEUR="10", XXBT="0.25")
-    account_id = (await _post_connect(logged_in)).json()["id"]
+    connected = (await _post_connect(logged_in)).json()
+    account_id = connected["account"]["id"]
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    await exchange_jobs.kraken_sync(ctx, connected["sync_run"]["payload"])
 
     r = await logged_in.delete(f"{BASE}/kraken/{account_id}", headers=await _csrf(logged_in))
     assert r.status_code == 204
+    # Shown as a disconnected link, as a bank's revoked one is (Ruling 104 B1).
+    (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert listed["connection_status"] == "revoked"
     async with _committed(app) as s:
         count = (await s.execute(select(func.count()).select_from(ExchangeConnection))).scalar_one()
         assert count == 0
@@ -845,7 +862,7 @@ async def test_refresh_prices_queues_each_kraken_sync_too(
     """The Investments ↻ refreshes Kraken with the prices, within the same five minutes
     (Ruling 96)."""
     fake_exchange.balances = balances(XXBT="0.25")
-    account_id = (await _post_connect(logged_in)).json()["id"]
+    account_id = (await _post_connect(logged_in)).json()["account"]["id"]
 
     r = await logged_in.post(f"{BASE}/prices/refresh", headers=await _csrf(logged_in))
     assert r.status_code == 202, r.text
@@ -872,7 +889,7 @@ async def test_the_sync_job_records_how_it_went_on_the_account(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
 ) -> None:
     fake_exchange.balances = balances(ZEUR="10", XXBT="0.25")
-    account_id = uuid.UUID((await _post_connect(logged_in)).json()["id"])
+    account_id = uuid.UUID((await _post_connect(logged_in)).json()["account"]["id"])
     ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
 
     fake_exchange.balances = balances(ZEUR="12", XXBT="0.5")
@@ -889,6 +906,8 @@ async def test_the_sync_job_records_how_it_went_on_the_account(
     fake_exchange.error = ExchangeAuthError("Kraken refused the key")
     out = await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)})
     assert out["by_status"] == {"credentials": 1}
+    # As bank sync's run says it, for the page following it (Ruling 104 B2).
+    assert out["failures"] == [{"account_id": str(account_id), "status": "credentials"}]
     async with _committed(app) as s:
         account = await s.get(Account, account_id)
         connection = (await s.execute(select(ExchangeConnection))).scalar_one()
@@ -897,11 +916,35 @@ async def test_the_sync_job_records_how_it_went_on_the_account(
     assert account.last_sync_error is not None and "Query Funds" in account.last_sync_error
     assert (connection.status, connection.last_error) == ("failed", account.last_sync_error)
 
+    (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert listed["connection_status"] == "failed"
+
+    # Refused, it isn't asked again (Ruling 103 M2): not by the job, Sync all or the ↻.
+    calls = fake_exchange.calls
+    fake_exchange.error = None
+    assert (await exchange_jobs.kraken_sync(ctx, {}))["synced"] == 0
+    assert (await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)}))["synced"] == 0
+    synced = await logged_in.post("/api/v1/accounts/sync", headers=await _csrf(logged_in))
+    assert synced.json()["runs"] == []
+    refreshed = await logged_in.post(f"{BASE}/prices/refresh", headers=await _csrf(logged_in))
+    assert refreshed.json()["exchange_runs"] == []
+    assert fake_exchange.calls == calls
+
+    # A new key on the same account: its sync runs again.
+    replaced = await logged_in.put(
+        f"{BASE}/kraken/{account_id}",
+        headers=await _csrf(logged_in),
+        json={"key": KEY + "new", "secret": SECRET},
+    )
+    assert replaced.status_code == 202, replaced.text
     # Kraken busy: rate_limited, and the next good run puts it right.
     fake_exchange.error = ExchangeRateLimited()
-    assert (await exchange_jobs.kraken_sync(ctx, {}))["by_status"] == {"rate_limited": 1}
+    out = await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)})
+    assert out["by_status"] == {"rate_limited": 1}
+    assert out["failures"] == [{"account_id": str(account_id), "status": "rate_limited"}]
     fake_exchange.error = None
-    assert (await exchange_jobs.kraken_sync(ctx, {}))["by_status"] == {"ok": 1}
+    out = await exchange_jobs.kraken_sync(ctx, {"account_id": str(account_id)})
+    assert out["by_status"] == {"ok": 1} and out["failures"] == []
     async with _committed(app) as s:
         connection = (await s.execute(select(ExchangeConnection))).scalar_one()
     assert connection.status == "active" and connection.last_error is None
@@ -911,7 +954,7 @@ async def test_the_sync_job_skips_archived_and_unknown_accounts(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
 ) -> None:
     fake_exchange.balances = balances(XXBT="0.25")
-    account_id = uuid.UUID((await _post_connect(logged_in)).json()["id"])
+    account_id = uuid.UUID((await _post_connect(logged_in)).json()["account"]["id"])
     ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
     async with _committed(app) as s:
         account = await s.get(Account, account_id)
@@ -941,3 +984,306 @@ async def test_disconnecting_what_isnt_a_kraken_account_is_not_found(
     for account_id in (cash.id, uuid.uuid4()):
         with pytest.raises(NotFound):
             await exchange.disconnect(db, ACTOR, household.id, account_id)
+
+
+# Replacing a key on the same account (Ruling 100), and what the Accounts tab reads (Ruling 104)
+
+
+async def _put_key(
+    client: httpx.AsyncClient, account_id: str, *, key: str, secret: str = SECRET
+) -> httpx.Response:
+    return await client.put(
+        f"{BASE}/kraken/{account_id}",
+        headers=await _csrf(client),
+        json={"key": key, "secret": secret},
+    )
+
+
+async def _connected(
+    app: FastAPI, client: httpx.AsyncClient, *, key: str = KEY, name: str = "Kraken"
+) -> str:
+    """Connect, and run the first sync the connect queued."""
+    r = await _post_connect(client, key=key, name=name)
+    assert r.status_code == 201, r.text
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    await exchange_jobs.kraken_sync(ctx, r.json()["sync_run"]["payload"])
+    return str(r.json()["account"]["id"])
+
+
+async def _blobs(app: FastAPI) -> list[tuple[bytes, bytes, str]]:
+    async with _committed(app) as s:
+        rows = await s.execute(
+            select(
+                ExchangeConnection.key_encrypted,
+                ExchangeConnection.secret_encrypted,
+                ExchangeConnection.status,
+            ).order_by(ExchangeConnection.created_at)
+        )
+        return [(k, sec, st) for k, sec, st in rows.tuples()]
+
+
+async def test_connect_queues_the_first_sync_instead_of_running_it(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """The key is proven and the account created in the request; its coins are resolved by
+    the queued `investments.kraken_sync` (Ruling 103 M8), whose run the page follows."""
+    fake_exchange.balances = balances(ZUSD="3", XXBT="0.25")
+    r = await _post_connect(logged_in)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    account_id = body["account"]["id"]
+    assert body["account"]["currency"] == "USD"
+    assert body["account"]["balance"] is None
+    assert body["sync_run"]["job_name"] == "investments.kraken_sync"
+    assert body["sync_run"]["status"] == "queued"
+    assert body["sync_run"]["payload"] == {"account_id": account_id}
+    assert fake_exchange.calls == 1
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(LedgerEntry))).scalar_one() == 0
+
+
+async def test_the_accounts_list_says_how_a_kraken_key_stands(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """`connection_status` as for a bank (Ruling 104 B1): active, failed once Kraken refuses
+    the key, revoked once disconnected."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+
+    async def status() -> str:
+        (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+        return str(listed["connection_status"])
+
+    assert await status() == "active"
+    fake_exchange.error = ExchangeAuthError("Kraken refused the key")
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
+    assert await status() == "failed"
+    await logged_in.delete(f"{BASE}/kraken/{account_id}", headers=await _csrf(logged_in))
+    assert await status() == "revoked"
+
+
+async def test_replacing_a_refused_key_keeps_the_account_and_syncs_it_again(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    fake_exchange.balances = balances(ZEUR="10", XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    fake_exchange.error = ExchangeAuthError("Kraken refused the key")
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
+    ((old_key, old_secret, _),) = await _blobs(app)
+
+    fake_exchange.error = None
+    new_key, new_secret = KEY + "rotated", base64.b64encode(b"another invented secret").decode()
+    r = await _put_key(logged_in, account_id, key=new_key, secret=new_secret)
+    assert r.status_code == 202, r.text
+    assert r.json()["job_name"] == "investments.kraken_sync"
+    assert r.json()["payload"] == {"account_id": account_id}
+    assert fake_exchange.keys[-1] == (new_key, new_secret)
+
+    ((key_blob, secret_blob, state),) = await _blobs(app)
+    assert state == "active" and (key_blob, secret_blob) != (old_key, old_secret)
+    async with _committed(app) as s:
+        data_key = await app.state.data_keys.get(s)
+        account = await s.get(Account, uuid.UUID(account_id))
+        assert account is not None
+        assert (account.last_sync_status, account.last_sync_error) == (None, None)
+    assert crypto.decrypt(data_key, key_blob, b"exchange.kraken").decode() == new_key
+    assert crypto.decrypt(data_key, secret_blob, b"exchange.kraken").decode() == new_secret
+    # The same account, holdings and history: the queued sync adds to its ledger.
+    fake_exchange.balances = balances(ZEUR="10", XXBT="0.5")
+    await exchange_jobs.kraken_sync(ctx, r.json()["payload"])
+    async with _committed(app) as s:
+        rows = list((await s.execute(select(LedgerEntry.type).order_by(LedgerEntry.day))).scalars())
+        assert sorted(rows) == ["adjust", "opening"]
+        assert (await s.execute(select(func.count()).select_from(Account))).scalar_one() == 1
+        audits = list((await s.execute(select(AuditLog))).scalars())
+    assert any(a.action == "investments.exchange_key_replaced" for a in audits)
+    # Never sent back, never logged.
+    for text in (r.text, caplog.text, *(str(a.metadata_) for a in audits)):
+        for value in (new_key, new_secret, KEY, SECRET):
+            assert value not in text
+
+
+async def test_a_refused_replacement_leaves_the_old_key_and_status(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    before = await _blobs(app)
+    (listed_before,) = (await logged_in.get("/api/v1/accounts")).json()
+
+    fake_exchange.error = ExchangePermissionError("The key may not query funds")
+    r = await _put_key(logged_in, account_id, key=KEY + "weak")
+    assert r.status_code == 409
+    # Ruling 104 B4: a permission edit keeps the same key, so the next step is Connect again.
+    assert r.json()["detail"] == (
+        "This key can't query funds: tick Query Funds for it on Kraken (and nothing else), "
+        "then Connect again."
+    )
+    fake_exchange.error = ExchangeAuthError("Kraken refused the key")
+    assert (await _put_key(logged_in, account_id, key=KEY + "bad")).status_code == 409
+
+    assert await _blobs(app) == before
+    (listed_after,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert listed_after == listed_before
+
+
+async def test_a_disconnected_kraken_account_connects_again_with_its_history(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """Ruling 104 B3: Replace key on a disconnected account stores the key again on it."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    await logged_in.delete(f"{BASE}/kraken/{account_id}", headers=await _csrf(logged_in))
+    assert await _blobs(app) == []
+
+    r = await _put_key(logged_in, account_id, key=KEY)
+    assert r.status_code == 202, r.text
+    ((_, _, state),) = await _blobs(app)
+    assert state == "active"
+    (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert (listed["id"], listed["connection_status"]) == (account_id, "active")
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(LedgerEntry))).scalar_one() == 1
+
+
+async def test_a_key_another_kraken_account_has_is_refused_with_the_next_step(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """Ruling 104 B5: its own key or another key holding exactly its coins."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    first = await _connected(app, logged_in, key=KEY, name="Main Kraken")
+    fake_exchange.balances = balances(XETH="2")
+    second = await _connected(app, logged_in, key=KEY + "2", name="Second Kraken")
+    calls = fake_exchange.calls
+    expected = (
+        "This key belongs to Main Kraken, connected already. Use a key from this Kraken account."
+    )
+
+    r = await _put_key(logged_in, second, key=KEY)
+    assert (r.status_code, r.json()["detail"]) == (409, expected)
+    assert fake_exchange.calls == calls  # refused before Kraken was asked
+
+    # Another key whose coins are exactly Main Kraken's: the same Kraken account.
+    fake_exchange.balances = balances(XXBT="0.25", ZEUR="5")
+    r = await _put_key(logged_in, second, key=KEY + "3")
+    assert (r.status_code, r.json()["detail"]) == (409, expected)
+    # On connect too.
+    r = await _post_connect(logged_in, key=KEY + "4", name="Third")
+    assert r.status_code == 409 and "Main Kraken" in r.json()["detail"]
+    # Its own key again is fine: re-proved, and its sync queued.
+    fake_exchange.balances = balances(XXBT="0.25")
+    assert (await _put_key(logged_in, first, key=KEY)).status_code == 202
+
+
+async def test_replacing_a_key_is_guarded_and_rate_limited_with_connect(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+) -> None:
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    body = {"key": KEY, "secret": SECRET}
+    assert (await logged_in.put(f"{BASE}/kraken/{account_id}", json=body)).status_code == 403
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as anon:
+        assert (await anon.put(f"{BASE}/kraken/{account_id}", json=body)).status_code == 401
+    # Not a Kraken account of this household's: not found.
+    assert (await _put_key(logged_in, str(uuid.uuid4()), key=KEY)).status_code == 404
+    # One budget with connect: 10 an hour per client, counted before the session and CSRF
+    # checks. The connect and the four tries above took four.
+    fake_exchange.error = ExchangeAuthError("Kraken refused the key")
+    statuses = [(await _put_key(logged_in, account_id, key=KEY)).status_code for _ in range(7)]
+    assert statuses[:6] == [409] * 6 and statuses[6] == 429
+
+
+async def test_a_crossed_nonce_waits_for_the_next_sync(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    fake_exchange.error = ExchangeNonceRejected("Kraken refused the request's nonce")
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    out = await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
+    assert out["by_status"] == {"rate_limited": 1}
+    (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert (
+        listed["last_sync_error"] == "Kraken refused the request's timing: try again in a minute."
+    )
+    assert listed["connection_status"] == "active"
+
+
+async def test_one_sync_of_an_account_at_a_time(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """A second sync of the account waits for the first's commit, then asks Kraken itself: the
+    newest answer is the one written (Ruling 103 M1)."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    calls = fake_exchange.calls
+    async with app.state.session_factory() as holder:
+        # The lock a sync of this account holds from before Kraken is asked to its commit.
+        await exchange._lock_account(holder, uuid.UUID(account_id))
+        waiting = asyncio.create_task(exchange_jobs.kraken_sync(ctx, {"account_id": account_id}))
+        await asyncio.sleep(0.5)
+        assert not waiting.done() and fake_exchange.calls == calls
+        fake_exchange.balances = balances(XXBT="0.75")
+        await holder.commit()
+    out = await asyncio.wait_for(waiting, 10)
+    assert out["by_status"] == {"ok": 1} and fake_exchange.calls == calls + 1
+    async with _committed(app) as s:
+        total = (await s.execute(select(func.sum(LedgerEntry.units)))).scalar_one()
+    assert Decimal(total) == Decimal("0.75")
+
+
+async def test_a_sync_that_fails_midway_writes_nothing_and_the_others_still_sync(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_exchange.balances = balances(ZEUR="1", XXBT="0.25")
+    broken = await _connected(app, logged_in, key=KEY, name="Broken")
+    fake_exchange.balances = balances(ZEUR="2", XETH="2")
+    fine = await _connected(app, logged_in, key=KEY + "2", name="Fine")
+    real = ledger.record_exchange
+
+    async def crash(
+        session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID, *a: Any
+    ) -> Any:
+        if str(account_id) == broken:
+            raise RuntimeError("a bug, after the cash was written")
+        return await real(session, household_id, account_id, *a)
+
+    monkeypatch.setattr(ledger, "record_exchange", crash)
+    fake_exchange.balances = balances(ZEUR="9", XXBT="0.5", XETH="3")
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    out = await exchange_jobs.kraken_sync(ctx, {})
+    assert out["by_status"] == {"error": 1, "ok": 1}
+    assert out["failures"] == [{"account_id": broken, "status": "error"}]
+
+    async with _committed(app) as s:
+        cash = {
+            str(a): amount
+            for a, amount in (
+                await s.execute(
+                    select(AccountBalance.account_id, func.max(AccountBalance.amount)).group_by(
+                        AccountBalance.account_id
+                    )
+                )
+            ).tuples()
+        }
+        broken_account = await s.get(Account, uuid.UUID(broken))
+        fine_account = await s.get(Account, uuid.UUID(fine))
+    # The broken one's cash was rolled back with the rest of its sync; the other synced.
+    assert cash == {broken: Decimal("1.0000"), fine: Decimal("9.0000")}
+    assert broken_account is not None and broken_account.last_sync_status == "error"
+    assert broken_account.last_sync_error == exchange.CRASHED
+    assert fine_account is not None and fine_account.last_sync_status == "ok"

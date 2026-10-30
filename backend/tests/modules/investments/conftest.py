@@ -106,6 +106,12 @@ class FakePriceSource:
             hits.append(Hit(symbol, found.kind, found.name, found.exchange, isin, None))
         return hits
 
+    async def find_coins(self, symbol: str) -> list[Listing]:
+        """`search`'s coins with exactly this ticker, in its order (the fake's market caps): a
+        test that replaces `search` replaces what this finds."""
+        wanted = symbol.strip().upper()
+        return [x for x in await self.search(wanted) if x.symbol == wanted]
+
     async def complete(self, hit: Hit) -> Listing | None:
         self._check("complete")
         self.completed.append(hit.yahoo_symbol)

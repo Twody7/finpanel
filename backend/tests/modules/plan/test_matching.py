@@ -360,3 +360,26 @@ async def test_a_double_submit_records_the_balance_once(app: FastAPI, household:
     async with factory() as check:
         rows = {r.account.id: r for r in await banking.list_accounts(check, household.id)}
         assert rows[crypto_id].balance.amount == D("1400")  # type: ignore[union-attr]
+
+
+async def test_a_kraken_destination_never_takes_a_transfer_into_its_cash(
+    household: Household, db: AsyncSession
+) -> None:
+    """A Kraken account's cash is Kraken's (Ruling 94): neither the automatic add of a matched
+    transfer nor the record-balance button moves it."""
+    s = await _confirmed(household, db)
+    kraken = s["crypto"]
+    kraken.kind, kraken.manual_kind, kraken.provider_name = "exchange", None, "Kraken"  # type: ignore[attr-defined]
+    await db.flush()
+    before = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
+    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    await _match(db, household, s["plan"])
+    line = s["crypto_line"]
+    await db.refresh(line)
+    assert line.balance_recorded_at is None  # type: ignore[attr-defined]
+    await matching.set_state(db, household.id, household.id, OCT, line.id, "manual")  # type: ignore[attr-defined]
+    with pytest.raises(Conflict) as refused:
+        await matching.record_balance(db, household.id, household.id, OCT, line.id)  # type: ignore[attr-defined]
+    assert refused.value.detail == "Kraken's cash comes from Kraken"
+    after = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
+    assert after[kraken.id].balance == before[kraken.id].balance  # type: ignore[attr-defined]

@@ -22,6 +22,7 @@ from finpanel.modules.investments.exchange.kraken import KrakenClient, base_asse
 from finpanel.modules.investments.exchange.provider import (
     ExchangeAuthError,
     ExchangeBalance,
+    ExchangeNonceRejected,
     ExchangePermissionError,
     ExchangeRateLimited,
     ExchangeUnavailable,
@@ -236,3 +237,10 @@ def test_the_client_never_shows_its_key_or_secret() -> None:
 )
 def test_kraken_codes_map_to_base_assets(code: str, expected: tuple[str, bool]) -> None:
     assert base_asset(code) == expected
+
+
+async def test_a_crossed_nonce_is_its_own_error_not_kraken_being_down() -> None:
+    """Two signed requests on one key crossing: nothing is wrong, the next try passes."""
+    async with _client(lambda request: _refused("EAPI:Invalid nonce")) as client:
+        with pytest.raises(ExchangeNonceRejected):
+            await client.balances()

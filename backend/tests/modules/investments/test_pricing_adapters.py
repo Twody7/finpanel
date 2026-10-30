@@ -913,9 +913,12 @@ def test_a_quote_without_a_time_zone_is_refused() -> None:
         Quote(Decimal("1"), "EUR", datetime(2026, 10, 23, 12), "yahoo")
 
 
-async def test_coingecko_search_lists_the_highest_market_cap_first() -> None:
-    """A ticker two coins share (an exchange's asset code names only the ticker): the one with
-    the higher market cap (rank 1 is the highest) comes first, coins without a rank last."""
+async def test_coingecko_finds_a_ticker_highest_market_cap_first_and_search_keeps_its_order() -> (
+    None
+):
+    """A ticker two coins share (an exchange's asset code names only the ticker): `find_coins`
+    lists those with exactly that ticker, the higher market cap (rank 1) first and coins
+    without a rank last. The add-a-holding search keeps CoinGecko's own order (Ruling 103)."""
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -923,11 +926,20 @@ async def test_coingecko_search_lists_the_highest_market_cap_first() -> None:
             json={
                 "coins": [
                     _coin("unranked-exc", "Unranked", "EXC", None),
+                    _coin("exc-wrapped", "Wrapped Example", "WEXC", 2),
                     _coin("small-exc", "Small Example", "EXC", 900),
-                    _coin("big-exc", "Big Example", "EXC", 3),
+                    _coin("big-exc", "Big Example", "exc", 3),
                 ]
             },
         )
 
-    listings = await CoinGeckoSource(None, client=_client(handler)).search("EXC")
-    assert [x.coingecko_id for x in listings] == ["big-exc", "small-exc", "unranked-exc"]
+    source = CoinGeckoSource(None, client=_client(handler))
+    found = await source.find_coins("exc")
+    assert [x.coingecko_id for x in found] == ["big-exc", "small-exc", "unranked-exc"]
+    searched = await source.search("EXC")
+    assert [x.coingecko_id for x in searched] == [
+        "unranked-exc",
+        "exc-wrapped",
+        "small-exc",
+        "big-exc",
+    ]

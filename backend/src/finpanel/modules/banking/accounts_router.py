@@ -7,12 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf, settings_service
-from finpanel.core.errors import NotFound
 from finpanel.core.registry import external_sync
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
 from finpanel.modules.banking.jobs import JOB_NAME
-from finpanel.modules.banking.models import AccountBalance
 from finpanel.modules.banking.schemas import (
     AccountDeletionOut,
     AccountOut,
@@ -33,57 +31,6 @@ from finpanel.modules.settings.service import SettingsService
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 
-def _balance_out(row: AccountBalance | None) -> BalanceOut | None:
-    if row is None:
-        return None
-    return BalanceOut(
-        amount=row.amount,
-        currency=row.currency,
-        balance_type=row.balance_type,
-        reference_date=row.reference_date,
-        source=row.source,
-        captured_at=row.captured_at,
-    )
-
-
-def _account_out(row: service.AccountRow) -> AccountOut:
-    a = row.account
-    return AccountOut(
-        id=a.id,
-        kind=a.kind,
-        connection_id=a.connection_id,
-        aspsp_name=row.connection.aspsp_name if row.connection else None,
-        connection_status=row.connection.status if row.connection else None,
-        display_name=a.display_name,
-        provider_name=a.provider_name,
-        product=a.product,
-        # Only the tail: enough to tell two "Current account" rows apart, and nothing more.
-        iban_tail=a.iban[-4:] if a.iban else None,
-        currency=a.currency,
-        manual_kind=a.manual_kind,
-        in_expenses=a.in_expenses,
-        owner_child_id=a.owner_child_id,
-        sync_interval_hours=a.sync_interval_hours,
-        history_days=a.history_days,
-        last_synced_at=a.last_synced_at,
-        last_sync_status=a.last_sync_status,
-        last_sync_error=a.last_sync_error,
-        archived_at=a.archived_at,
-        transaction_count=row.transaction_count,
-        balance=_balance_out(row.balance),
-    )
-
-
-async def account_out(
-    db: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
-) -> AccountOut:
-    """Re-read through the list projection so a mutation answers with the same shape a GET does."""
-    for row in await service.list_accounts(db, household_id, include_archived=True):
-        if row.account.id == account_id:
-            return _account_out(row)
-    raise NotFound("Account not found")
-
-
 @router.get("", response_model=list[AccountOut])
 async def list_(
     include_archived: bool = False,
@@ -91,7 +38,7 @@ async def list_(
     db: AsyncSession = Depends(get_session),
 ) -> list[AccountOut]:
     rows = await service.list_accounts(db, user.household_id, include_archived=include_archived)
-    return [_account_out(r) for r in rows]
+    return [service.account_view(r) for r in rows]
 
 
 @router.post(
@@ -115,7 +62,7 @@ async def create(
         amount=body.amount,
     )
     await db.commit()
-    return await account_out(db, user.household_id, account.id)
+    return await service.account_out(db, user.household_id, account.id)
 
 
 @router.patch("/{account_id}", response_model=AccountOut, dependencies=[Depends(require_csrf)])
@@ -143,7 +90,7 @@ async def patch(
             ),
         )
     await db.commit()
-    return await account_out(db, user.household_id, account_id)
+    return await service.account_out(db, user.household_id, account_id)
 
 
 @router.put(
@@ -157,7 +104,7 @@ async def set_balance(
 ) -> BalanceOut:
     row = await service.set_manual_balance(db, user.id, account_id, user.household_id, body.amount)
     await db.commit()
-    out = _balance_out(row)
+    out = service.balance_out(row)
     assert out is not None
     return out
 
@@ -223,7 +170,7 @@ async def restore(
 ) -> AccountOut:
     await service.restore_account(db, user.id, account_id, user.household_id)
     await db.commit()
-    return await account_out(db, user.household_id, account_id)
+    return await service.account_out(db, user.household_id, account_id)
 
 
 @router.post(

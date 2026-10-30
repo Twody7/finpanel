@@ -1043,7 +1043,8 @@ async def record_exchange(
         target = item.units.quantize(UNITS)
         if target < 0 or target >= MAX_UNITS:
             # Never a negative holding or one too large to store: what was there stays.
-            log.warning("exchange units out of range", extra={"asset": item.asset})
+            # Never what is held (the asset) in a log line: the instrument's id only.
+            log.warning("exchange units out of range", extra={"instrument_id": str(instrument_id)})
             continue
         holding, new = await _exchange_holding(session, account.id, instrument_id, item.asset)
         if new and target == 0:

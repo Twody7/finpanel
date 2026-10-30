@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from finpanel.modules.banking.schemas import AccountOut
 from finpanel.modules.investments.pricing.provider import Listing
 from finpanel.modules.jobs.schemas import JobRunOut
 
@@ -110,7 +111,8 @@ class DeletedEntry(BaseModel):
     fees: Fees | None
     cash_amount: Cash | None
     cash_currency: Currency | None
-    source: Literal["manual", "import_xtb", "import_degiro", "kraken"]
+    # Never "kraken": a Kraken entry is never deleted, so none comes back (Ruling 103).
+    source: Literal["manual", "import_xtb", "import_degiro"]
     external_id: Annotated[str, Field(max_length=80)] | None
     note: Annotated[str, Field(max_length=200)] | None
 
@@ -647,10 +649,34 @@ class KrakenConnectIn(BaseModel):
     @field_validator("key", "secret")
     @classmethod
     def _sized(cls, value: SecretStr) -> SecretStr:
-        plain = value.get_secret_value().strip()
-        if not 1 <= len(plain) <= MAX_KRAKEN_KEY:
-            raise ValueError(f"Paste the whole value: 1 to {MAX_KRAKEN_KEY} characters")
-        return SecretStr(plain)
+        return _sized_secret(value)
+
+
+def _sized_secret(value: SecretStr) -> SecretStr:
+    """Trimmed, and 1 to `MAX_KRAKEN_KEY` characters; still a secret."""
+    plain = value.get_secret_value().strip()
+    if not 1 <= len(plain) <= MAX_KRAKEN_KEY:
+        raise ValueError(f"Paste the whole value: 1 to {MAX_KRAKEN_KEY} characters")
+    return SecretStr(plain)
+
+
+class KrakenKeyIn(BaseModel):
+    """A new key for a Kraken account already there (Ruling 100): secrets, as on connect."""
+
+    key: SecretStr
+    secret: SecretStr
+
+    @field_validator("key", "secret")
+    @classmethod
+    def _sized(cls, value: SecretStr) -> SecretStr:
+        return _sized_secret(value)
+
+
+class KrakenConnectOut(BaseModel):
+    """The Kraken account just connected, and its first sync, queued: the page follows it."""
+
+    account: AccountOut
+    sync_run: JobRunOut
 
 
 class ExchangeRunOut(BaseModel):

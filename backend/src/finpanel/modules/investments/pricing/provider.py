@@ -172,6 +172,14 @@ class PriceSource(Protocol):
     async def aclose(self) -> None: ...
 
 
+class CoinSource(PriceSource, Protocol):
+    """A source that can find a coin by its ticker alone (an exchange's asset code)."""
+
+    async def find_coins(self, symbol: str) -> list[Listing]:
+        """The coins listed under exactly this ticker, the highest market cap first."""
+        ...
+
+
 class ListingSource(PriceSource, Protocol):
     """A source that can search in two steps, so a caller decides which results are worth a
     second request (a broker import's preview, Ruling 87)."""

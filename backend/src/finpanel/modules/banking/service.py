@@ -16,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import account_deleting, account_dependents, account_owner_changing
+from finpanel.core.registry import (
+    account_deleting,
+    account_dependents,
+    account_owner_changing,
+    external_sync,
+)
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
@@ -35,6 +40,7 @@ from finpanel.modules.banking.provider import (
     ProviderError,
     ProviderSession,
 )
+from finpanel.modules.banking.schemas import AccountOut, BalanceOut
 from finpanel.modules.household import service as household_service
 from finpanel.modules.settings.service import DataKeyProvider
 
@@ -593,6 +599,8 @@ class AccountRow:
     balance: AccountBalance | None
     transaction_count: int
     connection: BankConnection | None
+    # For an account another module syncs (Kraken's): its link's status (`external_sync`).
+    external_status: str | None = None
 
 
 async def _latest_balances(
@@ -657,15 +665,73 @@ async def list_accounts(
         if connection_ids
         else {}
     )
+    external = await external_sync.connection_statuses(
+        session, [a.id for a in accounts if a.kind == "exchange"]
+    )
     return [
         AccountRow(
             account=a,
             balance=balances.get(a.id),
             transaction_count=int(counts.get(a.id, 0)),
             connection=connections.get(a.connection_id) if a.connection_id else None,
+            external_status=external.get(a.id),
         )
         for a in accounts
     ]
+
+
+def balance_out(row: AccountBalance | None) -> BalanceOut | None:
+    if row is None:
+        return None
+    return BalanceOut(
+        amount=row.amount,
+        currency=row.currency,
+        balance_type=row.balance_type,
+        reference_date=row.reference_date,
+        source=row.source,
+        captured_at=row.captured_at,
+    )
+
+
+def account_view(row: AccountRow) -> AccountOut:
+    """An account as the API shows it."""
+    a = row.account
+    return AccountOut(
+        id=a.id,
+        kind=a.kind,
+        connection_id=a.connection_id,
+        aspsp_name=row.connection.aspsp_name if row.connection else None,
+        # A bank's consent; for an account another module syncs (Kraken), its key's status.
+        connection_status=row.connection.status if row.connection else row.external_status,
+        display_name=a.display_name,
+        provider_name=a.provider_name,
+        product=a.product,
+        # Only the tail: enough to tell two "Current account" rows apart, and nothing more.
+        iban_tail=a.iban[-4:] if a.iban else None,
+        currency=a.currency,
+        manual_kind=a.manual_kind,
+        in_expenses=a.in_expenses,
+        owner_child_id=a.owner_child_id,
+        sync_interval_hours=a.sync_interval_hours,
+        history_days=a.history_days,
+        last_synced_at=a.last_synced_at,
+        last_sync_status=a.last_sync_status,
+        last_sync_error=a.last_sync_error,
+        archived_at=a.archived_at,
+        transaction_count=row.transaction_count,
+        balance=balance_out(row.balance),
+    )
+
+
+async def account_out(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> AccountOut:
+    """One account through the list projection, so a mutation answers with the same shape a
+    GET does: for another module's route too (Kraken's connect)."""
+    for row in await list_accounts(session, household_id, include_archived=True):
+        if row.account.id == account_id:
+            return account_view(row)
+    raise NotFound("Account not found")
 
 
 @dataclass(frozen=True)
@@ -866,7 +932,7 @@ async def record_sync_result(
     session: AsyncSession,
     account_id: uuid.UUID,
     *,
-    status: str,
+    status: str | None,
     error: str | None,
     synced_at: datetime | None,
 ) -> None:

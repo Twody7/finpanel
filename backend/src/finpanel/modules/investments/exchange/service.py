@@ -45,6 +45,7 @@ from finpanel.modules.investments.exchange.provider import (
     ExchangeBalance,
     ExchangeClient,
     ExchangeError,
+    ExchangeNonceRejected,
     ExchangePermissionError,
     ExchangeRateLimited,
 )
@@ -82,12 +83,17 @@ AUTH_REFUSED = (
 )
 NO_QUERY_FUNDS = (
     "This key can't query funds: tick Query Funds for it on Kraken (and nothing else), then "
-    "paste both parts again."
+    "Connect again."
 )
+NONCE = "Kraken refused the request's timing: try again in a minute."
 UNAVAILABLE = "Kraken isn't answering: try again in a few minutes."
 RATE_LIMITED = "Kraken is limiting requests: try again in a few minutes."
 RATE_LIMITED_UNTIL = "Kraken is limiting requests: try again after {time} UTC."
 ALREADY = "This Kraken key is connected already, to {name}: its coins would count twice."
+# Another key to a Kraken account connected already: its coins are exactly that account's.
+TWIN = "A key to this Kraken account is connected already, to {name}: its coins would count twice."
+# Replacing a key with one another Kraken account of the household already has (Ruling 100).
+BELONGS = "This key belongs to {name}, connected already. Use a key from this Kraken account."
 NOT_KRAKEN = "Account not found"
 NO_RATE = "No exchange rate for {currencies} yet: left out of the cash until there is one."
 NOT_ASKED = "CoinGecko didn't answer about {codes}: they'll be added at the next sync."
@@ -106,6 +112,8 @@ def refusal(exc: ExchangeError) -> AppError:
         return Conflict(AUTH_REFUSED)
     if isinstance(exc, ExchangePermissionError):
         return Conflict(NO_QUERY_FUNDS)
+    if isinstance(exc, ExchangeNonceRejected):
+        return Conflict(NONCE)
     if isinstance(exc, ExchangeRateLimited):
         if exc.retry_at is not None:
             return Conflict(
@@ -120,7 +128,8 @@ def sync_status(exc: ExchangeError) -> str:
     """A failed sync's status, as bank sync names them: a key to replace is `credentials`."""
     if isinstance(exc, ExchangeAuthError | ExchangePermissionError):
         return "credentials"
-    if isinstance(exc, ExchangeRateLimited):
+    if isinstance(exc, ExchangeRateLimited | ExchangeNonceRejected):
+        # Both pass at the next try: nothing to fix.
         return "rate_limited"
     return "error"
 
@@ -370,16 +379,32 @@ def _decrypt(data_key: bytes, blob: bytes) -> str:
     return crypto.decrypt(data_key, blob, AAD).decode()
 
 
-async def _connected_to(
-    session: AsyncSession, keys: DataKeyProvider, household_id: uuid.UUID, key: str
+async def _kraken_account(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> str:
+    """This household's Kraken account's name, or not found: another's is the same answer."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.kind != "exchange":
+        raise NotFound(NOT_KRAKEN)
+    return account.display_name
+
+
+async def _key_holder(
+    session: AsyncSession,
+    keys: DataKeyProvider,
+    household_id: uuid.UUID,
+    key: str,
+    *,
+    besides: uuid.UUID | None = None,
 ) -> str | None:
-    """The name of the household's account this key is connected to already, if any."""
+    """The name of the household's Kraken account (other than `besides`) this key is stored
+    for already, if any. Compared in constant time."""
     names = await banking.account_names(session, household_id)
     rows = (
         await session.execute(
             select(ExchangeConnection.account_id, ExchangeConnection.key_encrypted).where(
                 ExchangeConnection.provider == PROVIDER,
-                ExchangeConnection.account_id.in_(list(names)),
+                ExchangeConnection.account_id.in_([a for a in names if a != besides]),
             )
         )
     ).tuples()
@@ -394,17 +419,82 @@ async def _connected_to(
     return None
 
 
+def _coins(balances: list[ExchangeBalance]) -> dict[str, Decimal]:
+    """What a key holds in coins, by base asset, without the nothing-held ones."""
+    out: dict[str, Decimal] = defaultdict(Decimal)
+    for item in balances:
+        symbol, is_fiat = base_asset(item.asset)
+        if not is_fiat:
+            out[symbol] += item.units
+    return {k: v.quantize(ledger.UNITS) for k, v in out.items() if v.quantize(ledger.UNITS) != 0}
+
+
+async def _same_coins_as(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    balances: list[ExchangeBalance],
+    *,
+    besides: uuid.UUID | None = None,
+) -> str | None:
+    """The name of another connected Kraken account holding exactly these coins now: a second
+    key to the same Kraken account, whose coins would count twice. None when the key holds no
+    coins (nothing to tell them apart by)."""
+    coins = _coins(balances)
+    if not coins:
+        return None
+    names = await banking.account_names(session, household_id)
+    others = [
+        a
+        for a in (
+            await session.execute(
+                select(ExchangeConnection.account_id).where(
+                    ExchangeConnection.account_id.in_([a for a in names if a != besides])
+                )
+            )
+        ).scalars()
+    ]
+    for account_id in others:
+        rows = (
+            await session.execute(
+                select(Holding.exchange_asset, func.sum(LedgerEntry.units))
+                .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
+                .where(Holding.account_id == account_id, Holding.source == "exchange")
+                .group_by(Holding.exchange_asset)
+            )
+        ).tuples()
+        held = {asset or "": Decimal(units) for asset, units in rows if units != 0}
+        if held == coins:
+            return names[account_id]
+    return None
+
+
+async def _prove(key: str, secret: str) -> list[ExchangeBalance]:
+    """One `BalanceEx` call; a refusal is said plainly, never naming the key."""
+    try:
+        return await _balances(key, secret)
+    except ExchangeError as exc:
+        log.info("kraken key refused", extra={"error": type(exc).__name__})
+        raise refusal(exc) from None
+
+
+async def queue_sync(session: AsyncSession, account_id: uuid.UUID) -> JobRunOut:
+    """The account's sync, queued, or the one already queued or running. Flushes."""
+    run = (await jobs_service.active_runs_by(session, JOB_NAME, "account_id")).get(str(account_id))
+    if run is None:
+        run = await jobs_service.enqueue(session, JOB_NAME, {"account_id": str(account_id)})
+    return jobs_service.run_out(run)
+
+
 @dataclass(frozen=True)
 class Connected:
     account_id: uuid.UUID
-    result: ApplyResult
+    # The first sync, queued: the page follows it to its end.
+    sync_run: JobRunOut
 
 
 async def connect(
     session: AsyncSession,
     keys: DataKeyProvider,
-    settings: SettingsService,
-    pricing: Pricing,
     actor_id: uuid.UUID,
     household_id: uuid.UUID,
     *,
@@ -412,43 +502,19 @@ async def connect(
     key: SecretStr,
     secret: SecretStr,
 ) -> Connected:
-    """Prove the key with one `BalanceEx` call, then store it encrypted, create the Kraken
-    account and apply its first balances. Any refusal comes before anything is written. The
-    key and secret stay `SecretStr` until here, and are unwrapped only to sign and to encrypt.
-    Flushes; the caller commits, then prices the new coins (`price_new`)."""
-    return await _connect(
-        session,
-        keys,
-        settings,
-        pricing,
-        actor_id,
-        household_id,
-        display_name=display_name,
-        key=key.get_secret_value(),
-        secret=secret.get_secret_value(),
-    )
-
-
-async def _connect(
-    session: AsyncSession,
-    keys: DataKeyProvider,
-    settings: SettingsService,
-    pricing: Pricing,
-    actor_id: uuid.UUID,
-    household_id: uuid.UUID,
-    *,
-    display_name: str,
-    key: str,
-    secret: str,
-) -> Connected:
-    already = await _connected_to(session, keys, household_id, key)
+    """Prove the key with one `BalanceEx` call, then store it encrypted and create the Kraken
+    account, and queue its first sync (`investments.kraken_sync`): coins are resolved in the
+    worker, never while the request waits. Any refusal comes before anything is written. The
+    key and secret stay `SecretStr` until here, unwrapped only to sign and to encrypt.
+    Flushes; the caller commits."""
+    plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
+    already = await _key_holder(session, keys, household_id, plain_key)
     if already is not None:
         raise Conflict(ALREADY.format(name=already))
-    try:
-        balances = await _balances(key, secret)
-    except ExchangeError as exc:
-        log.info("kraken key refused", extra={"error": type(exc).__name__})
-        raise refusal(exc) from None
+    balances = await _prove(plain_key, plain_secret)
+    twin = await _same_coins_as(session, household_id, balances)
+    if twin is not None:
+        raise Conflict(TWIN.format(name=twin))
     fiats = [symbol for symbol, is_fiat in (base_asset(b.asset) for b in balances) if is_fiat]
     currency = (
         fiats[0] if fiats else (await household_service.require_household(session)).base_currency
@@ -465,41 +531,84 @@ async def _connect(
         ExchangeConnection(
             account_id=account.id,
             provider=PROVIDER,
-            key_encrypted=_encrypt(data_key, key),
-            secret_encrypted=_encrypt(data_key, secret),
+            key_encrypted=_encrypt(data_key, plain_key),
+            secret_encrypted=_encrypt(data_key, plain_secret),
             status="active",
         )
     )
     await session.flush()
-    result = await apply_balances(session, settings, pricing, account.id, household_id, balances)
-    await _mark_synced(session, account.id, result)
     await audit(
         session,
         "investments.exchange_connected",
         actor_user_id=actor_id,
         target_type="account",
         target_id=str(account.id),
-        # Ids and counts only: never the key, the secret or what is held.
-        metadata={"provider": PROVIDER, "holdings": result.holdings},
+        # Ids only: never the key, the secret or what is held.
+        metadata={"provider": PROVIDER},
+    )
+    return Connected(account.id, await queue_sync(session, account.id))
+
+
+async def replace_key(
+    session: AsyncSession,
+    keys: DataKeyProvider,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    key: SecretStr,
+    secret: SecretStr,
+) -> JobRunOut:
+    """Put a new key on the same Kraken account (Ruling 100), its holdings, entries and history
+    kept; on a disconnected one, connect it again. One `BalanceEx` call proves the key first:
+    any refusal leaves the old key and the account's status as they were. A key another of the
+    household's Kraken accounts has (the same key, or one holding exactly its coins) is
+    refused. The account's `credentials` is cleared and its sync queued. Flushes; the caller
+    commits."""
+    await _kraken_account(session, household_id, account_id)
+    plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
+    holder = await _key_holder(session, keys, household_id, plain_key, besides=account_id)
+    if holder is not None:
+        raise Conflict(BELONGS.format(name=holder))
+    balances = await _prove(plain_key, plain_secret)
+    twin = await _same_coins_as(session, household_id, balances, besides=account_id)
+    if twin is not None:
+        raise Conflict(BELONGS.format(name=twin))
+    data_key = await keys.get(session)
+    blobs = {
+        "key_encrypted": _encrypt(data_key, plain_key),
+        "secret_encrypted": _encrypt(data_key, plain_secret),
+        "status": "active",
+        "last_error": None,
+    }
+    updated = await session.execute(
+        update(ExchangeConnection)
+        .where(ExchangeConnection.account_id == account_id)
+        .values(**blobs)
+        .returning(ExchangeConnection.id)
+    )
+    reconnected = updated.first() is None
+    if reconnected:
+        session.add(ExchangeConnection(account_id=account_id, provider=PROVIDER, **blobs))
+    await banking.record_sync_result(session, account_id, status=None, error=None, synced_at=None)
+    await audit(
+        session,
+        "investments.exchange_key_replaced",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account_id),
+        metadata={"provider": PROVIDER, "reconnected": reconnected},
     )
     await session.flush()
-    return Connected(account.id, result)
-
-
-async def _kraken_account(
-    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
-) -> None:
-    """This household's Kraken account, or not found: another's is the same answer."""
-    account = await banking.get_account(session, account_id, household_id)
-    if account.kind != "exchange":
-        raise NotFound(NOT_KRAKEN)
+    return await queue_sync(session, account_id)
 
 
 async def disconnect(
     session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, account_id: uuid.UUID
 ) -> None:
     """Forget the key: the connection row only. The account, its cash and its holdings stay,
-    and can be kept, archived or deleted like any other. Flushes; the caller commits."""
+    and can be kept, archived, deleted, or connected again (`replace_key`). Flushes; the caller
+    commits."""
     await _kraken_account(session, household_id, account_id)
     removed = await session.execute(
         delete(ExchangeConnection)
@@ -518,17 +627,33 @@ async def disconnect(
     await session.flush()
 
 
+async def connection_statuses(
+    session: AsyncSession, account_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Each Kraken account's key, as banking shows it (`connection_status`): `active` or
+    `failed` (Kraken refused it) while one is stored, `revoked` once disconnected."""
+    rows = await session.execute(
+        select(ExchangeConnection.account_id, ExchangeConnection.status).where(
+            ExchangeConnection.account_id.in_(account_ids)
+        )
+    )
+    # Not dict(rows): a result has `keys()` (its columns), so dict() would read it as a mapping.
+    stored = {account_id: status for account_id, status in rows.tuples()}
+    return {a: stored.get(a, "revoked") for a in account_ids}
+
+
 # Syncing
 
 
 async def connected_accounts(
     session: AsyncSession, household_id: uuid.UUID | None = None
 ) -> list[uuid.UUID]:
-    """The Kraken accounts with a key, not archived: what the sync walks (one household's, or
-    every household's), oldest first."""
+    """The Kraken accounts with a key Kraken hasn't refused, not archived: what the sync walks
+    (one household's, or every household's), oldest first. A refused key waits for a new one
+    (`replace_key`): asking again with it changes nothing."""
     query = (
         select(ExchangeConnection.account_id)
-        .where(ExchangeConnection.provider == PROVIDER)
+        .where(ExchangeConnection.provider == PROVIDER, ExchangeConnection.status == "active")
         .order_by(ExchangeConnection.created_at, ExchangeConnection.id)
     )
     found = list((await session.execute(query)).scalars())
@@ -556,14 +681,9 @@ async def queue_syncs(
     """Queue each of the household's Kraken accounts' sync, or hand back the one already queued
     or running (Ruling 96: the Investments ↻ refreshes Kraken with the prices). Flushes; the
     caller commits."""
-    active = await jobs_service.active_runs_by(session, JOB_NAME, "account_id")
-    out: list[tuple[uuid.UUID, JobRunOut]] = []
-    for account_id in await connected_accounts(session, household_id):
-        run = active.get(str(account_id))
-        if run is None:
-            run = await jobs_service.enqueue(session, JOB_NAME, {"account_id": str(account_id)})
-        out.append((account_id, jobs_service.run_out(run)))
-    return out
+    return [
+        (a, await queue_sync(session, a)) for a in await connected_accounts(session, household_id)
+    ]
 
 
 @dataclass(frozen=True)
@@ -602,36 +722,43 @@ async def sync_account(
     pricing: Pricing,
     account_id: uuid.UUID,
 ) -> Synced | None:
-    """Sync one Kraken account: ask Kraken, then apply what it says. A refusal or no answer is
+    """Sync one Kraken account: ask Kraken, then apply what it says. One sync of an account at
+    a time (`_lock_account`, held from before Kraken is asked to the commit): a second waits,
+    then asks Kraken itself, so the newest answer is the one written. A refusal or no answer is
     recorded on the account (and a refused key on its connection) the way bank sync records
-    one, leaving `last_synced_at` where it was. None when there is nothing to sync (no key, an
-    archived or deleted account). Commits."""
+    one, leaving `last_synced_at` where it was. None when there is nothing to sync (no key, a
+    refused one, an archived or deleted account). Commits."""
+    await _lock_account(session, account_id)
     account = await banking.find_account(session, account_id)
-    blobs = (
+    connection = (
         await session.execute(
-            select(ExchangeConnection.key_encrypted, ExchangeConnection.secret_encrypted).where(
-                ExchangeConnection.account_id == account_id
-            )
+            select(
+                ExchangeConnection.key_encrypted,
+                ExchangeConnection.secret_encrypted,
+                ExchangeConnection.status,
+            ).where(ExchangeConnection.account_id == account_id)
         )
     ).one_or_none()
     if account is None or account.kind != "exchange" or account.archived_at is not None:
+        await session.commit()
         return None
-    if blobs is None:
+    if connection is None or connection.status != "active":
+        await session.commit()
         return None
     household_id = account.household_id
     data_key = await keys.get(session)
     try:
-        key, secret = (_decrypt(data_key, blob) for blob in blobs)
+        key = _decrypt(data_key, connection.key_encrypted)
+        secret = _decrypt(data_key, connection.secret_encrypted)
     except crypto.DecryptionError:
         # Stored under another data key: only a new key helps.
         log.warning("kraken key unreadable", extra={"account_id": str(account_id)})
         await banking.record_sync_result(
             session, account_id, status="credentials", error=AUTH_REFUSED, synced_at=None
         )
+        await _connection_state(session, account_id, "failed", AUTH_REFUSED)
         await session.commit()
         return Synced(account_id, "credentials")
-    # Nothing is held while Kraken is asked.
-    await session.commit()
     try:
         balances = await _balances(key, secret)
     except ExchangeError as exc:
@@ -649,7 +776,6 @@ async def sync_account(
         return Synced(account_id, status)
     result = await apply_balances(session, settings, pricing, account_id, household_id, balances)
     status = await _mark_synced(session, account_id, result)
-    await _connection_state(session, account_id, "active", None)
     await session.commit()
     await price_new(session, pricing, household_id, result.new_instruments)
     return Synced(account_id, status, result)

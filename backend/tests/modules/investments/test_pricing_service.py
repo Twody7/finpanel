@@ -389,7 +389,7 @@ async def test_find_coin_takes_the_first_coin_with_the_ticker_from_coingecko_alo
     svc: SettingsService,
 ) -> None:
     """An exchange's asset: only CoinGecko is asked, with the ticker; the first coin with that
-    exact ticker (its search lists the highest market cap first), in the currency asked."""
+    exact ticker (`find_coins` lists the highest market cap first), in the currency asked."""
     fake = FakePricing()
     fake.coingecko.results = [
         listing(kind="crypto", symbol="EXCX", exchange="CoinGecko", coingecko_id="excx"),

@@ -22,6 +22,7 @@ from typing import Any, Final
 from finpanel.modules.investments.pricing.alphavantage import AlphaVantageSource
 from finpanel.modules.investments.pricing.coingecko import CoinGeckoSource
 from finpanel.modules.investments.pricing.provider import (
+    CoinSource,
     HistoryRow,
     Hit,
     Listing,
@@ -91,7 +92,7 @@ class Pricing:
         self,
         *,
         yahoo: ListingSource,
-        coingecko: PriceSource,
+        coingecko: CoinSource,
         alpha_vantage: PriceSource | None,
         settings: SettingsService,
         today: Callable[[], date] = _utc_today,
@@ -170,13 +171,12 @@ class Pricing:
             raise
 
     async def find_coin(self, symbol: str, *, currency: str) -> Listing | None:
-        """The coin CoinGecko lists under this ticker with the highest market cap (its search
-        lists coins by market cap rank), priced in `currency`; None when none has the ticker.
-        Only CoinGecko is asked, with the ticker alone: an exchange's asset (Kraken's).
-        Raises the source's error when it fails."""
+        """The coin CoinGecko lists under this ticker with the highest market cap, priced in
+        `currency`; None when none has the ticker. Only CoinGecko is asked, with the ticker
+        alone: an exchange's asset (Kraken's). Raises the source's error when it fails."""
         wanted = symbol.strip().upper()
         try:
-            found = await self.coingecko.search(wanted)
+            found = await self.coingecko.find_coins(wanted)
         except PriceError as exc:
             _failed(self.coingecko, exc)
             raise

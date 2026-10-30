@@ -22,15 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, data_keys, require_csrf, settings_service
 from finpanel.modules.auth.models import User
-from finpanel.modules.banking.accounts_router import account_out
-from finpanel.modules.banking.schemas import AccountOut
+from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
 from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.importers import degiro
 from finpanel.modules.investments.importers import service as imports
 from finpanel.modules.investments.importers.statement import MAX_FILE_BYTES
-from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.schemas import (
     BrokerImportCommitIn,
     BrokerImportCommitOut,
@@ -42,6 +40,8 @@ from finpanel.modules.investments.schemas import (
     ExchangeRunOut,
     InstrumentOut,
     KrakenConnectIn,
+    KrakenConnectOut,
+    KrakenKeyIn,
     ListingIn,
     ListingOut,
     OverviewOut,
@@ -51,6 +51,7 @@ from finpanel.modules.investments.schemas import (
     RelistIn,
     SaveUndoIn,
 )
+from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
@@ -110,7 +111,7 @@ async def refresh_prices(
 
 @router.post(
     "/kraken",
-    response_model=AccountOut,
+    response_model=KrakenConnectOut,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_csrf)],
     responses={409: {"description": "Kraken refused the key, or didn't answer; see detail"}},
@@ -120,27 +121,50 @@ async def connect_kraken(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
-    settings: SettingsService = Depends(settings_service),
-) -> AccountOut:
+) -> KrakenConnectOut:
     """Connect a Kraken account with a read-only key (only "Query Funds" ticked): one call
     to Kraken proves it, then the key is stored encrypted and never sent back, and the
-    account's coins and cash are read at once. A refused key, a key without Query Funds, or
-    Kraken not answering is a 409 saying what to do."""
-    async with await pricing_service.FACTORY(settings) as pricing:
-        connected = await exchange.connect(
-            db,
-            keys,
-            settings,
-            pricing,
-            user.id,
-            user.household_id,
-            display_name=body.display_name,
-            key=body.key,
-            secret=body.secret,
-        )
-        await db.commit()
-        await exchange.price_new(db, pricing, user.household_id, connected.result.new_instruments)
-    return await account_out(db, user.household_id, connected.account_id)
+    account's first sync is queued (`sync_run`, for the page to follow). A refused key, a key
+    without Query Funds, one connected already, or Kraken not answering is a 409 saying what
+    to do."""
+    connected = await exchange.connect(
+        db,
+        keys,
+        user.id,
+        user.household_id,
+        display_name=body.display_name,
+        key=body.key,
+        secret=body.secret,
+    )
+    await db.commit()
+    return KrakenConnectOut(
+        account=await banking.account_out(db, user.household_id, connected.account_id),
+        sync_run=connected.sync_run,
+    )
+
+
+@router.put(
+    "/kraken/{account_id}",
+    response_model=JobRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={409: {"description": "Kraken refused the key, or another account has it"}},
+)
+async def replace_kraken_key(
+    account_id: uuid.UUID,
+    body: KrakenKeyIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> JobRunOut:
+    """Put a new key on this Kraken account (Ruling 100), or connect a disconnected one again:
+    its holdings and history stay. One call to Kraken proves the key first; a refusal leaves
+    the old key as it was. Answers the account's sync, queued."""
+    run = await exchange.replace_key(
+        db, keys, user.id, user.household_id, account_id, key=body.key, secret=body.secret
+    )
+    await db.commit()
+    return run
 
 
 @router.delete(

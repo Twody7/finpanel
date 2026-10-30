@@ -38,6 +38,11 @@ class ExchangeUnavailable(ExchangeError):  # noqa: N818
     """No answer, or one finpanel can't read."""
 
 
+class ExchangeNonceRejected(ExchangeError):  # noqa: N818
+    """The exchange refused the request's nonce (two requests on one key crossed): nothing is
+    wrong with the key, and the next try passes."""
+
+
 class ExchangeRateLimited(ExchangeError):  # noqa: N818
     """The exchange is limiting requests; `retry_at` is when it said to ask again, if it did."""
 

@@ -1714,8 +1714,9 @@ export interface paths {
      * Connect Kraken
      * @description Connect a Kraken account with a read-only key (only "Query Funds" ticked): one call
      *     to Kraken proves it, then the key is stored encrypted and never sent back, and the
-     *     account's coins and cash are read at once. A refused key, a key without Query Funds, or
-     *     Kraken not answering is a 409 saying what to do.
+     *     account's first sync is queued (`sync_run`, for the page to follow). A refused key, a key
+     *     without Query Funds, one connected already, or Kraken not answering is a 409 saying what
+     *     to do.
      */
     post: operations["connect_kraken_api_v1_investments_kraken_post"];
     delete?: never;
@@ -1732,7 +1733,13 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
+    /**
+     * Replace Kraken Key
+     * @description Put a new key on this Kraken account (Ruling 100), or connect a disconnected one again:
+     *     its holdings and history stay. One call to Kraken proves the key first; a refusal leaves
+     *     the old key as it was. Answers the account's sync, queued.
+     */
+    put: operations["replace_kraken_key_api_v1_investments_kraken__account_id__put"];
     post?: never;
     /**
      * Disconnect Kraken
@@ -3037,7 +3044,7 @@ export interface components {
        * Source
        * @enum {string}
        */
-      source: "manual" | "import_xtb" | "import_degiro" | "kraken";
+      source: "manual" | "import_xtb" | "import_degiro";
       /** External Id */
       external_id: string | null;
       /** Note */
@@ -3094,7 +3101,7 @@ export interface components {
        * Source
        * @enum {string}
        */
-      source: "manual" | "import_xtb" | "import_degiro" | "kraken";
+      source: "manual" | "import_xtb" | "import_degiro";
       /** External Id */
       external_id: string | null;
       /** Note */
@@ -3610,6 +3617,30 @@ export interface components {
     KrakenConnectIn: {
       /** Display Name */
       display_name: string;
+      /**
+       * Key
+       * Format: password
+       */
+      key: string;
+      /**
+       * Secret
+       * Format: password
+       */
+      secret: string;
+    };
+    /**
+     * KrakenConnectOut
+     * @description The Kraken account just connected, and its first sync, queued: the page follows it.
+     */
+    KrakenConnectOut: {
+      account: components["schemas"]["AccountOut"];
+      sync_run: components["schemas"]["JobRunOut"];
+    };
+    /**
+     * KrakenKeyIn
+     * @description A new key for a Kraken account already there (Ruling 100): secrets, as on connect.
+     */
+    KrakenKeyIn: {
       /**
        * Key
        * Format: password
@@ -8228,10 +8259,52 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["AccountOut"];
+          "application/json": components["schemas"]["KrakenConnectOut"];
         };
       };
       /** @description Kraken refused the key, or didn't answer; see detail */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  replace_kraken_key_api_v1_investments_kraken__account_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KrakenKeyIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Kraken refused the key, or another account has it */
       409: {
         headers: {
           [name: string]: unknown;

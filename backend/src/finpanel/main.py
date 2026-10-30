@@ -220,9 +220,13 @@ def create_app() -> FastAPI:
                 by_client_ip,
                 RateLimiter(INVESTMENTS_IMPORT_RATE_PER_HOUR, 3600),
             ),
-            # Connecting Kraken hands a credential to Kraken: a few tries an hour per client.
+            # Connecting Kraken, or replacing its key, hands a credential to Kraken: a few tries an
+            # hour per client, the two together.
             (
-                lambda r: r.method == "POST" and r.url.path == KRAKEN_CONNECT_PATH,
+                lambda r: (
+                    (r.method == "POST" and r.url.path == KRAKEN_CONNECT_PATH)
+                    or (r.method == "PUT" and r.url.path.startswith(KRAKEN_CONNECT_PATH + "/"))
+                ),
                 by_client_ip,
                 RateLimiter(KRAKEN_CONNECT_RATE_PER_HOUR, 3600),
             ),
