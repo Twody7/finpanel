@@ -4095,7 +4095,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "bank" | "manual";
+      kind: "bank" | "manual" | "exchange";
       /** Currency */
       currency: string;
       /** Eligible */
@@ -4886,7 +4886,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "bank" | "manual";
+      kind: "bank" | "manual" | "exchange";
       /** Share */
       share: string;
       /** Amount */

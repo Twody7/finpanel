@@ -362,24 +362,78 @@ async def test_a_double_submit_records_the_balance_once(app: FastAPI, household:
         assert rows[crypto_id].balance.amount == D("1400")  # type: ignore[union-attr]
 
 
-async def test_a_kraken_destination_never_takes_a_transfer_into_its_cash(
+async def _kraken_destination(household: Household, db: AsyncSession) -> dict[str, object]:
+    """As `_confirmed`, with Kraken (kind="exchange") as the investing destination."""
+    joint = await bank_account(household, db, name="Joint")
+    saving = await bank_account(household, db, name="Saving", uid="u2")
+    kraken = await banking.create_exchange_account(
+        db, household_id=household.id, actor_id=None, display_name="Kraken", currency="EUR"
+    )
+    await banking.record_provider_balance(db, kraken.id, household.id, D("250"))
+    await balance(db, joint, "1000")
+    await role(db, household, joint, "everyday")
+    await role(db, household, saving, "savings", share="60")
+    await role(db, household, kraken, "investing", share="40", match_text="kraken")
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    plan = await service.plan_row(db, household.id, OCT)
+    assert plan is not None
+    plan.confirmed_at = datetime(2026, 10, 3, 8, tzinfo=UTC)
+    await db.flush()
+    lines = {t.account_id: t for t in await service.transfers_of(db, plan.id)}
+    return {"joint": joint, "kraken": kraken, "plan": plan, "line": lines[kraken.id]}
+
+
+async def test_a_transfer_to_kraken_is_matched_by_the_money_leaving_and_adds_nothing(
     household: Household, db: AsyncSession
 ) -> None:
-    """A Kraken account's cash is Kraken's (Ruling 94): neither the automatic add of a matched
-    transfer nor the record-balance button moves it."""
-    s = await _confirmed(household, db)
-    kraken = s["crypto"]
-    kraken.kind, kraken.manual_kind, kraken.provider_name = "exchange", None, "Kraken"  # type: ignore[attr-defined]
-    await db.flush()
-    before = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
-    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
-    await _match(db, household, s["plan"])
-    line = s["crypto_line"]
+    """Kraken has no entries of its own, so its line is ticked by the source's outgoing entry,
+    as a manual destination's is (Ruling 106); its cash is Kraken's, so nothing is added."""
+    s = await _kraken_destination(household, db)
+    entry = await add_tx(
+        db, s["joint"], "-400", date(2026, 10, 5), counterparty="Kraken", remittance="DEPOSIT"
+    )
+    assert await _match(db, household, s["plan"]) == 1
+    line = s["line"]
     await db.refresh(line)
-    assert line.balance_recorded_at is None  # type: ignore[attr-defined]
-    await matching.set_state(db, household.id, household.id, OCT, line.id, "manual")  # type: ignore[attr-defined]
+    assert (line.state, line.transaction_id, line.balance_recorded_at) == (  # type: ignore[attr-defined]
+        "matched",
+        entry.id,
+        None,
+    )
+    await db.refresh(entry)
+    assert (entry.classification, entry.triage_source) == ("transfer", "plan")
+    rows = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
+    assert rows[s["kraken"].id].balance.amount == D("250")  # type: ignore[attr-defined, union-attr]
     with pytest.raises(Conflict) as refused:
         await matching.record_balance(db, household.id, household.id, OCT, line.id)  # type: ignore[attr-defined]
     assert refused.value.detail == "Kraken's cash comes from Kraken"
-    after = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
-    assert after[kraken.id].balance == before[kraken.id].balance  # type: ignore[attr-defined]
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    (kraken_line,) = [t for t in view.transfers if t.account_id == s["kraken"].id]  # type: ignore[attr-defined]
+    assert (kraken_line.kind, kraken_line.can_record_balance) == ("exchange", False)
+
+
+async def test_a_kraken_destination_takes_the_text_its_transfers_carry(
+    household: Household, db: AsyncSession
+) -> None:
+    """The plan's accounts list Kraken, and its role says what transfers to it look like."""
+    from finpanel.modules.plan import accounts
+    from finpanel.modules.plan.schemas import PlanAccountIn
+
+    kraken = await banking.create_exchange_account(
+        db, household_id=household.id, actor_id=None, display_name="Kraken", currency="EUR"
+    )
+    await accounts.set_role(
+        db,
+        household.id,
+        household.id,
+        kraken.id,
+        PlanAccountIn(role="investing", share=D("40"), match_text="kraken"),
+        currency="EUR",
+    )
+    listed = await accounts.settings(
+        db, household.id, currency="EUR", rounding="1", today=date(2026, 10, 3)
+    )
+    (row,) = [a for a in listed.accounts if a.account_id == kraken.id]
+    assert (row.kind, row.match_text) == ("exchange", "kraken")

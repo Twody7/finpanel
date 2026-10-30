@@ -45,7 +45,7 @@ class PlanAccountIn(BaseModel):
 class PlanAccountOut(BaseModel):
     account_id: uuid.UUID
     display_name: str
-    kind: Literal["bank", "manual"]
+    kind: Literal["bank", "manual", "exchange"]
     currency: str
     # False in another currency than the household's: such accounts join once FX lands.
     eligible: bool
@@ -183,7 +183,7 @@ class TransferOut(BaseModel):
     display_name: str
     # None when the account no longer has a destination role.
     role: Literal["savings", "investing"] | None
-    kind: Literal["bank", "manual"]
+    kind: Literal["bank", "manual", "exchange"]
     share: Decimal
     amount: Decimal
     state: TransferState

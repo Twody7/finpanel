@@ -124,7 +124,7 @@ async def match_plan(
         dest = listed.get(line.account_id)
         if diff > TOLERANCE or dest is None:
             return None
-        if dest.kind == "manual":
+        if accounts.matched_by_money_leaving(dest.kind):
             r = rs.get(line.account_id)
             ok = (
                 r is not None
@@ -150,14 +150,15 @@ async def match_plan(
     now = datetime.now(UTC)
     for line in todo:
         for _, _, row_id in sorted(claims.get(line.id, [])):
-            manual = listed[line.account_id].kind == "manual"
-            if manual and not await tx.mark_plan_transfer(session, household_id, row_id):
+            dest = listed[line.account_id]
+            leaving = accounts.matched_by_money_leaving(dest.kind)
+            if leaving and not await tx.mark_plan_transfer(session, household_id, row_id):
                 continue
             line.state, line.transaction_id, line.matched_at = "matched", row_id, now
             matched += 1
-            dest = listed[line.account_id]
+            # Only cash finpanel keeps itself takes the money in: never a bank's or Kraken's.
             if (
-                manual
+                dest.kind == "manual"
                 and line.balance_recorded_at is None
                 and dest.archived_at is None
                 and await investments_service.carries_broker_cash(session, dest.id, household_id)
