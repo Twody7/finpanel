@@ -697,6 +697,8 @@ async def test_a_key_without_query_funds_is_refused_with_the_next_step(
     r = await _post_connect(logged_in)
     assert r.status_code == 409
     assert "Query Funds" in r.json()["detail"] and "tick" in r.json()["detail"]
+    # Each refusal says whether the key is worth keeping (the page clears a useless one).
+    assert r.json()["reason"] == "no_query_funds"
 
     fake_exchange.error = ExchangeAuthError("Kraken refused the key")
     r = await _post_connect(logged_in)
@@ -705,15 +707,18 @@ async def test_a_key_without_query_funds_is_refused_with_the_next_step(
         "Kraken refused the key. Create a key with only Query Funds ticked and paste both "
         "parts again."
     )
+    assert r.json()["reason"] == "key_refused"
 
     fake_exchange.error = ExchangeRateLimited(datetime(2026, 10, 23, 14, 5, tzinfo=UTC))
     r = await _post_connect(logged_in)
     assert r.status_code == 409
     assert "14:05" in r.json()["detail"] and r.json()["retry_at"].startswith("2026-10-23T14:05")
+    assert r.json()["reason"] == "rate_limited"
 
     fake_exchange.error = ExchangeUnavailable("Kraken did not answer")
     r = await _post_connect(logged_in)
     assert r.status_code == 409 and "try again" in r.json()["detail"]
+    assert r.json()["reason"] == "unavailable"
 
     # Nothing was stored for any of them.
     async with _committed(app) as s:
@@ -1167,6 +1172,7 @@ async def test_a_key_another_kraken_account_has_is_refused_with_the_next_step(
 
     r = await _put_key(logged_in, second, key=KEY)
     assert (r.status_code, r.json()["detail"]) == (409, expected)
+    assert r.json()["reason"] == "taken"  # of no use here: the page clears it
     assert fake_exchange.calls == calls  # refused before Kraken was asked
 
     # Another key whose coins are exactly Main Kraken's: the same Kraken account.
@@ -1353,6 +1359,7 @@ async def test_connecting_a_disconnected_kraken_account_again_points_to_replace_
         assert r.json()["detail"] == (
             "This key belongs to Old Kraken. Use Replace key on it to connect it again."
         )
+        assert r.json()["reason"] == "taken"
     # Archived, its holdings count all the same.
     async with _committed(app) as s:
         account = await s.get(Account, uuid.UUID(account_id))

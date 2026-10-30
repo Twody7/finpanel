@@ -97,6 +97,8 @@ DISCONNECTED_TWIN = "This key belongs to {name}. Use Replace key on it to connec
 # Replacing a key with one another Kraken account of the household already has (Ruling 100).
 BELONGS = "This key belongs to {name}, connected already. Use a key from this Kraken account."
 NOT_KRAKEN = "Account not found"
+# A key another Kraken account of the household's has: of no use here (`reason`, for the page).
+TAKEN = {"reason": "taken"}
 NO_RATE = "No exchange rate for {currencies} yet: left out of the cash until there is one."
 NOT_ASKED = "CoinGecko didn't answer about {codes}: they'll be added at the next sync."
 
@@ -109,21 +111,24 @@ FACTORY: Callable[[str, str], ExchangeClient] = KrakenClient
 
 def refusal(exc: ExchangeError) -> AppError:
     """What connecting says when Kraken refuses or doesn't answer: never the key, never a
-    body. A rate limit carries when it ends (`retry_at`) when Kraken said."""
+    body. A rate limit carries when it ends (`retry_at`) when Kraken said. `reason` tells the
+    page whether the key is worth keeping in its fields: one Kraken refused (`key_refused`)
+    isn't, one missing a permission (`no_query_funds`, fixed on Kraken without a new key) or
+    one that met a passing problem (`unavailable`, `rate_limited`) is."""
     if isinstance(exc, ExchangeAuthError):
-        return Conflict(AUTH_REFUSED)
+        return Conflict(AUTH_REFUSED, extra={"reason": "key_refused"})
     if isinstance(exc, ExchangePermissionError):
-        return Conflict(NO_QUERY_FUNDS)
+        return Conflict(NO_QUERY_FUNDS, extra={"reason": "no_query_funds"})
     if isinstance(exc, ExchangeNonceRejected):
-        return Conflict(NONCE)
+        return Conflict(NONCE, extra={"reason": "rate_limited"})
     if isinstance(exc, ExchangeRateLimited):
         if exc.retry_at is not None:
             return Conflict(
                 RATE_LIMITED_UNTIL.format(time=exc.retry_at.astimezone(UTC).strftime("%H:%M")),
-                extra={"retry_at": exc.retry_at.isoformat()},
+                extra={"reason": "rate_limited", "retry_at": exc.retry_at.isoformat()},
             )
-        return Conflict(RATE_LIMITED)
-    return Conflict(UNAVAILABLE)
+        return Conflict(RATE_LIMITED, extra={"reason": "rate_limited"})
+    return Conflict(UNAVAILABLE, extra={"reason": "unavailable"})
 
 
 def sync_status(exc: ExchangeError) -> str:
@@ -486,8 +491,8 @@ async def _same_coins_as(
 
 def _twin_refusal(twin: _Twin, connected_copy: str) -> Conflict:
     if not twin.connected:
-        return Conflict(DISCONNECTED_TWIN.format(name=twin.name))
-    return Conflict(connected_copy.format(name=twin.name))
+        return Conflict(DISCONNECTED_TWIN.format(name=twin.name), extra=TAKEN)
+    return Conflict(connected_copy.format(name=twin.name), extra=TAKEN)
 
 
 async def _prove(key: str, secret: str) -> list[ExchangeBalance]:
@@ -538,7 +543,7 @@ async def connect(
     plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
     already = await _key_holder(session, keys, household_id, plain_key)
     if already is not None:
-        raise Conflict(ALREADY.format(name=already))
+        raise Conflict(ALREADY.format(name=already), extra=TAKEN)
     balances = await _prove(plain_key, plain_secret)
     twin = await _same_coins_as(session, household_id, balances)
     if twin is not None:
@@ -597,7 +602,7 @@ async def replace_key(
     plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
     holder = await _key_holder(session, keys, household_id, plain_key, besides=account_id)
     if holder is not None:
-        raise Conflict(BELONGS.format(name=holder))
+        raise Conflict(BELONGS.format(name=holder), extra=TAKEN)
     balances = await _prove(plain_key, plain_secret)
     twin = await _same_coins_as(session, household_id, balances, besides=account_id)
     if twin is not None:
