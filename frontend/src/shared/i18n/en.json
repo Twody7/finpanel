@@ -2154,6 +2154,14 @@
     "syncNever": {
       "title": "{{account}} has never synced"
     },
+    "krakenKey": {
+      "title": "Kraken refused the key for {{account}}",
+      "body": "Use Replace key on its card in Accounts. Its coins and cash stay as last synced."
+    },
+    "krakenIncomplete": {
+      "title": "Last Kraken sync of {{account}} was incomplete",
+      "body": "Details on its card in Accounts. The next sync tries again."
+    },
     "setup": {
       "title": "Finish setting up: {{step}}",
       "body": "You skipped this during setup. Pick it up whenever you like."

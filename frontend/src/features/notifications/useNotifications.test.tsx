@@ -397,3 +397,78 @@ test("a turned-off Drive API is critical and points to Integrations", async () =
   expect(drive.body).toMatch(/Google Drive API is off/);
   expect(drive.body).toMatch(/step 2/);
 });
+
+/* ---- Kraken (Ruling 102) ---- */
+
+const kraken = {
+  ...account,
+  id: "k1",
+  kind: "exchange",
+  connection_id: null,
+  aspsp_name: null,
+  provider_name: "Kraken",
+  display_name: "Kraken",
+  connection_status: "active",
+};
+
+test("a Kraken sync that left something out is a warning naming it, never critical", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      last_sync_status: "error",
+      last_sync_error:
+        "No exchange rate for GBP yet: left out of the cash until there is one.",
+    },
+  ]);
+  await waitFor(() =>
+    expect(
+      result.current.notifications.some((n) => n.key.startsWith("kraken:")),
+    ).toBe(true),
+  );
+  expect(result.current.critical).toHaveLength(0);
+  const note = result.current.notifications.find((n) =>
+    n.key.startsWith("kraken:"),
+  );
+  expect(note).toMatchObject({
+    tone: "warning",
+    dismissable: true,
+    body: "No exchange rate for GBP yet: left out of the cash until there is one.",
+  });
+  expect(note?.title).not.toMatch(/hasn't synced/);
+});
+
+test("a refused Kraken key points to Replace key on its card, not to a bank connection", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      connection_status: "failed",
+      last_sync_status: "credentials",
+      last_sync_error:
+        "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again.",
+    },
+  ]);
+  await waitFor(() => expect(result.current.critical).toHaveLength(1));
+  expect(result.current.critical[0]).toMatchObject({
+    title: "Kraken refused the key for Kraken",
+    to: "/admin/accounts?replaceKey=k1",
+    dismissable: false,
+  });
+  expect(result.current.critical[0]?.body).toMatch(/Replace key/);
+});
+
+test("a disconnected Kraken account raises nothing, whatever its last sync said", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      connection_status: "revoked",
+      last_sync_status: "credentials",
+    },
+    // A failing bank account marks that the queries have settled.
+    { ...account, id: "a2", display_name: "Other", last_sync_status: "error" },
+  ]);
+  await waitFor(() => expect(result.current.critical).toHaveLength(1));
+  expect(result.current.critical[0]?.title).toMatch(/Other/);
+  expect(
+    result.current.notifications.some((n) => n.key.startsWith("kraken:")),
+  ).toBe(false);
+});
