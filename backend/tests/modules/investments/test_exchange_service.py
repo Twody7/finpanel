@@ -302,6 +302,19 @@ async def test_fiat_becomes_the_accounts_cash(
     ).scalar_one()
     assert latest == Decimal("158.5000")
 
+    # An old zero balance Kraken still lists needs no rate: the figure is whole and recorded.
+    result = await _apply(db, svc, pricing, account, ZEUR="95", ZCHF="0.0000")
+    assert result.unrated == []
+    latest = (
+        await db.execute(
+            select(AccountBalance.amount)
+            .where(AccountBalance.account_id == account.id)
+            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+    assert latest == Decimal("95.0000")
+
 
 async def test_with_no_fiat_the_account_is_in_the_base_currency(
     household: Household,

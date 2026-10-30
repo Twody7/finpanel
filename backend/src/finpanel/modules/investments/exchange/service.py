@@ -210,10 +210,12 @@ async def _cash(
     session: AsyncSession, account_currency: str, fiat: dict[str, Decimal], result: ApplyResult
 ) -> Decimal:
     """The fiat in the account's currency, at today's ECB rate; a fiat without one is left out
-    and named (`result.unrated`)."""
+    and named (`result.unrated`). A zero balance (Kraken lists old ones) needs no rate."""
     day = valuation.today()
     total = ZERO
     for currency in sorted(fiat):
+        if fiat[currency] == 0:
+            continue
         amount = await fx.convert(session, day, fiat[currency], currency, account_currency)
         if amount is None:
             result.unrated.append(currency)
@@ -716,6 +718,8 @@ async def replace_key(
     # The account's sync lock before any write, as the sync takes it first: a sync running
     # with the old key finishes (and records what it records) before the new key is stored.
     await _lock_account(session, account_id)
+    # The account's row before the connection's, the order deleting the account takes them.
+    await banking.lock_account_row(session, account_id)
     data_key = await keys.get(session)
     blobs = {
         "key_encrypted": _encrypt(data_key, plain_key, account_id, "key"),

@@ -1275,6 +1275,12 @@ async def account_deletion(
     return AccountDeletion(account, await _deletion_items(session, household_id, [account]))
 
 
+async def lock_account_row(session: AsyncSession, account_id: uuid.UUID) -> None:
+    """The account's row, locked until the transaction ends: for a module writing rows that
+    hang off the account, taken before them in the order a deletion takes them."""
+    await session.execute(select(Account.id).where(Account.id == account_id).with_for_update())
+
+
 async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: Account) -> None:
     # Locked first: a sync storing rows for this account now would otherwise slip entries
     # (and pairs) in between the release below and the cascade.
