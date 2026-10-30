@@ -1,12 +1,13 @@
 import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, ServerOff } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
-import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE } from "@/shared/ui/PageHeader";
-import { useSession, useSetupStatus } from "@/features/auth/useSession";
+import {
+  failedToLoad,
+  useSession,
+  useSetupStatus,
+} from "@/features/auth/useSession";
 import { useNavigateFn } from "./navigate";
 
 export function AuthGuard({
@@ -18,7 +19,8 @@ export function AuthGuard({
 }) {
   const { t } = useTranslation();
   const session = useSession();
-  const { data, isPending, isError } = session;
+  const { data, isPending } = session;
+  const failed = failedToLoad(session);
   const setupStatus = useSetupStatus();
   const navigate = useNavigateFn();
   const needsSetup =
@@ -33,34 +35,16 @@ export function AuthGuard({
     data === null && setupStatus.data?.needs_bootstrap === true;
   const settling = isPending || (data === null && setupStatus.isPending);
   useEffect(() => {
-    if (settling || isError) return;
+    if (settling || failed) return;
     if (needsBootstrap) navigate({ to: "/setup" });
     else if (data === null) navigate({ to: "/login" });
     else if (needsSetup) navigate({ to: "/setup" });
-  }, [data, settling, isError, needsBootstrap, needsSetup, navigate]);
+  }, [data, settling, failed, needsBootstrap, needsSetup, navigate]);
   // A session query that failed for any reason other than "not signed in" (a 401 resolves to
-  // null) means the server is unreachable or broken. Say so instead of falling through to
-  // children that would then render against no session at all.
-  if (isError) {
-    return (
-      <section className={PAGE}>
-        <EmptyState
-          titleAs="h1"
-          icon={<ServerOff />}
-          title={t("errors.offlineTitle")}
-          body={t("errors.offlineBody")}
-          action={
-            <Button
-              icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-              onClick={() => void session.refetch()}
-            >
-              {t("errors.retry")}
-            </Button>
-          }
-        />
-      </section>
-    );
-  }
+  // null) never falls through to children that would render against no session. SessionGate,
+  // above the shell (router.tsx), shows why on a page of its own; rendering it here too would
+  // nest a second <main> inside Layout's. A failed refetch of a loaded session keeps the page.
+  if (failed) return null;
   // A slow session check shows the page's outline rather than an empty pane; a fast one
   // shows nothing at all, so there is no flash.
   if (settling)

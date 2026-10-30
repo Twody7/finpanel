@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { AuthGuard } from "./AuthGuard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -46,37 +45,24 @@ test("redirects to /login without a session", async () => {
   );
 });
 
-test("shows a retry state, not children, when the session query fails", async () => {
-  let attempts = 0;
+test("renders nothing of its own when the session query fails: SessionGate, above the shell, says why", async () => {
   server.use(
-    http.get("/api/v1/auth/session", () => {
-      attempts += 1;
-      return attempts === 1
-        ? HttpResponse.json({ detail: "boom" }, { status: 500 })
-        : HttpResponse.json({
-            user: {
-              id: "1",
-              username: "dave",
-              totp_enabled: false,
-              setup_completed: true,
-            },
-            csrf_token: "t",
-          });
-    }),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({ detail: "boom" }, { status: 500 }),
+    ),
   );
   const navigate = vi.fn();
-  render(
+  const { container } = render(
     <TestProviders navigate={navigate}>
       <AuthGuard pathname="/">
         <p>secret</p>
       </AuthGuard>
     </TestProviders>,
   );
-  expect(await screen.findByText(/can't reach finpanel/i)).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 200));
   expect(screen.queryByText("secret")).not.toBeInTheDocument();
+  expect(container.querySelector("main")).toBeNull();
   expect(navigate).not.toHaveBeenCalled();
-  await userEvent.setup().click(screen.getByRole("button", { name: /retry/i }));
-  expect(await screen.findByText("secret")).toBeInTheDocument();
 });
 
 test("redirects to /setup on a fresh, un-bootstrapped instance with no session", async () => {

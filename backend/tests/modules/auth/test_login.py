@@ -186,3 +186,70 @@ async def test_usernames_that_differ_only_by_case_collide(app: FastAPI, user: Us
     async with app.state.session_factory() as s:
         with pytest.raises(IntegrityError):
             await create_user(s, user.household_id, user.username.upper(), "Pa55word!x-long")
+
+
+async def _strict_auth_limit_app(monkeypatch: pytest.MonkeyPatch, api_limit: int = 300) -> FastAPI:
+    from finpanel.main import create_app
+
+    monkeypatch.setenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", "10")
+    monkeypatch.setenv("FINPANEL_RATE_LIMIT_API_PER_MINUTE", str(api_limit))
+    reset_settings_cache()
+    return create_app()
+
+
+async def test_reading_the_session_neither_trips_nor_spends_the_sign_in_limit(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    """Every page load reads the session first: reloads and several tabs must not hit the
+    sign-in limit, and must not use up the sign-in attempts it allows either."""
+    application = await _strict_auth_limit_app(monkeypatch)
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            reads = [await c.get("/api/v1/auth/session") for _ in range(30)]
+            logins = [
+                await c.post("/api/v1/auth/login", json={"username": "someone", "password": "x"})
+                for _ in range(11)
+            ]
+    assert all(r.status_code == 401 for r in reads)
+    assert all(r.status_code == 401 for r in logins[:10])
+    assert logins[10].status_code == 429 and "retry-after" in logins[10].headers
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/v1/auth/totp"),
+        ("POST", "/api/v1/auth/logout"),
+        ("POST", "/api/v1/auth/session"),
+        ("GET", "/api/v1/auth/session/"),
+        ("HEAD", "/api/v1/auth/session"),
+        ("GET", "/api/v1/auth/sessions"),
+        ("GET", "/api/v1/auth/sessions/"),
+        ("GET", "/api/v1/auth/anything"),
+    ],
+)
+async def test_everything_else_under_auth_keeps_the_strict_limit(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str, method: str, path: str
+) -> None:
+    application = await _strict_auth_limit_app(monkeypatch)
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            last = None
+            for _ in range(11):
+                last = await c.request(method, path, json=None if method == "HEAD" else {})
+    assert last is not None and last.status_code == 429 and "retry-after" in last.headers
+
+
+async def test_reading_the_session_is_still_under_the_general_limit(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str
+) -> None:
+    application = await _strict_auth_limit_app(monkeypatch, api_limit=3)
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            rs = [await c.get("/api/v1/auth/session") for _ in range(4)]
+    assert [r.status_code for r in rs[:3]] == [401, 401, 401]
+    assert rs[3].status_code == 429
+    assert 1 <= int(rs[3].headers["retry-after"]) <= 60

@@ -9,11 +9,13 @@ import { PageHeader } from "@/shared/ui/PageHeader";
 import { Stepper } from "@/shared/ui/Stepper";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import {
+  failedToLoad,
   useSetupStatus,
   useSession,
   useLogout,
 } from "@/features/auth/useSession";
 import { GuidePanelHost } from "@/app/guide";
+import { SessionUnavailable } from "@/app/SessionUnavailable";
 import { useNavigateFn } from "@/app/navigate";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import {
@@ -111,13 +113,6 @@ export function SetupWizard() {
   };
   // Neither the choice nor the restore is one of the wizard's steps: no stepper, no step count.
   const choosing = mode === "bootstrap" && index === 0 && start !== "new";
-  useDocumentTitle(
-    t(
-      choosing && start === "restore"
-        ? "setup.restore.title"
-        : "setup.documentTitle",
-    ),
-  );
 
   // On an instance that already has its account, pick up where the user left off: the
   // per-step outcome is stored on the household, and the wizard opens on the first step
@@ -153,6 +148,34 @@ export function SetupWizard() {
     }
   }, [mode, session.isPending, session.data, navigate]);
 
+  // What the wizard needs before its first step couldn't be read: say why, never a blank page.
+  const blocker = failedToLoad(status)
+    ? status
+    : mode !== "normal"
+      ? null
+      : failedToLoad(session)
+        ? session
+        : failedToLoad(household)
+          ? household
+          : null;
+  // While the page saying why is up it owns the tab's title; the wizard takes it back after.
+  useDocumentTitle(
+    blocker
+      ? undefined
+      : t(
+          choosing && start === "restore"
+            ? "setup.restore.title"
+            : "setup.documentTitle",
+        ),
+  );
+  if (blocker)
+    return (
+      <SessionUnavailable
+        error={blocker.error}
+        retrying={blocker.isFetching}
+        onRetry={() => void blocker.refetch()}
+      />
+    );
   if (mode === null || (mode === "normal" && session.isPending)) return null;
   if (mode === "normal" && (session.data === null || !restored)) return null;
 

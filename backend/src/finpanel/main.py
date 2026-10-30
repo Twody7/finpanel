@@ -50,6 +50,9 @@ from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
 
+# The one route under /auth/ that skips the sign-in limit, for GET only: every page load reads it.
+SESSION_READ = "/api/v1/auth/session"
+
 # The API gets every model imported transitively today (routers -> services -> models), but
 # relying on that is exactly the fragility that let the worker miss `household.models` and
 # crash on first real bank sync (see core/models_registry.py). Import explicitly and up
@@ -160,8 +163,15 @@ def create_app() -> FastAPI:
     app.add_middleware(
         RateLimitMiddleware,
         rules=[
+            # Sign-in, TOTP and everything else under /auth/ share this strict limit. Reading the
+            # session checks no password or code (only the session cookie) and is what each page
+            # load does first, so it takes only the catch-all limit: reloads and several tabs
+            # never lock sign-in out.
             (
-                lambda r: r.url.path.startswith("/api/v1/auth/"),
+                lambda r: (
+                    r.url.path.startswith("/api/v1/auth/")
+                    and not (r.method == "GET" and r.url.path == SESSION_READ)
+                ),
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(settings.rate_limit_auth_per_minute),
             ),
