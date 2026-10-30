@@ -1359,7 +1359,10 @@ async def test_connecting_a_disconnected_kraken_account_again_points_to_replace_
         assert r.json()["detail"] == (
             "This key belongs to Old Kraken. Use Replace key on it to connect it again."
         )
-        assert r.json()["reason"] == "taken"
+        # Ruling 110: that account's own key, which the page offers to connect it again with.
+        assert r.json()["reason"] == "disconnected_twin"
+        assert r.json()["account_id"] == account_id
+        assert r.json()["account_name"] == "Old Kraken"
     # Archived, its holdings count all the same.
     async with _committed(app) as s:
         account = await s.get(Account, uuid.UUID(account_id))

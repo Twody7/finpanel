@@ -439,6 +439,7 @@ def _coins(balances: list[ExchangeBalance]) -> dict[str, Decimal]:
 
 @dataclass(frozen=True)
 class _Twin:
+    account_id: uuid.UUID
     name: str
     # False: disconnected, its holdings still counted; connect it again with Replace key.
     connected: bool
@@ -485,13 +486,22 @@ async def _same_coins_as(
         ).tuples()
         held = {asset or "": Decimal(units) for asset, units in rows if units != 0}
         if held == coins:
-            return _Twin(name, account_id in connected)
+            return _Twin(account_id, name, account_id in connected)
     return None
 
 
 def _twin_refusal(twin: _Twin, connected_copy: str) -> Conflict:
+    """A key to a disconnected account of the household's is the one that account needs
+    (Ruling 110): the page keeps it and offers to connect that account again with it."""
     if not twin.connected:
-        return Conflict(DISCONNECTED_TWIN.format(name=twin.name), extra=TAKEN)
+        return Conflict(
+            DISCONNECTED_TWIN.format(name=twin.name),
+            extra={
+                "reason": "disconnected_twin",
+                "account_id": str(twin.account_id),
+                "account_name": twin.name,
+            },
+        )
     return Conflict(connected_copy.format(name=twin.name), extra=TAKEN)
 
 
