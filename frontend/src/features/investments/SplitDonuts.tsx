@@ -448,18 +448,22 @@ function Half({
             </div>
           )}
         </div>
-        <ul className="flex w-full min-w-0 flex-col [@container(min-width:22rem)]:flex-1">
+        <ul
+          className={`grid w-full max-w-[22rem] gap-x-2 self-center [@container(min-width:22rem)]:min-w-[12rem] [@container(min-width:22rem)]:w-fit [@container(min-width:22rem)]:self-start ${
+            logos
+              ? "grid-cols-[auto_minmax(0,auto)_auto] [@container(min-width:14rem)]:grid-cols-[auto_auto_minmax(0,auto)_auto]"
+              : "grid-cols-[auto_minmax(0,auto)_auto]"
+          }`}
+        >
           {slices.map((s, i) => {
             const name = nameOf(s);
             return (
               <li
                 key={s.key}
                 {...hover(i)}
-                className={`-mx-1.5 grid h-7 items-center gap-x-2 rounded-md px-1.5 text-sm transition-colors ${
-                  logos
-                    ? "grid-cols-[auto_minmax(0,1fr)_auto] [@container(min-width:14rem)]:grid-cols-[auto_auto_minmax(0,1fr)_auto]"
-                    : "grid-cols-[auto_minmax(0,1fr)_auto]"
-                } ${active === i ? "bg-surface-subtle" : ""}`}
+                className={`-mx-1.5 grid h-7 grid-cols-subgrid items-center gap-x-2 rounded-md px-1.5 text-sm transition-colors col-span-full ${
+                  active === i ? "bg-surface-subtle" : ""
+                }`}
               >
                 <span
                   aria-hidden="true"
@@ -479,7 +483,7 @@ function Half({
                 <span title={titleOf(s) ?? name} className="truncate text-text">
                   {name}
                 </span>
-                <span className="text-right font-medium tabular-nums">
+                <span className="pl-4 text-right font-medium tabular-nums">
                   {pctOf(s)}
                   <span className="sr-only">
                     {", "}

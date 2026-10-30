@@ -94,11 +94,14 @@ To choose the token yourself instead, set `FINPANEL_BOOTSTRAP_TOKEN` in `.env` b
 
 The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys, the Google Drive connection and two-factor secrets) become unreadable. Two-factor sign-in then stops working, recovery codes included, and you [start over with a new login](reset-login.md). See [Backups and your encryption key](backups.md#your-encryption-key).
 
+The wizard's Household step also offers **Track children's savings separately**, off unless you turn it on. You can change it later in Admin → General ([Children's savings](investments.md#childrens-savings)).
+
 ## Next steps
 
 - [Set up HTTPS](https.md), needed for real banks.
 - [Connect your banks](enable-banking.md) with Enable Banking. finpanel shows the same guide under Admin → Integrations.
 - [Backups](backups.md): automatic from the first day; copy them somewhere else too, or send them to your Google Drive ([guide](google-drive.md)).
+- [Investments](investments.md): record what you hold, or start from an XTB or DEGIRO export.
 
 ## Who can reach finpanel
 

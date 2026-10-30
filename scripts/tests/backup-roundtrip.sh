@@ -99,11 +99,12 @@ legacy() { (cd "$sandbox" && COMPOSE_PROJECT_NAME="$project" bash "scripts/$1.sh
 psql_db() { compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" "$@"; }
 # One line that changes if any probe row, the number of tables or the schema version does.
 fingerprint() {
-  psql_db -c "SELECT md5((SELECT string_agg(id || '|' || label || '|' || amount, ';' ORDER BY id)
-    FROM backup_probe) || '#' || (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')
+  psql_db -c "SELECT md5((SELECT string_agg(id || '|' || label || '|' || amount || '|'
+    || encode(logo, 'hex') || '|' || units, ';' ORDER BY id) FROM backup_probe)
+    || '#' || (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')
     || '#' || (SELECT version_num FROM alembic_version))"
 }
-mutate() { psql_db -c "INSERT INTO backup_probe VALUES (99, 'not in any backup', 1)"; }
+mutate() { psql_db -c "INSERT INTO backup_probe VALUES (99, 'not in any backup', 1, '\\x01', 1)"; }
 empty_db() {
   psql_db -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner;
     GRANT USAGE ON SCHEMA public TO PUBLIC;" 2>/dev/null
@@ -199,12 +200,17 @@ server_version=$(psql_db -c 'SHOW server_version' | sed -nE 's/^([0-9]+\.[0-9]+)
 [ -n "$dump_version" ] && [ "$dump_version" = "$server_version" ] ||
   fail "the worker's pg_dump is ${dump_version:-missing}, the db server ${server_version:-unknown}"
 ok "the worker's pg_dump is the db server's PostgreSQL release ($server_version)"
+# Besides text and money, the two column kinds investments keeps: a logo's bytes (bytea, every
+# byte value, an empty one) and units to 10 decimal places (numeric(28, 10), scale kept).
 psql_db >/dev/null <<'SQL'
-CREATE TABLE backup_probe (id int PRIMARY KEY, label text NOT NULL, amount numeric(18, 4) NOT NULL);
+CREATE TABLE backup_probe (id int PRIMARY KEY, label text NOT NULL, amount numeric(18, 4) NOT NULL,
+  logo bytea NOT NULL, units numeric(28, 10) NOT NULL);
 INSERT INTO backup_probe VALUES
-  (1, 'Invented grocer — café', -42.1000),
-  (2, 'Invented salary ç/ã', 1500.0000),
-  (3, 'quote '' tab	end', 0.0001);
+  (1, 'Invented grocer — café', -42.1000, '\x89504e470d0a1a0a005c27ff'::bytea, 0.0012345670),
+  (2, 'Invented salary ç/ã', 1500.0000,
+    (SELECT string_agg(set_byte('\x00'::bytea, 0, g), ''::bytea ORDER BY g) FROM generate_series(0, 255) g),
+    123456789012345678.1234567890),
+  (3, 'quote '' tab	end', 0.0001, ''::bytea, -0.0000000001);
 SQL
 # The worker's schedule off, so no automatic backup appears on its own mid-test (a run at
 # 03:00 UTC); worker_run still queues one. Every backup below carries this row.

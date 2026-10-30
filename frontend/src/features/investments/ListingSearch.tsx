@@ -69,9 +69,19 @@ export function ListingSearch({
   heldOf,
   onPick,
   onEdit,
+  askOnEdit = false,
+  coins = true,
 }: {
   label: string;
   initialQuery?: string;
+  /**
+   * The initial query is a suggestion, not something the person typed: nothing is asked of
+   * the sources until they edit it or press Enter (the broker import prefills a line's ISIN or
+   * name, and only what the person searches leaves finpanel).
+   */
+  askOnEdit?: boolean;
+  /** False: exchange listings only, and only Yahoo Finance is asked (the broker import). */
+  coins?: boolean;
   inputRef: RefObject<HTMLInputElement>;
   /** Save pressed before a pick. */
   error?: string;
@@ -89,10 +99,11 @@ export function ListingSearch({
   const [query, setQuery] = useState(initialQuery);
   const [open, setOpen] = useState(true);
   const [active, setActive] = useState(-1);
+  const [armed, setArmed] = useState(!askOnEdit || !initialQuery);
   const typed = query.trim();
   const asked = useDebounced(typed, DEBOUNCE_MS);
-  const search = useSearch(asked);
-  const ready = typed.length >= MIN_QUERY && asked.length >= MIN_QUERY;
+  const search = useSearch(armed ? asked : "", coins);
+  const ready = armed && typed.length >= MIN_QUERY && asked.length >= MIN_QUERY;
   const held = (l: Listing) => heldOf?.(l);
   const results = ready
     ? [...(search.data ?? [])].sort(
@@ -153,6 +164,12 @@ export function ListingSearch({
         if (shown) move(n - 1);
         return;
       case "Enter":
+        // A suggested query is asked on Enter.
+        if (!armed) {
+          e.preventDefault();
+          setArmed(true);
+          return;
+        }
         // Enter picks; with the list open and nothing active it does nothing, rather than
         // submit a form that has no listing yet.
         if (!shown) return;
@@ -175,7 +192,13 @@ export function ListingSearch({
       <Input
         ref={inputRef}
         label={label}
-        hint={typed ? undefined : t("investments.search.hint")}
+        hint={
+          !typed
+            ? t("investments.search.hint")
+            : armed
+              ? undefined
+              : t("investments.import.chooser.searchHint")
+        }
         error={error ?? failure}
         role="combobox"
         aria-expanded={shown}
@@ -190,6 +213,7 @@ export function ListingSearch({
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
+          setArmed(true);
           setOpen(true);
           setActive(-1);
           onEdit?.();

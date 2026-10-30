@@ -6,7 +6,7 @@ import type { Child, Children } from "./api";
 import { ChildrenSection } from "./ChildrenSection";
 
 // Invented names only.
-const teo: Child = { id: "c-1", name: "Teo", holdings: 2, accounts: 1 };
+const mira: Child = { id: "c-1", name: "Mira", holdings: 2, accounts: 1 };
 const maria: Child = { id: "c-2", name: "Maria", holdings: 0, accounts: 0 };
 
 /** The household's children, as the server keeps them, and what the section sent. */
@@ -113,37 +113,37 @@ test("off, only the header and its switch show", async () => {
 });
 
 test("lists each child with what they hold, and Nothing yet", async () => {
-  show({ enabled: true, children: [teo, maria] });
+  show({ enabled: true, children: [mira, maria] });
   const rows = await within(await screen.findByRole("list")).findAllByRole(
     "listitem",
   );
-  expect(rows[0]).toHaveTextContent("Teo2 holdings · 1 account");
+  expect(rows[0]).toHaveTextContent("Mira2 holdings · 1 account");
   expect(rows[1]).toHaveTextContent("MariaNothing yet");
   expect(
-    within(rows[0]!).getByRole("button", { name: "Rename Teo" }),
+    within(rows[0]!).getByRole("button", { name: "Rename Mira" }),
   ).toBeInTheDocument();
   expect(
-    within(rows[0]!).getByRole("button", { name: "Remove Teo" }),
+    within(rows[0]!).getByRole("button", { name: "Remove Mira" }),
   ).toBeInTheDocument();
 });
 
 test("switching off with a child's holdings shows the server's message and stays on", async () => {
-  const { calls, user } = show({ enabled: true, children: [teo] });
+  const { calls, user } = show({ enabled: true, children: [mira] });
   const toggle = await screen.findByRole("switch", {
     name: "Children's savings",
   });
-  await screen.findByText("Teo");
+  await screen.findByText("Mira");
   await user.click(toggle);
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent(
-    "Move or remove what Teo holds first: 2 holdings, 1 account.",
+    "Move or remove what Mira holds first: 2 holdings, 1 account.",
   );
   expect(calls.switched).toEqual([false]);
   expect(toggle).toHaveAttribute("aria-checked", "true");
   expect(
     within(alert).getByRole("link", { name: "Open Children" }),
   ).toHaveAttribute("href", "/children");
-  // Teo owns an account: where accounts move from.
+  // Mira owns an account: where accounts move from.
   expect(
     within(alert).getByRole("link", { name: "Open Accounts" }),
   ).toHaveAttribute("href", "/admin/accounts");
@@ -151,21 +151,21 @@ test("switching off with a child's holdings shows the server's message and stays
 });
 
 test("adding a child: an empty name, a taken name, then a new one", async () => {
-  const { calls, user } = show({ enabled: true, children: [teo] });
+  const { calls, user } = show({ enabled: true, children: [mira] });
   const field = await screen.findByLabelText("Add a child");
   await user.click(screen.getByRole("button", { name: "Add" }));
   expect(await screen.findByText("Enter a name.")).toBeInTheDocument();
   expect(field).toHaveFocus();
   expect(calls.added).toEqual([]);
 
-  await user.type(field, "teo{Enter}");
+  await user.type(field, "mira{Enter}");
   expect(
-    await screen.findByText("There's already a child called teo."),
+    await screen.findByText("There's already a child called mira."),
   ).toBeInTheDocument();
 
   await user.clear(field);
   await user.type(field, "Maria{Enter}");
-  await waitFor(() => expect(calls.added).toEqual(["teo", "Maria"]));
+  await waitFor(() => expect(calls.added).toEqual(["mira", "Maria"]));
   expect(await within(card()).findByText("Maria")).toBeInTheDocument();
   expect(field).toHaveValue("");
   expect(field).toHaveFocus();
@@ -173,22 +173,22 @@ test("adding a child: an empty name, a taken name, then a new one", async () => 
 });
 
 test("renaming inline: Esc cancels, Enter saves with a toast", async () => {
-  const { calls, user } = show({ enabled: true, children: [teo, maria] });
-  const rename = await screen.findByRole("button", { name: "Rename Teo" });
+  const { calls, user } = show({ enabled: true, children: [mira, maria] });
+  const rename = await screen.findByRole("button", { name: "Rename Mira" });
   await user.click(rename);
-  const input = screen.getByRole("textbox", { name: "New name for Teo" });
+  const input = screen.getByRole("textbox", { name: "New name for Mira" });
   expect(input).toHaveFocus();
-  expect(input).toHaveValue("Teo");
+  expect(input).toHaveValue("Mira");
   await user.keyboard("{Escape}");
   expect(
-    screen.queryByRole("textbox", { name: "New name for Teo" }),
+    screen.queryByRole("textbox", { name: "New name for Mira" }),
   ).not.toBeInTheDocument();
   // The row is drawn again: its ✎ is a new element.
-  const renameAgain = screen.getByRole("button", { name: "Rename Teo" });
+  const renameAgain = screen.getByRole("button", { name: "Rename Mira" });
   await waitFor(() => expect(renameAgain).toHaveFocus());
 
   await user.click(renameAgain);
-  const again = screen.getByRole("textbox", { name: "New name for Teo" });
+  const again = screen.getByRole("textbox", { name: "New name for Mira" });
   await user.clear(again);
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Enter a name.")).toBeInTheDocument();
@@ -197,21 +197,19 @@ test("renaming inline: Esc cancels, Enter saves with a toast", async () => {
     await screen.findByText("There's already a child called Maria."),
   ).toBeInTheDocument();
   await user.clear(again);
-  await user.type(again, "Teito{Enter}");
-  expect(await screen.findByText("Renamed to Teito")).toBeInTheDocument();
-  expect(calls.renamed.at(-1)).toEqual({ id: "c-1", name: "Teito" });
+  await user.type(again, "Mirita{Enter}");
+  expect(await screen.findByText("Renamed to Mirita")).toBeInTheDocument();
+  expect(calls.renamed.at(-1)).toEqual({ id: "c-1", name: "Mirita" });
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Rename Teito" }),
-    ).toHaveFocus(),
+    expect(screen.getByRole("button", { name: "Rename Mirita" })).toHaveFocus(),
   );
 });
 
 test("removing a child says what moves back, then toasts it", async () => {
-  const { calls, user } = show({ enabled: true, children: [teo, maria] });
-  await user.click(await screen.findByRole("button", { name: "Remove Teo" }));
+  const { calls, user } = show({ enabled: true, children: [mira, maria] });
+  await user.click(await screen.findByRole("button", { name: "Remove Mira" }));
   const confirm = within(
-    await screen.findByRole("dialog", { name: "Remove Teo?" }),
+    await screen.findByRole("dialog", { name: "Remove Mira?" }),
   );
   expect(
     confirm.getByText(
@@ -222,7 +220,7 @@ test("removing a child says what moves back, then toasts it", async () => {
   await waitFor(() => expect(calls.removed).toEqual(["c-1"]));
   expect(
     await screen.findByText(
-      "Teo removed · 2 holdings and 1 account back with the household",
+      "Mira removed · 2 holdings and 1 account back with the household",
     ),
   ).toBeInTheDocument();
   await waitFor(() =>
@@ -247,8 +245,8 @@ test("a link to /admin#children brings the card into view once its list is in", 
   Element.prototype.scrollIntoView = scroll;
   window.history.replaceState(null, "", "/admin#children");
   try {
-    show({ enabled: true, children: [teo] });
-    await screen.findByText("Teo");
+    show({ enabled: true, children: [mira] });
+    await screen.findByText("Mira");
     await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
     expect(scroll.mock.contexts[0]).toBe(card());
     expect(scroll).toHaveBeenCalledWith({ block: "start" });
@@ -263,8 +261,8 @@ test("without the hash, the card leaves the page where it is", async () => {
   const original = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = scroll;
   try {
-    show({ enabled: true, children: [teo] });
-    await screen.findByText("Teo");
+    show({ enabled: true, children: [mira] });
+    await screen.findByText("Mira");
     expect(scroll).not.toHaveBeenCalled();
   } finally {
     Element.prototype.scrollIntoView = original;
@@ -272,11 +270,11 @@ test("without the hash, the card leaves the page where it is", async () => {
 });
 
 test("Enter pressed twice while a rename saves sends it once", async () => {
-  const { calls, user } = show({ enabled: true, children: [teo] });
-  await user.click(await screen.findByRole("button", { name: "Rename Teo" }));
-  const input = screen.getByRole("textbox", { name: "New name for Teo" });
+  const { calls, user } = show({ enabled: true, children: [mira] });
+  await user.click(await screen.findByRole("button", { name: "Rename Mira" }));
+  const input = screen.getByRole("textbox", { name: "New name for Mira" });
   await user.clear(input);
-  await user.type(input, "Teito{Enter}{Enter}");
-  expect(await screen.findByText("Renamed to Teito")).toBeInTheDocument();
-  expect(calls.renamed).toEqual([{ id: "c-1", name: "Teito" }]);
+  await user.type(input, "Mirita{Enter}{Enter}");
+  expect(await screen.findByText("Renamed to Mirita")).toBeInTheDocument();
+  expect(calls.renamed).toEqual([{ id: "c-1", name: "Mirita" }]);
 });

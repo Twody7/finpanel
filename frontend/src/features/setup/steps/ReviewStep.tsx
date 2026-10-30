@@ -8,6 +8,7 @@ import { WizardActions } from "../WizardActions";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useCompleteSetup } from "@/features/household/useHousehold";
 import { useNavigateFn } from "@/app/navigate";
+import { useChildren } from "@/features/children/api";
 import type { StepKey } from "../SetupWizard";
 
 type Props = {
@@ -30,6 +31,15 @@ export function ReviewStep({
   const complete = useCompleteSetup();
   const navigate = useNavigateFn();
   const [error, setError] = useState<string | null>(null);
+  const children = useChildren({ enabled: outcome.household === "done" });
+  // The Household row says so when children's savings were turned on there.
+  const childrenLine = !children.data?.enabled
+    ? null
+    : children.data.children.length
+      ? t("setup.review.children", {
+          names: children.data.children.map((c) => c.name).join(", "),
+        })
+      : t("setup.review.childrenOn");
 
   async function finish() {
     setError(null);
@@ -53,8 +63,16 @@ export function ReviewStep({
             const done = outcome[s] === "done";
             return (
               <tr key={s} className="border-t border-border">
-                <td className="py-2.5 pr-3 font-medium text-text">
+                <td className="w-full max-w-0 py-2.5 pr-3 font-medium text-text">
                   {t(`setup.steps.${s}`)}
+                  {s === "household" && done && childrenLine && (
+                    <div
+                      title={childrenLine}
+                      className="truncate text-xs font-normal text-text-muted"
+                    >
+                      {childrenLine}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2.5 pr-3">
                   {/* The word carries the outcome; tint and icon only reinforce it. */}
@@ -87,9 +105,14 @@ export function ReviewStep({
                       }
                       onClick={() => onEdit(s)}
                     >
-                      {t("setup.edit")}
-                      {/* "Edit" five times over says nothing to a screen reader on its own. */}
-                      <span className="sr-only"> {t(`setup.steps.${s}`)}</span>
+                      {/* A phone's width has no room for the word: the pencil stays, and the
+                          name says which step ("Edit" five times says nothing on its own). */}
+                      <span aria-hidden="true" className="hidden sm:inline">
+                        {t("setup.edit")}
+                      </span>
+                      <span className="sr-only">
+                        {t("setup.edit")} {t(`setup.steps.${s}`)}
+                      </span>
                     </Button>
                   )}
                 </td>

@@ -23,7 +23,9 @@ from finpanel.modules.investments.pricing.alphavantage import AlphaVantageSource
 from finpanel.modules.investments.pricing.coingecko import CoinGeckoSource
 from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
+    Hit,
     Listing,
+    ListingSource,
     PriceError,
     PriceRateLimited,
     PriceSource,
@@ -88,7 +90,7 @@ class Pricing:
     def __init__(
         self,
         *,
-        yahoo: PriceSource,
+        yahoo: ListingSource,
         coingecko: PriceSource,
         alpha_vantage: PriceSource | None,
         settings: SettingsService,
@@ -123,16 +125,20 @@ class Pricing:
 
     # Search
 
-    async def search(self, query: str, *, crypto_currency: str | None = None) -> list[Listing]:
+    async def search(
+        self, query: str, *, crypto_currency: str | None = None, coins: bool = True
+    ) -> list[Listing]:
         """Yahoo's listings and CoinGecko's coins, ETFs and stocks first, each (kind, symbol,
         exchange) once (coins also by CoinGecko id). Coins are listed in `crypto_currency` when
-        given. Raises only when both sources fail."""
+        given. Without `coins`, Yahoo alone is asked (a broker's line: Ruling 92). Raises only
+        when every source asked fails."""
+        sources: tuple[PriceSource, ...] = (self.yahoo, self.coingecko) if coins else (self.yahoo,)
         outcomes = await asyncio.gather(
-            self.yahoo.search(query), self.coingecko.search(query), return_exceptions=True
+            *(source.search(query) for source in sources), return_exceptions=True
         )
         found: list[Listing] = []
         errors: list[PriceError] = []
-        for source, outcome in zip((self.yahoo, self.coingecko), outcomes, strict=True):
+        for source, outcome in zip(sources, outcomes, strict=True):
             if isinstance(outcome, PriceError):
                 _failed(source, outcome)
                 errors.append(outcome)
@@ -151,6 +157,26 @@ class Pricing:
             key = (listing.kind, listing.symbol, listing.exchange, coin_id)
             unique.setdefault(key, listing)
         return sorted(unique.values(), key=lambda listing: _KIND_ORDER.get(listing.kind, 3))
+
+    async def find_listings(self, query: str) -> list[Hit]:
+        """Yahoo's exchange listings only, never CoinGecko's coins: what a broker's statement
+        line can be (Ruling 70), so its ISIN or name is sent to one source, not two. One
+        request; their currencies are read one at a time (`complete_listing`), only for the
+        results the caller wants. Raises the source's error when it fails."""
+        try:
+            return await self.yahoo.find(query)
+        except PriceError as exc:
+            _failed(self.yahoo, exc)
+            raise
+
+    async def complete_listing(self, hit: Hit) -> Listing | None:
+        """A result as a listing, reading its currency when the search didn't give it; None
+        when the source can't say or it isn't one finpanel can keep."""
+        try:
+            return await self.yahoo.complete(hit)
+        except PriceError as exc:
+            _failed(self.yahoo, exc)
+            return None
 
     # Quotes
 

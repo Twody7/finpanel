@@ -52,7 +52,7 @@ type Props = {
   submitLabel: string;
   onSaved?: () => void;
   /** Lets a host lay out the whole action row around the submit button (the wizard does). */
-  renderActions?: (submit: ReactNode) => ReactNode;
+  renderActions?: (submit: ReactNode, busy: boolean) => ReactNode;
   /**
    * How many columns the host gives this form. `1` (the default) keeps the setup wizard
    * exactly as it was: one flowing row that wraps. `2` pairs currency and locale into a
@@ -60,6 +60,13 @@ type Props = {
    * row would otherwise drop one field per line inside the narrower track.
    */
   columns?: 1 | 2;
+  /** More fields under the household's own, saved with them (the setup's children). */
+  extra?: ReactNode;
+  /** Runs first; false stops the save (the host has shown why). */
+  beforeSave?: () => boolean | Promise<boolean>;
+  /** Runs after the household is saved; false keeps the form open (the host has shown why),
+   *  a throw shows as the form's error. */
+  afterSave?: () => Promise<boolean>;
 };
 
 /** The household fields shared by the setup wizard's HouseholdStep and the admin GeneralTab. */
@@ -68,6 +75,9 @@ export function HouseholdForm({
   onSaved,
   renderActions,
   columns = 1,
+  extra,
+  beforeSave,
+  afterSave,
 }: Props) {
   const { t, i18n } = useTranslation();
   const localeHintId = useId();
@@ -81,6 +91,7 @@ export function HouseholdForm({
   );
   const [initialised, setInitialised] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [following, setFollowing] = useState(false);
 
   useEffect(() => {
     if (!initialised && household.data) {
@@ -97,16 +108,21 @@ export function HouseholdForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setFollowing(true);
     try {
+      if (beforeSave && !(await beforeSave())) return;
       await update.mutateAsync({
         name,
         base_currency: currency,
         locale,
         number_format: numberFormat,
       });
+      if (afterSave && !(await afterSave())) return;
       onSaved?.();
     } catch (err) {
       setError(errorMessage(err, t));
+    } finally {
+      setFollowing(false);
     }
   }
 
@@ -177,6 +193,7 @@ export function HouseholdForm({
           {t("setup.household.localeHint")}
         </p>
       </div>
+      {extra}
       {error && (
         <Alert tone="danger" role="alert">
           {error}
@@ -190,9 +207,10 @@ export function HouseholdForm({
           <div className="flex justify-end gap-2 pt-2">{submit}</div>
         ))
       )(
-        <Button type="submit" loading={update.isPending}>
+        <Button type="submit" loading={update.isPending || following}>
           {submitLabel}
         </Button>,
+        update.isPending || following,
       )}
     </form>
   );

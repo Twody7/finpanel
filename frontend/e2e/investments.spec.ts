@@ -10,7 +10,12 @@ import { test, expect, type Page } from "@playwright/test";
 // price for it (it never asks anyone) and shows it as never priced.
 //
 // It runs last (project "investments" in playwright.config.ts), in serial, on its own
-// invented broker account: each step builds on the one before.
+// invented broker account: each step builds on the one before. Last, a one-time start from an
+// invented DEGIRO export (built here, no file in the repo), into an account the import
+// creates, then the same export again: nothing new. The export's line is resolved locally:
+// the household already has an instrument with its ISIN, so no source is asked. The commit
+// still queues a price refresh, whose worker run catches the ECB's rates up (the stack's own
+// network use, as its hourly run would); nothing here depends on its answer.
 test.describe.configure({ mode: "serial" });
 // finpanel's days run on UTC: the form's default day is the browser's, so the browser keeps
 // UTC too and the buy never lands on a day the server hasn't reached yet.
@@ -219,4 +224,135 @@ test("shows the child's units only on the child's page", async ({ page }) => {
   await expect(recent.getByRole("listitem")).toContainText(
     new RegExp(`Buy.*${SYMBOL}`),
   );
+});
+
+// ── The broker import: an invented DEGIRO export, built inline ─────────────────────────────
+
+// Specs run in Node, but tsconfig.json carries no Node types: declare the one global used here.
+declare const Buffer: { from(text: string): Uint8Array };
+
+const IMPORT_NAME = "E2E Import Fund";
+const IMPORT_SYMBOL = "E2EI";
+const IMPORT_ISIN = "XS00E2E00001";
+const IMPORT_ACCOUNT = "E2E DEGIRO";
+
+const PORTFOLIO = [
+  "Product,Symbol/ISIN,Quantity,Closing,,Local value,Value in EUR",
+  `${IMPORT_NAME},${IMPORT_ISIN},5,"10.00",EUR,"50.00","50.00"`,
+  `CASH & CASH FUND & FTX CASH (EUR),,,,EUR,"100.00","100.00"`,
+].join("\n");
+// One buy of 3: the statement's 5 leaves 2 starting units, held from before its range.
+const TRANSACTIONS = [
+  "Date,Time,Product,ISIN,Reference exchange,Venue,Quantity,Price,,Local value,,Value EUR,Exchange rate,AutoFX Fee,Transaction costs,Total EUR,Order ID",
+  `03-02-2026,09:15,${IMPORT_NAME},${IMPORT_ISIN},XET,XET,"3","9.50",EUR,"-28.50",EUR,"-28.50",,,"-1.00","-29.50",e2e-order-1`,
+].join("\n");
+
+const importLine = (page: Page) =>
+  page.getByRole("row", { name: new RegExp(IMPORT_NAME) });
+
+async function chooseDegiroFiles(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Import from a broker" });
+  await dialog.getByLabel("Portfolio.csv").setInputFiles({
+    name: "Portfolio.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(PORTFOLIO),
+  });
+  await dialog.getByLabel("Transactions.csv").setInputFiles({
+    name: "Transactions.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(TRANSACTIONS),
+  });
+}
+
+test("imports a DEGIRO export into a new account", async ({ page }) => {
+  // The household's own instrument with the export's ISIN: the import finds it locally.
+  const session = (await (
+    await page.request.get("/api/v1/auth/session")
+  ).json()) as { csrf_token: string };
+  const created = await page.request.post("/api/v1/investments/instruments", {
+    headers: { "X-CSRF-Token": session.csrf_token },
+    data: {
+      kind: "etf",
+      name: IMPORT_NAME,
+      symbol: IMPORT_SYMBOL,
+      exchange: EXCHANGE,
+      currency: "EUR",
+      isin: IMPORT_ISIN,
+      yahoo_symbol: null,
+      av_symbol: null,
+      coingecko_id: null,
+    },
+  });
+  expect(created.ok()).toBe(true);
+
+  await page.goto("/investments");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from a broker" });
+  await dialog.getByRole("radio", { name: /DEGIRO/ }).check();
+  await dialog
+    .getByLabel("Into account")
+    .selectOption({ label: "New account" });
+  await dialog.getByLabel("Account name").fill(IMPORT_ACCOUNT);
+  await chooseDegiroFiles(page);
+  await dialog.getByRole("button", { name: "Review" }).click();
+
+  const review = page.getByRole("dialog", { name: "Review" });
+  await expect(review).toBeVisible();
+  // Found locally, for certain: nothing to choose. The units held before the statement are
+  // explained, not an error.
+  await expect(review.getByText("Starting units 2")).toBeVisible();
+  await expect(review.getByText(/to choose/)).toHaveCount(0);
+  await expect(review.getByText("1 holding · 1 lot")).toBeVisible();
+  await expect(review.getByText(/0[.,]00.* → .*100[.,]00/)).toBeVisible();
+  // Children are on (above): the lot has its For, the household by default.
+  await review.getByRole("button", { name: /^Show 1 lot of / }).click();
+  await expect(
+    review.getByRole("combobox", { name: /^For: .*2026 buy of 3$/ }),
+  ).toHaveValue("household");
+
+  const committed = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      /\/api\/v1\/investments\/imports\/commit$/.test(r.url()),
+  );
+  await review.getByRole("button", { name: "Save" }).click();
+  expect((await committed).ok()).toBe(true);
+  const done = page.getByRole("dialog", { name: "Imported" });
+  await expect(done).toBeVisible();
+  await expect(done.getByText("Starting units")).toBeVisible();
+  await expect(done.getByText(/100[.,]00/)).toBeVisible();
+  await done.getByRole("button", { name: "Done" }).click();
+  await expect(done).not.toBeVisible();
+
+  // The household holds the statement's 5.
+  await expect(importLine(page).getByText("5", { exact: true })).toBeVisible();
+});
+
+test("the same export again adds nothing and leaves the cash", async ({
+  page,
+}) => {
+  await page.goto("/investments");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import from a broker" });
+  await dialog.getByRole("radio", { name: /DEGIRO/ }).check();
+  await dialog
+    .getByLabel("Into account")
+    .selectOption({ label: `${IMPORT_ACCOUNT} · EUR` });
+  await chooseDegiroFiles(page);
+  await dialog.getByRole("button", { name: "Review" }).click();
+
+  const review = page.getByRole("dialog", { name: "Review" });
+  await expect(
+    review.getByText("Nothing new · 1 already imported"),
+  ).toBeVisible();
+  await expect(review.getByText("Held here 5")).toBeVisible();
+  // Every lot is in already: Set cash starts off.
+  await expect(
+    review.getByRole("switch", { name: "Set cash" }),
+  ).toHaveAttribute("aria-checked", "false");
+  await review.getByRole("button", { name: "Save" }).click();
+  const done = page.getByRole("dialog", { name: "Imported" });
+  await expect(done.getByText("1 already imported")).toBeVisible();
+  await done.getByRole("button", { name: "Done" }).click();
+  await expect(importLine(page).getByText("5", { exact: true })).toBeVisible();
 });

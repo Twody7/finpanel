@@ -5,9 +5,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 
 from finpanel.modules.investments.pricing.provider import Listing
+from finpanel.modules.jobs.schemas import JobRunOut
 
 # Units and prices are stored as Numeric(28, 10), fees and cash as Numeric(18, 4).
 Units = Annotated[Decimal, Field(max_digits=28, decimal_places=10, allow_inf_nan=False)]
@@ -409,3 +410,209 @@ class OverviewOut(BaseModel):
     exchanges: list[ExchangeOut]
     # Refresh prices waits until then (five minutes from the last click's run); None: now.
     next_refresh_allowed_at: datetime | None
+
+
+# Imports: a one-time start from a broker's export (Rulings 69-80)
+
+# What one commit takes, so its JSON stays under the proxy's 1 MB (the preview refuses more).
+MAX_IMPORT_POSITIONS = 200
+MAX_IMPORT_LOTS = 2000
+Broker = Literal["xtb", "degiro"]
+LotType = Literal["buy", "sell", "adjust"]
+ImportKey = Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class BrokerImportPositionOut(BaseModel):
+    """A line of the broker's statement and the listings it may be."""
+
+    # The statement's own key for the line: XTB's ticker, DEGIRO's ISIN.
+    key: str
+    name: str
+    # The broker's ticker as written ("ABCD.DE"); None when the export has none (DEGIRO).
+    symbol: str | None
+    isin: str | None
+    kind: Kind | None
+    # What the broker says the account holds.
+    units: Plain
+    # The line's currency when the export says it (DEGIRO); None otherwise (XTB).
+    currency: str | None
+    # The household's own instrument first when it has one (then no source was asked), else
+    # Yahoo's listings. Empty when none was found in time: the person chooses.
+    candidates: list[ListingOut]
+    # The candidate pre-chosen: only an exact match (the household's own instrument, or the
+    # broker's symbol on the broker's market). None: the person chooses.
+    selected: int | None
+    # True when `selected` is such an exact match.
+    certain: bool
+    # What the chosen account held of the selected listing at the end of the statement's last
+    # day (every owner's units; Ruling 90).
+    already_units: Plain
+
+
+class BrokerImportLotOut(BaseModel):
+    """A buy, a sale or a unit edit as the broker recorded it."""
+
+    # Stable within the statement: the review keys its rows by it.
+    key: str
+    position_key: str
+    # The broker's id: a lot already imported into the account (`already`) is left as it is.
+    external_id: str
+    day: date
+    type: LotType
+    # Signed: a sale is negative.
+    units: Plain
+    price: Plain | None
+    # The price's currency; None: the chosen listing's own (XTB). A London line's pence are
+    # already pounds here.
+    currency: str | None
+    fees: Decimal | None
+    fees_currency: str | None
+    # Its external id is already in the account's holding of the selected listing, or it
+    # matches an entry the household recorded by hand there, which the commit adopts (same
+    # day, type and units; Ruling 91).
+    already: bool
+
+
+class BrokerImportReconciliationOut(BaseModel):
+    """The broker's units against what the lots and the account add up to. The commit works
+    the gap out again under the holding's lock: this figure is only shown."""
+
+    key: str
+    # The lots not imported yet.
+    lots_units: Plain
+    # What the account held of the selected listing at the end of the statement's last day.
+    held_units: Plain
+    statement_units: Plain
+    # statement - (held + lots): above zero, the commit adds starting units for it; below,
+    # a unit edit.
+    gap: Plain
+
+
+class BrokerImportSkippedOut(BaseModel):
+    """A line of the export that isn't imported, and why (a CFD, no ISIN...)."""
+
+    name: str
+    reason: str
+
+
+class BrokerImportPreviewOut(BaseModel):
+    broker: Broker
+    # The statement's cash currency: the account's must be the same for cash to be set.
+    account_currency: str
+    # The statement's cash, in `account_currency`; None when it has none.
+    cash: Decimal | None
+    # The chosen account's balance now; None without an account.
+    cash_before: Decimal | None
+    start_day: date | None
+    end_day: date | None
+    positions: list[BrokerImportPositionOut]
+    lots: list[BrokerImportLotOut]
+    reconciliation: list[BrokerImportReconciliationOut]
+    skipped: list[BrokerImportSkippedOut]
+
+
+class BrokerImportNewAccountIn(BaseModel):
+    """Cash at a broker, created by the commit itself: nothing is saved before Save."""
+
+    display_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    currency: Currency
+
+
+class BrokerImportCashIn(BaseModel):
+    """The statement's cash, to set as the account's balance. Its currency must be the
+    account's."""
+
+    amount: Cash
+    currency: Currency
+
+
+class BrokerImportPositionIn(BaseModel):
+    """A line to import, on the listing chosen for it. A line left out is skipped: no holding
+    and none of its lots."""
+
+    key: ImportKey
+    listing: ListingIn
+    # The broker's units, which the lots and the account's units are reconciled to.
+    units: Annotated[Units, Field(gt=0)]
+
+
+class BrokerImportLotIn(BaseModel):
+    position_key: ImportKey
+    external_id: ImportKey
+    day: date
+    type: LotType
+    # Signed as the preview gave it: a sale negative.
+    units: Units
+    price: UnitPrice | None = None
+    # The price's and the fees' currencies, as the preview gave them; None: the listing's.
+    # Another currency is converted at the lot's day's rate, or left out without one.
+    currency: Currency | None = None
+    fees: Fees | None = None
+    fees_currency: Currency | None = None
+    # A child's lot, in one of the household's own accounts, while children's savings is on.
+    owner_child_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> BrokerImportLotIn:
+        if self.type == "buy" and self.units <= 0:
+            raise ValueError("A buy adds units")
+        if self.type == "sell" and self.units >= 0:
+            raise ValueError("A sale takes units")
+        if self.type == "adjust":
+            if self.units == 0:
+                raise ValueError("A unit edit moves some units")
+            if self.price is not None or self.fees is not None:
+                raise ValueError("A unit edit has no price or fees")
+        return self
+
+
+class BrokerImportCommitIn(BaseModel):
+    """Save an import: into an existing account (`account_id`) or one the commit creates
+    (`new_account`), exactly one. `cash` None leaves the balance as it is."""
+
+    broker: Broker
+    account_id: uuid.UUID | None = None
+    new_account: BrokerImportNewAccountIn | None = None
+    cash: BrokerImportCashIn | None = None
+    # The statement's range, from the preview: the days a gap is dated (Ruling 72).
+    start_day: date | None = None
+    end_day: date | None = None
+    positions: Annotated[list[BrokerImportPositionIn], Field(max_length=MAX_IMPORT_POSITIONS)]
+    lots: Annotated[list[BrokerImportLotIn], Field(max_length=MAX_IMPORT_LOTS)]
+
+    @model_validator(mode="after")
+    def _check(self) -> BrokerImportCommitIn:
+        if (self.account_id is None) == (self.new_account is None):
+            raise ValueError("Choose the account, or a new one")
+        keys = [p.key for p in self.positions]
+        if len(set(keys)) != len(keys):
+            raise ValueError("Each line appears once")
+        if any(lot.position_key not in keys for lot in self.lots):
+            raise ValueError("A lot names a line that isn't imported")
+        ids = {(lot.position_key, lot.external_id) for lot in self.lots}
+        if len(ids) != len(self.lots):
+            raise ValueError("Each lot appears once")
+        if self.start_day and self.end_day and self.start_day > self.end_day:
+            raise ValueError("The statement ends before it starts")
+        return self
+
+
+class BrokerImportCommitOut(BaseModel):
+    account_id: uuid.UUID
+    # The lines imported.
+    holdings: int
+    # The lots written.
+    entries: int
+    # The lots already in the account, left as they were: imported before, or recorded by hand
+    # and given the broker's id (Ruling 91).
+    already: int
+    # Starting units added for a gap (Ruling 72), and unit edits taking one.
+    starting: int
+    edited: int
+    # The balance set from the statement; None when it was left alone.
+    cash: CashOut | None
+    # The household's price refresh the import queued (or one already queued or running),
+    # for the page to follow (Ruling 75); None when no entry was written.
+    prices_run: JobRunOut | None

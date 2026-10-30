@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  useAllTrades,
-  type Line,
-  type Overview,
-} from "@/features/investments/api";
-import { HistoryDialog } from "@/features/investments/HistoryDialog";
-import { useOwner } from "@/features/investments/owner";
+import { useAllTrades, type Line, type Overview } from "./api";
+import { HistoryDialog } from "./HistoryDialog";
+import { useOwner } from "./owner";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -14,8 +10,8 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { TradeRow } from "./TradeRow";
 
 /**
- * "See all history" (UX review children-row §2.2): every buy and sale of the child, newest
- * first, 50 at a time. Read-only: a ticker still in the overview opens that holding's own
+ * "See all history" (UX review children-row §2.2): every buy and sale of the owner (the
+ * household's own on its page, a child's on theirs), newest first, 50 at a time. Read-only: a ticker still in the overview opens that holding's own
  * History (which deletes, with Undo) over this one; a holding long gone is plain text.
  */
 export function AllHistoryDialog({
@@ -53,7 +49,11 @@ export function AllHistoryDialog({
         size="md"
         onClose={onClose}
         initialFocus={closeRef}
-        title={t("children.recent.allTitle", { name: owner?.name ?? "" })}
+        title={
+          owner
+            ? t("investments.recent.allTitle", { name: owner.name })
+            : t("investments.recent.allTitleHousehold")
+        }
       >
         {trades.isError && !items ? (
           <Alert
@@ -69,7 +69,7 @@ export function AllHistoryDialog({
               </Button>
             }
           >
-            {t("children.recent.loadError")}
+            {t("investments.recent.loadError")}
           </Alert>
         ) : !items ? (
           <div aria-busy="true" className="flex flex-col gap-3">
@@ -79,7 +79,11 @@ export function AllHistoryDialog({
           </div>
         ) : items.length === 0 ? (
           <p className="text-sm text-text-muted">
-            {t("children.recent.empty")}
+            {t(
+              owner
+                ? "investments.recent.empty"
+                : "investments.recent.emptyHousehold",
+            )}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
@@ -112,7 +116,7 @@ export function AllHistoryDialog({
                   loading={trades.isFetchingNextPage}
                   onClick={() => void trades.fetchNextPage()}
                 >
-                  {t("children.recent.showMore")}
+                  {t("investments.recent.showMore")}
                 </Button>
               </div>
             )}

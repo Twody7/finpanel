@@ -140,3 +140,87 @@ test("dismissOnBackdrop={false} ignores a backdrop press and release; Escape and
   await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(2);
 });
+
+test("guardClose leaves Escape to the caller: onClose is asked, the dialog stays open", () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Review" guardClose>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog");
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(dialog, cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(dialog).toHaveAttribute("open");
+});
+
+test("titleRef makes the heading focusable, for a dialog that moves focus to it", () => {
+  const ref = createRef<HTMLHeadingElement>();
+  render(
+    <TestProviders>
+      <Dialog open onClose={() => {}} title="Imported" titleRef={ref}>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  ref.current!.focus();
+  expect(screen.getByRole("heading", { name: "Imported" })).toHaveFocus();
+});
+
+test("a guarded dialog the browser closes on its own comes back, and the caller is asked", () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Review" guardClose>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog");
+  // A repeated Escape whose cancel couldn't be prevented: the element closes itself.
+  dialog.removeAttribute("open");
+  fireEvent(dialog, new Event("close"));
+  expect(dialog).toHaveAttribute("open");
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("a saving dialog the browser closes on its own comes back without closing", () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Saving" closeDisabled>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog", { hidden: true });
+  dialog.removeAttribute("open");
+  fireEvent(dialog, new Event("close"));
+  expect(dialog).toHaveAttribute("open");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a guarded dialog its caller closes stays closed", () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Review" guardClose>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  rerender(
+    <TestProviders>
+      <Dialog open={false} onClose={onClose} title="Review" guardClose>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+    "open",
+  );
+});

@@ -39,6 +39,9 @@ from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
 from finpanel.modules.gdrive import descriptors as gdrive_descriptors
 from finpanel.modules.investments import descriptors as investments_descriptors
+from finpanel.modules.investments.importers.service import (
+    RATE_PER_HOUR as INVESTMENTS_IMPORT_RATE_PER_HOUR,
+)
 from finpanel.modules.investments.service import (
     SEARCH_RATE_PER_MINUTE as INVESTMENTS_SEARCH_RATE_PER_MINUTE,
 )
@@ -193,6 +196,13 @@ def create_app() -> FastAPI:
                 lambda r: r.url.path == "/api/v1/investments/search",
                 by_client_ip,
                 RateLimiter(INVESTMENTS_SEARCH_RATE_PER_MINUTE),
+            ),
+            # A broker import's preview parses up to 10 MB and asks Yahoo about each line; its
+            # commit writes thousands of rows. Per client, before the session exists (Ruling 12).
+            (
+                lambda r: r.url.path.startswith("/api/v1/investments/imports/"),
+                by_client_ip,
+                RateLimiter(INVESTMENTS_IMPORT_RATE_PER_HOUR, 3600),
             ),
             (
                 lambda r: r.url.path.startswith("/api/v1/"),

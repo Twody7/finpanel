@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
@@ -10,12 +15,55 @@ import type { components } from "@/shared/api/schema";
 import { investmentsKeys } from "./api";
 import { clockTime } from "./units";
 
-type JobRun = components["schemas"]["JobRunOut"];
+export type JobRun = components["schemas"]["JobRunOut"];
 
 /** How often the run is asked about: the worker picks queued runs up every 10s. */
 const POLL_MS = 2000;
 /** Past this the button stops spinning and the toast points at Admin → Jobs. */
-const TIMEOUT_MS = 120_000;
+export const TIMEOUT_MS = 120_000;
+
+/**
+ * A job run, asked about every 2 s while `enabled`: Refresh prices follows its run with it, and
+ * so does the broker import's result (the price refresh its commit queued).
+ */
+export const useJobRun = (runId: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: ["job-run", runId],
+    enabled: enabled && runId !== null,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/jobs/runs/{run_id}", {
+          params: { path: { run_id: runId! } },
+        }),
+      ),
+    refetchInterval: POLL_MS,
+    // A hidden tab keeps asking, so coming back never meets a false "still running".
+    refetchIntervalInBackground: true,
+    retry: false,
+  });
+
+/**
+ * A price refresh queued elsewhere for the ↻ to follow: the broker import's commit queues one
+ * (`prices_run`), and the ↻ spins until it ends, then reads the overview again, wherever the
+ * person is by then (the import's dialog may be long closed). Kept in the query cache, so a ↻
+ * that mounts later (a first import, from the empty page) still finds it.
+ */
+export const PRICES_RUN_KEY = ["investments", "prices-run"] as const;
+
+export function followPricesRun(qc: QueryClient, run: JobRun) {
+  qc.setQueryData(["job-run", run.id], run);
+  qc.setQueryData(PRICES_RUN_KEY, run.id);
+}
+
+/** A price refresh that ended: whether any price came, or there was none to get. */
+export function pricesCame(done: JobRun) {
+  if (done.status !== "success") return false;
+  const metadata = done.metadata as Record<string, unknown>;
+  const failed = typeof metadata.failed === "number" ? metadata.failed : 0;
+  const refreshed =
+    typeof metadata.refreshed === "number" ? metadata.refreshed : 0;
+  return refreshed > 0 || failed === 0;
+}
 
 /**
  * Refresh prices (Ruling 52): one request queues the household's price refresh (or hands back
@@ -38,20 +86,22 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
       unwrap(await api.POST("/investments/prices/refresh")),
   });
 
-  const run = useQuery({
-    queryKey: ["job-run", runId],
-    enabled: phase === "following" && runId !== null,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/jobs/runs/{run_id}", {
-          params: { path: { run_id: runId! } },
-        }),
-      ),
-    refetchInterval: POLL_MS,
-    // A hidden tab keeps asking, so coming back never meets a false "still running".
-    refetchIntervalInBackground: true,
-    retry: false,
-  });
+  const run = useJobRun(runId, phase === "following");
+
+  // A run queued elsewhere (the import's): followed as if this ↻ had asked for it.
+  const adopted = useQuery({
+    queryKey: PRICES_RUN_KEY,
+    queryFn: () => null as string | null,
+    initialData: null,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data;
+  useEffect(() => {
+    if (!adopted || phase !== "idle") return;
+    qc.setQueryData(PRICES_RUN_KEY, null);
+    setRunId(adopted);
+    setPhase("following");
+  }, [adopted, phase, qc]);
 
   const timeAt = (iso: string) => clockTime(new Date(iso), locale);
 
@@ -106,11 +156,9 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
         kind: "error" as const,
         message: t("investments.refresh.crashed"),
       };
+    if (pricesCame(done)) return undefined;
     const metadata = done.metadata as Record<string, unknown>;
     const failed = typeof metadata.failed === "number" ? metadata.failed : 0;
-    const refreshed =
-      typeof metadata.refreshed === "number" ? metadata.refreshed : 0;
-    if (refreshed > 0 || failed === 0) return undefined;
     return {
       kind: "error" as const,
       message: t("investments.refresh.noneCame", { count: failed }),

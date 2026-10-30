@@ -1,0 +1,147 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { DialogActions } from "@/features/accounts/DialogActions";
+import { useLocale } from "@/features/household/useLocale";
+import { formatMoney } from "@/shared/format";
+import { Button, Spinner } from "@/shared/ui/Button";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { Stat } from "@/shared/ui/Stat";
+import { investmentsKeys } from "../api";
+import { symbolList } from "../units";
+import { pricesCame, TIMEOUT_MS, useJobRun } from "../useRefreshPrices";
+import type { ImportResult as Result } from "./api";
+
+/**
+ * Screen 3 of the import: what was saved, in figures (zero rows left out), and the price
+ * refresh the commit queued, followed until it ends; the page behind already shows the
+ * holdings. Done closes.
+ */
+export function ImportResult({
+  result,
+  skipped,
+  onDone,
+}: {
+  result: Result;
+  /** The lines left out: those skipped in the review, then those the import doesn't take. */
+  skipped: string[];
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const run = result.prices_run;
+  const [following, setFollowing] = useState(
+    !!run && run.status !== "success" && run.status !== "failed",
+  );
+  const [timedOut, setTimedOut] = useState(false);
+  const polled = useJobRun(run?.id ?? null, following);
+  const latest = polled.data ?? run;
+  const ended = latest?.status === "success" || latest?.status === "failed";
+
+  // The run ended: the overview is read again, so the page shows the prices.
+  useEffect(() => {
+    if (!following || !ended) return;
+    setFollowing(false);
+    void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
+  }, [following, ended, qc]);
+  useEffect(() => {
+    if (!following) return;
+    const id = setTimeout(() => {
+      setTimedOut(true);
+      setFollowing(false);
+    }, TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [following]);
+
+  const prices: ReactNode = !run ? null : following && !polled.isError ? (
+    <span className="inline-flex items-center gap-2 text-text-muted">
+      <Spinner />
+      {t("investments.import.result.gettingPrices")}
+    </span>
+  ) : !timedOut && ended && latest && pricesCame(latest) ? (
+    <span className="inline-flex items-center gap-2">
+      <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-success" />
+      {t("investments.import.result.pricesIn")}
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-2">
+      <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning" />
+      {t("investments.import.result.noPrices")}
+    </span>
+  );
+
+  const rows: { label: string; value: ReactNode; note?: string }[] = [
+    {
+      label: t("investments.import.result.holdings"),
+      value: result.holdings,
+    },
+    {
+      label: t("investments.import.result.lots"),
+      value: result.entries,
+      note:
+        result.already > 0
+          ? t("investments.import.already", { count: result.already })
+          : undefined,
+    },
+    ...(result.starting > 0
+      ? [
+          {
+            label: t("investments.import.result.starting"),
+            value: result.starting,
+          },
+        ]
+      : []),
+    ...(result.edited > 0
+      ? [{ label: t("investments.import.result.edited"), value: result.edited }]
+      : []),
+    ...(skipped.length > 0
+      ? [
+          {
+            label: t("investments.import.result.skipped"),
+            value: skipped.length,
+            note: symbolList(skipped, (list, count) =>
+              t("investments.import.result.more", { list, count }),
+            ),
+          },
+        ]
+      : []),
+    ...(result.cash
+      ? [
+          {
+            label: t("investments.import.result.cash"),
+            value: (
+              <Sensitive>
+                {formatMoney(result.cash.amount, result.cash.currency, locale)}
+              </Sensitive>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <>
+      {/* Figures in a band that fills the dialog at any width: two, then three across. */}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
+        {rows.map((r) => (
+          <Stat key={r.label} label={r.label} value={r.value} note={r.note} />
+        ))}
+        {prices && (
+          <Stat
+            label={t("investments.import.result.prices")}
+            value={
+              <span role="status" className="text-sm font-medium">
+                {prices}
+              </span>
+            }
+          />
+        )}
+      </dl>
+      <DialogActions>
+        <Button onClick={onDone}>{t("investments.import.done")}</Button>
+      </DialogActions>
+    </>
+  );
+}

@@ -28,8 +28,12 @@ from finpanel.modules.investments.pricing.provider import (
     Quote,
     storable,
 )
+from finpanel.modules.investments.quiet import quiet
 
-BASE = "https://api.coingecko.com/api/v3"
+HOST = "api.coingecko.com"
+BASE = f"https://{HOST}/api/v3"
+# Its calls carry a coin's id or what was searched: never logged.
+quiet(HOST)
 KEY_HEADER = "x-cg-demo-api-key"
 EXCHANGE = "CoinGecko"
 # Search results are listed in this currency; `Pricing.search` can ask for another.

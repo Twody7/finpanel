@@ -47,7 +47,7 @@ async def test_a_ledger_entry_belongs_to_the_household_unless_a_child_is_named(
 async def test_removing_a_child_gives_their_units_and_accounts_back_to_the_household(
     household: Household, db: AsyncSession, account: Account, holding: Holding
 ) -> None:
-    child = HouseholdChild(household_id=household.id, name="Ana")
+    child = HouseholdChild(household_id=household.id, name="Leo")
     db.add(child)
     await db.flush()
     entry = _entry(holding, owner_child_id=child.id)
@@ -64,9 +64,9 @@ async def test_removing_a_child_gives_their_units_and_accounts_back_to_the_house
 
 
 async def test_child_names_are_unique_ignoring_case(household: Household, db: AsyncSession) -> None:
-    db.add(HouseholdChild(household_id=household.id, name="Ana"))
+    db.add(HouseholdChild(household_id=household.id, name="Leo"))
     await db.flush()
-    db.add(HouseholdChild(household_id=household.id, name="ANA"))
+    db.add(HouseholdChild(household_id=household.id, name="LEO"))
     with pytest.raises(IntegrityError):
         await db.flush()
 
@@ -84,7 +84,7 @@ async def test_one_snapshot_per_owner_and_day(household: Household, db: AsyncSes
             missing=0,
         )
 
-    child = HouseholdChild(household_id=household.id, name="Ana")
+    child = HouseholdChild(household_id=household.id, name="Leo")
     db.add(child)
     db.add(snap())
     await db.flush()

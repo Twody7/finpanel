@@ -10,6 +10,9 @@ type Props = {
   /** One line saying what is lost, in the user's terms. */
   body: string;
   confirmLabel: string;
+  /** The safe choice's words, when "Cancel" would read as cancelling the action asked about
+   *  ("Stay" against "Leave"). */
+  cancelLabel?: string;
   loading?: boolean;
   /** Why the last attempt failed, shown inside the dialog so it isn't hidden behind it. */
   error?: string | null;
@@ -26,6 +29,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel,
   loading,
   error,
   onConfirm,
@@ -54,7 +58,7 @@ export function ConfirmDialog({
           variant="secondary"
           onClick={onCancel}
         >
-          {t("common.cancel")}
+          {cancelLabel ?? t("common.cancel")}
         </Button>
         <Button
           type="button"

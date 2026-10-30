@@ -1,6 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
+  ArrowUpDown,
+  Upload,
+} from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
@@ -8,6 +14,7 @@ import { Select } from "@/shared/ui/Select";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import type { Overview } from "./api";
 import type { HoldingActions } from "./HoldingDialog";
+import { useOwner } from "./owner";
 import { HoldingGroup, SUBGRID, WIDE_GRID } from "./HoldingGroup";
 import {
   firstDirection,
@@ -33,7 +40,8 @@ const HEADER_ROW = `sr-only [@container(min-width:52rem)]:not-sr-only [@containe
  * follow the order chosen (Ruling 47): a header click from 52rem, the "Order by" select
  * below, the same order for every kind, remembered per browser; value, largest first, until
  * someone picks another. Lines with no value and lines sold out stay last. Trade, the page's
- * one primary action, sits in the card's header, next to what it changes. One DOM at every
+ * one primary action, sits in the card's header, next to what it changes, with Import (a
+ * broker's export) on its left on the household's page. One DOM at every
  * width; the table decides its layout by its own width.
  */
 export function HoldingsCard({
@@ -50,6 +58,9 @@ export function HoldingsCard({
   const open = useAccounts().data;
   const isArchived = (id: string) => !!open && !open.some((a) => a.id === id);
   const [order, setOrder] = useHoldingOrder();
+  // The import is the household's (Ruling 73): never on a child's page.
+  const owner = useOwner();
+  const importFrom = owner ? undefined : actions.importFrom;
   // A header click is announced; the select's own value is spoken already.
   const [announced, setAnnounced] = useState("");
   const groups = KINDS.flatMap((kind) =>
@@ -68,7 +79,12 @@ export function HoldingsCard({
   return (
     <HoldingsFrame
       className={className}
-      action={<TradeButton onClick={actions.trade} />}
+      action={
+        <>
+          {importFrom && <ImportButton onClick={importFrom} />}
+          <TradeButton onClick={actions.trade} />
+        </>
+      }
     >
       {/* The container both the select's row and the table decide their layout by. */}
       <div className="[container-type:inline-size]">
@@ -208,6 +224,20 @@ export function TradeButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
     >
       {t("investments.holdings.trade")}
+    </Button>
+  );
+}
+
+/** Import: a broker's export, as a one-time start (Ruling 81); left of Trade, secondary. */
+export function ImportButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      variant="secondary"
+      icon={<Upload aria-hidden="true" className="h-4 w-4" />}
+      onClick={onClick}
+    >
+      {t("investments.import.button")}
     </Button>
   );
 }

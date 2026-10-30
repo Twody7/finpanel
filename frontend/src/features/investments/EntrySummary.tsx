@@ -119,9 +119,9 @@ function Summary({
  * own units after, from the dry-run. When the dry-run fails, only the units part is said,
  * and, for a priced entry, that the cash effect couldn't be worked out.
  *
- * On a child's page the units part names the child ("Teo will hold 12 SXR8"). A household
+ * On a child's page the units part names the child ("Mira will hold 12 SXR8"). A household
  * buy shared with children says the household's part from what is left of it (left out when
- * nothing is), then each child's ("6 for Teo"); the cash part is the whole buy's
+ * nothing is), then each child's ("6 for Mira"); the cash part is the whole buy's
  * (children's UX review §3.7, §4.4).
  */
 export function TradeSummary({

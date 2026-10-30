@@ -66,7 +66,7 @@ export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
   return <EditForm {...props} accounts={accounts.data} />;
 }
 
-/** "Edit units of GIX", and on a child's page "Edit units of GIX · Teo". */
+/** "Edit units of GIX", and on a child's page "Edit units of GIX · Mira". */
 function useEditTitle(line: Line) {
   const { t } = useTranslation();
   const owner = useOwner();

@@ -20,9 +20,12 @@ from finpanel.modules.investments.logos.provider import (
     LogoTarget,
     download,
 )
+from finpanel.modules.investments.quiet import quiet
 
 HOST = "financialmodelingprep.com"
 BASE = f"https://{HOST}/image-stock/"
+# A logo URL carries the listing's symbol: never logged.
+quiet(HOST)
 # What a ticker is made of here; anything else is never sent.
 _SYMBOL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,39}$")
 

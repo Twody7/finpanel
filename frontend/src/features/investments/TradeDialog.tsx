@@ -103,7 +103,7 @@ export function TradeDialog(props: {
   return <TradeForm {...props} accounts={accounts.data} />;
 }
 
-/** "Buy GIX", and on a child's page "Buy GIX · Teo": whose units change, said up front. */
+/** "Buy GIX", and on a child's page "Buy GIX · Mira": whose units change, said up front. */
 function titleOf(
   mode: Mode,
   given: Line | undefined,

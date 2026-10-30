@@ -43,6 +43,9 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
 
   await expect(page.getByRole("heading", { name: /household/i })).toBeVisible();
   await page.getByLabel(/household name/i).fill("E2E household");
+  await expect(
+    page.getByRole("switch", { name: /track children's savings/i }),
+  ).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: /save & continue/i }).click();
 
   // Integrations: the Enable Banking guide opens beside the wizard, and belongs to this

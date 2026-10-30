@@ -205,10 +205,10 @@ test("a child's sale above what they hold names them", () => {
       type: "sell",
       locale: "en-GB",
       today: "2026-10-24",
-      held: { units: "6", label: "6", account: "Broker A", owner: "Teo" },
+      held: { units: "6", label: "6", account: "Broker A", owner: "Mira" },
     }),
   ).toEqual({
     key: "investments.form.errors.unitsAboveHeldChild",
-    values: { name: "Teo", units: "6", account: "Broker A" },
+    values: { name: "Mira", units: "6", account: "Broker A" },
   });
 });

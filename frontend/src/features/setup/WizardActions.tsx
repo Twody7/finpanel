@@ -11,6 +11,8 @@ type Props = {
   onFinishLater?: () => void;
   /** The step's forward action, rendered rightmost. */
   primary: ReactNode;
+  /** A save is running: the other exits wait for it. */
+  busy?: boolean;
 };
 
 /**
@@ -25,6 +27,7 @@ export function WizardActions({
   onSkip,
   onFinishLater,
   primary,
+  busy,
 }: Props) {
   const { t } = useTranslation();
   return (
@@ -48,7 +51,12 @@ export function WizardActions({
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {onSkip && (
-            <Button type="button" variant="secondary" onClick={onSkip}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={onSkip}
+            >
               {t("common.skipStep")}
             </Button>
           )}
@@ -57,7 +65,12 @@ export function WizardActions({
       </div>
       {onFinishLater && (
         <div className="flex justify-end">
-          <Button variant="secondary" size="sm" onClick={onFinishLater}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={onFinishLater}
+          >
             {t("common.skipRest")}
           </Button>
         </div>

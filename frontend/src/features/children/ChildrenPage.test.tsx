@@ -23,7 +23,7 @@ import type { Child } from "./api";
 import { ChildrenPage } from "./ChildrenPage";
 
 // Invented names and figures only.
-const teo: Child = { id: "c-1", name: "Teo", holdings: 1, accounts: 1 };
+const mira: Child = { id: "c-1", name: "Mira", holdings: 1, accounts: 1 };
 const maria: Child = { id: "c-2", name: "Maria", holdings: 1, accounts: 0 };
 
 beforeEach(() => {
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const teoOverview = overviewFixture({
+const miraOverview = overviewFixture({
   worth: "1200.00",
   split: [{ kind: "etf", value: "1200.00", pct: "100.00" }],
   groups: [{ kind: "etf", value: "1200.00", lines: [lineFixture()] }],
@@ -159,7 +159,7 @@ function ChildrenPageRoute() {
 }
 
 test("switched off, it says so and reads nothing", async () => {
-  const { asked } = showAt("/children", { enabled: false, children: [teo] });
+  const { asked } = showAt("/children", { enabled: false, children: [mira] });
   expect(
     await screen.findByRole("heading", { name: "Children's savings is off" }),
   ).toBeInTheDocument();
@@ -189,30 +189,30 @@ test("on with no children, it points to Admin to add one", async () => {
 
 test("one child: the name is the heading, with no tabs, and the URL names them", async () => {
   const { asked, history } = showAt("/children", {
-    children: [teo],
-    overviews: { "c-1": teoOverview },
+    children: [mira],
+    overviews: { "c-1": miraOverview },
   });
   expect(
-    await screen.findByRole("heading", { level: 1, name: "Teo" }),
+    await screen.findByRole("heading", { level: 1, name: "Mira" }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   await waitFor(() => expect(history.location.pathname).toBe("/children/c-1"));
-  await waitFor(() => expect(document.title).toMatch(/^Teo · Child — /));
+  await waitFor(() => expect(document.title).toMatch(/^Mira · Child — /));
   expect(asked).toContain("c-1");
   expect(asked).not.toContain("");
 });
 
 test("each child has a tab with worth, since January and holdings by kind", async () => {
   const { asked, history, user } = showAt("/children/c-2", {
-    children: [teo, maria],
-    overviews: { "c-1": teoOverview, "c-2": mariaOverview },
+    children: [mira, maria],
+    overviews: { "c-1": miraOverview, "c-2": mariaOverview },
   });
   expect(
     await screen.findByRole("heading", { level: 1, name: "Children" }),
   ).toBeInTheDocument();
   const strip = await screen.findByRole("tablist", { name: "Children" });
   const tabs = within(strip).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["TTeo", "MMaria"]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["MMira", "MMaria"]);
   // The URL picks the tab.
   expect(within(strip).getByRole("tab", { name: "Maria" })).toHaveAttribute(
     "aria-selected",
@@ -233,11 +233,11 @@ test("each child has a tab with worth, since January and holdings by kind", asyn
   ).toBeInTheDocument();
   expect(within(table).getByText("Example Coin")).toBeInTheDocument();
 
-  await user.click(within(strip).getByRole("tab", { name: "Teo" }));
+  await user.click(within(strip).getByRole("tab", { name: "Mira" }));
   await waitFor(() => expect(history.location.pathname).toBe("/children/c-1"));
-  const teoPanel = await screen.findByRole("tabpanel", { name: "Teo" });
+  const miraPanel = await screen.findByRole("tabpanel", { name: "Mira" });
   expect(
-    await within(teoPanel).findByText("Global Index Fund"),
+    await within(miraPanel).findByText("Global Index Fund"),
   ).toBeInTheDocument();
   expect(asked).toEqual(expect.arrayContaining(["c-1", "c-2"]));
   // The household's own figures are never read here.
@@ -246,8 +246,8 @@ test("each child has a tab with worth, since January and holdings by kind", asyn
 
 test("a child's tab lists the accounts in their name, or says how to give them one", async () => {
   const { user } = showAt("/children/c-1", {
-    children: [teo, maria],
-    overviews: { "c-1": teoOverview, "c-2": mariaOverview },
+    children: [mira, maria],
+    overviews: { "c-1": miraOverview, "c-2": mariaOverview },
   });
   const card = within(
     await screen.findByRole("region", { name: "Accounts in their name" }),
@@ -276,18 +276,18 @@ test("a child's tab lists the accounts in their name, or says how to give them o
 
 test("an unknown child's address shows the first child instead", async () => {
   const { history } = showAt("/children/gone", {
-    children: [teo, maria],
-    overviews: { "c-1": teoOverview, "c-2": mariaOverview },
+    children: [mira, maria],
+    overviews: { "c-1": miraOverview, "c-2": mariaOverview },
   });
   await waitFor(() => expect(history.location.pathname).toBe("/children/c-1"));
   expect(
-    await screen.findByRole("tab", { name: "Teo", selected: true }),
+    await screen.findByRole("tab", { name: "Mira", selected: true }),
   ).toBeInTheDocument();
 });
 
 test("nothing for a child yet: Trade for them, or give them an account", async () => {
   showAt("/children/c-1", {
-    children: [{ ...teo, holdings: 0, accounts: 0 }],
+    children: [{ ...mira, holdings: 0, accounts: 0 }],
     overviews: {
       "c-1": overviewFixture({ groups: [], split: [], owned_accounts: [] }),
     },
@@ -295,11 +295,11 @@ test("nothing for a child yet: Trade for them, or give them an account", async (
   expect(
     await screen.findByRole("heading", {
       level: 2,
-      name: "Nothing for Teo yet",
+      name: "Nothing for Mira yet",
     }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText("Trade for Teo, or give Teo one of your accounts."),
+    screen.getByText("Trade for Mira, or give Mira one of your accounts."),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Trade" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Open Accounts" })).toHaveAttribute(
@@ -313,20 +313,20 @@ test("nothing for a child yet: Trade for them, or give them an account", async (
 
 test("accounts but no holdings: start their holdings, the accounts below", async () => {
   showAt("/children/c-1", {
-    children: [{ ...teo, holdings: 0 }],
+    children: [{ ...mira, holdings: 0 }],
     overviews: {
       "c-1": overviewFixture({
         groups: [],
         split: [],
-        owned_accounts: teoOverview.owned_accounts,
+        owned_accounts: miraOverview.owned_accounts,
       }),
     },
   });
   expect(
-    await screen.findByRole("heading", { name: "No holdings for Teo yet" }),
+    await screen.findByRole("heading", { name: "No holdings for Mira yet" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText("Add what Teo holds. Prices update on their own."),
+    screen.getByText("Add what Mira holds. Prices update on their own."),
   ).toBeInTheDocument();
   expect(
     await screen.findByRole("region", { name: "Accounts in their name" }),
@@ -335,15 +335,29 @@ test("accounts but no holdings: start their holdings, the accounts below", async
 
 test("Trade from a child's page opens for that child", async () => {
   const { user } = showAt("/children/c-1", {
-    children: [{ ...teo, holdings: 0, accounts: 0 }],
+    children: [{ ...mira, holdings: 0, accounts: 0 }],
     overviews: {
       "c-1": overviewFixture({ groups: [], split: [], owned_accounts: [] }),
     },
   });
   await user.click(await screen.findByRole("button", { name: "Trade" }));
   expect(
-    await screen.findByRole("dialog", { name: "Trade · Teo" }),
+    await screen.findByRole("dialog", { name: "Trade · Mira" }),
   ).toBeInTheDocument();
+});
+
+test("a child's page has no Import: a broker's export goes in from the household's page", async () => {
+  showAt("/children/c-1", {
+    children: [mira],
+    overviews: { "c-1": overviewFixture() },
+  });
+  await screen.findByRole("table", { name: "Holdings" });
+  expect(
+    screen.getAllByRole("button", { name: "Trade" }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole("button", { name: "Import" }),
+  ).not.toBeInTheDocument();
 });
 
 // The row beside the split (Ruling 64, UX review children-row)
@@ -367,7 +381,7 @@ const broker = {
   holdings_value: "0.00",
 };
 
-/** Teo with two holdings, so the split shows, and these accounts in his name. */
+/** Mira with two holdings, so the split shows, and these accounts in his name. */
 const withSplit = (owned: Overview["owned_accounts"] = [junior]) =>
   overviewFixture({ owned_accounts: owned });
 
@@ -384,9 +398,9 @@ const buys = (count: number): RecentEntry[] =>
     }),
   );
 
-function showTeo(opts: Partial<Parameters<typeof serve>[0]> = {}) {
+function showMira(opts: Partial<Parameters<typeof serve>[0]> = {}) {
   return showAt("/children/c-1", {
-    children: [teo],
+    children: [mira],
     overviews: { "c-1": withSplit() },
     ...opts,
   });
@@ -395,7 +409,7 @@ function showTeo(opts: Partial<Parameters<typeof serve>[0]> = {}) {
 const region = async (name: string) => screen.findByRole("region", { name });
 
 test("the row holds the split and recent activity, stretched; holdings, then accounts full width", async () => {
-  showTeo();
+  showMira();
   const split = await region("Split");
   const recent = await region("Recent activity");
   const accounts = await region("Accounts in their name");
@@ -426,7 +440,7 @@ test("the row holds the split and recent activity, stretched; holdings, then acc
 });
 
 test("with no accounts in their name, the one-line card still comes last", async () => {
-  showTeo({ overviews: { "c-1": withSplit([]) } });
+  showMira({ overviews: { "c-1": withSplit([]) } });
   const split = await region("Split");
   const recent = await region("Recent activity");
   const accounts = await region("Accounts in their name");
@@ -438,7 +452,7 @@ test("with no accounts in their name, the one-line card still comes last", async
 });
 
 test("every account is listed, sorted by name, with no +N more", async () => {
-  showTeo({ overviews: { "c-1": withSplit([piggy, junior, broker]) } });
+  showMira({ overviews: { "c-1": withSplit([piggy, junior, broker]) } });
   const card = within(await region("Accounts in their name"));
   expect(card.getAllByRole("listitem").map((r) => r.textContent)).toEqual([
     expect.stringContaining("Junior savings"),
@@ -449,7 +463,7 @@ test("every account is listed, sorted by name, with no +N more", async () => {
 });
 
 test("an account's row: its balance, red below zero, and what it holds in investments", async () => {
-  showTeo({
+  showMira({
     overviews: { "c-1": withSplit([junior, piggy, broker]) },
   });
   const card = within(await region("Accounts in their name"));
@@ -466,7 +480,7 @@ test("an account's row: its balance, red below zero, and what it holds in invest
 });
 
 test("no buys or sales yet: one line says what will show", async () => {
-  showTeo({ recent: { "c-1": [] } });
+  showMira({ recent: { "c-1": [] } });
   const card = within(await region("Recent activity"));
   expect(
     await card.findByText("Nothing yet. Buys and sales you record show here."),
@@ -476,7 +490,7 @@ test("no buys or sales yet: one line says what will show", async () => {
 });
 
 test("recent activity: newest first, Buy and Sell pills, signed amounts, a dash for no cash", async () => {
-  showTeo({
+  showMira({
     recent: {
       "c-1": [
         recentFixture({
@@ -541,7 +555,7 @@ test("recent activity: newest first, Buy and Sell pills, signed amounts, a dash 
 });
 
 test("four entries: all shown, no See all history", async () => {
-  showTeo({ recent: { "c-1": buys(4) } });
+  showMira({ recent: { "c-1": buys(4) } });
   const card = within(await region("Recent activity"));
   expect(await card.findAllByRole("listitem")).toHaveLength(4);
   expect(
@@ -550,13 +564,13 @@ test("four entries: all shown, no See all history", async () => {
 });
 
 test("five entries: four shown, and See all history lists every one; Close returns focus", async () => {
-  const { user } = showTeo({ recent: { "c-1": buys(5) } });
+  const { user } = showMira({ recent: { "c-1": buys(5) } });
   const card = within(await region("Recent activity"));
   expect(await card.findAllByRole("listitem")).toHaveLength(4);
   const seeAll = card.getByRole("button", { name: "See all history" });
   await user.click(seeAll);
   const dialog = within(
-    await screen.findByRole("dialog", { name: "History of Teo" }),
+    await screen.findByRole("dialog", { name: "History of Mira" }),
   );
   expect(await dialog.findAllByRole("listitem")).toHaveLength(5);
   expect(
@@ -569,7 +583,7 @@ test("five entries: four shown, and See all history lists every one; Close retur
   await user.click(closes.at(-1)!);
   await waitFor(() =>
     expect(
-      screen.queryByRole("dialog", { name: "History of Teo" }),
+      screen.queryByRole("dialog", { name: "History of Mira" }),
     ).not.toBeInTheDocument(),
   );
   await waitFor(() =>
@@ -580,13 +594,13 @@ test("five entries: four shown, and See all history lists every one; Close retur
 });
 
 test("all history: fifty at first, then Show more adds the rest", async () => {
-  const { user } = showTeo({ recent: { "c-1": buys(60) } });
+  const { user } = showMira({ recent: { "c-1": buys(60) } });
   const card = within(await region("Recent activity"));
   await user.click(
     await card.findByRole("button", { name: "See all history" }),
   );
   const dialog = within(
-    await screen.findByRole("dialog", { name: "History of Teo" }),
+    await screen.findByRole("dialog", { name: "History of Mira" }),
   );
   expect(await dialog.findAllByRole("listitem")).toHaveLength(50);
   await user.click(dialog.getByRole("button", { name: "Show more" }));
@@ -606,30 +620,30 @@ test("all history: a ticker still held opens its own History; one long gone is p
     ...buys(4),
     recentFixture({ id: "e-old", day: "2026-03-01", instrument: gone }),
   ];
-  const { user } = showTeo({ recent: { "c-1": entries } });
+  const { user } = showMira({ recent: { "c-1": entries } });
   await user.click(
     await within(await region("Recent activity")).findByRole("button", {
       name: "See all history",
     }),
   );
   const dialog = within(
-    await screen.findByRole("dialog", { name: "History of Teo" }),
+    await screen.findByRole("dialog", { name: "History of Mira" }),
   );
   const rows = await dialog.findAllByRole("listitem");
   expect(within(rows[4]!).queryByRole("button")).toBeNull();
   expect(within(rows[4]!).getByText("OLD")).toBeInTheDocument();
   await user.click(within(rows[0]!).getByRole("button", { name: /GIX/ }));
   expect(
-    await screen.findByRole("dialog", { name: "History of GIX · Teo" }),
+    await screen.findByRole("dialog", { name: "History of GIX · Mira" }),
   ).toBeInTheDocument();
   // The list stays open under it.
   expect(
-    screen.getByRole("dialog", { name: "History of Teo", hidden: true }),
+    screen.getByRole("dialog", { name: "History of Mira", hidden: true }),
   ).toBeInTheDocument();
 });
 
 test("recent activity that fails to load says so in one line, and Try again reloads it", async () => {
-  const { user } = showTeo({
+  const { user } = showMira({
     recent: { "c-1": buys(2) },
     recentFails: { count: 1 },
   });
@@ -643,7 +657,7 @@ test("recent activity that fails to load says so in one line, and Try again relo
 });
 
 test("one holding, no split: recent activity alone in the row, then holdings, then accounts", async () => {
-  showTeo({ overviews: { "c-1": teoOverview } });
+  showMira({ overviews: { "c-1": miraOverview } });
   const recent = await region("Recent activity");
   const accounts = await region("Accounts in their name");
   expect(screen.queryByRole("region", { name: "Split" })).toBeNull();

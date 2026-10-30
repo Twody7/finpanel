@@ -26,7 +26,7 @@ finpanel follows that routine, step by step:
 2. **Subtract the bills still to come.** The Monthly plan starts from your everyday balances and takes off the recurring bills not yet paid, any one-off costs and a buffer.
 3. **Split what remains.** It shares what's available across your savings and investment accounts, by the shares you set.
 4. **Make the transfers.** You still make them in your bank's app. finpanel gives you a checklist that ticks itself off as the transfers show up in the next sync.
-5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices and FX update themselves.
+5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices and FX update themselves. The [investments guide](docs/guides/investments.md) shows how.
 6. **Update net worth.** Home shows your accounts' balances, manual accounts included, and closing a month keeps its spending, income, balances and category totals. A full net-worth view with investments is planned.
 
 If you run a similar routine every month and want it on your own computer, finpanel was built for you.
@@ -61,7 +61,13 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 Record a buy, a sale or a change of units with **Trade**, or with Buy and Sell on a holding: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, each with its logo, what they're worth, and how that changed over the last 30 days and since January. finpanel fetches each listing's logo once and keeps it, so your browser never asks anyone else (Admin can turn this off). Cash left at a broker is a balance like any other, kept on the Accounts tab, and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
 
+Already investing with XTB or DEGIRO? **Import** brings in your positions, their trades and the cash once, from the broker's export, after a review where you check each line; importing a newer export later adds only the new trades, and recognises the ones you recorded with Trade. The [investments guide](docs/guides/investments.md) covers trades, prices and the import.
+
 ![The Investments page: what the holdings are worth and how that changed, the split by kind, and every holding grouped by kind.](docs/images/app/investments.webp)
+
+### Children's savings
+
+Keep what you put aside for your children apart from your own. Turn it on in Admin → General, or when you set finpanel up, and each child gets a tab on the **Children** page: their holdings, what they're worth and how that changed, their recent activity and the accounts in their name. A buy can be split between you and a child, and an account can belong to a child. None of it counts in your own totals. See [Children's savings](docs/guides/investments.md#childrens-savings).
 
 ### Home
 
@@ -96,7 +102,7 @@ Your financial data is stored only in finpanel's own PostgreSQL database, on the
 - **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your computer. You authorise each bank by signing in at the bank, in your browser.
 - **Brave Search**, only if you add an API key in Admin → Integrations and open an entry's web search. finpanel sends Brave the first few words of that entry's description, with every word that holds a digit removed (card numbers, IBANs, dates, amounts, references). finpanel never logs the query.
 - **Google Drive**, only if you connect it in Admin → Integrations, through a client ID and secret you create in your own Google Cloud project. finpanel talks to `oauth2.googleapis.com` (to connect, to renew its access and, when you disconnect, to give that access back) and to `www.googleapis.com` (to read your Google account's email address, create its folder, upload each backup's `.sql.enc` and `.hmac`, and list and delete its own older backups). Google receives the backup files already encrypted with your key, and their names; finpanel sees only the files it created.
-- **Price sources**, for your investments: Yahoo Finance, CoinGecko and, if you add a key in Admin → Integrations, Alpha Vantage. finpanel asks them for the prices of the listings you pick or hold, by their tickers. A search in Trade sends Yahoo Finance and CoinGecko what you type, then sends Yahoo Finance each result's ticker to look up its currency. It reads the European Central Bank's public exchange-rate files. None of them receives your units, amounts or accounts.
+- **Price sources**, for your investments: Yahoo Finance, CoinGecko and, if you add a key in Admin → Integrations, Alpha Vantage. finpanel asks them for the prices of the listings you pick or hold, by their tickers. A search in Trade sends Yahoo Finance and CoinGecko what you type. So does Change market on a holding, whose search starts from the holding's ISIN or name and sends it as soon as the dialog opens. Either then sends Yahoo Finance each result's ticker to look up its currency. Importing a broker's statement may send Yahoo Finance each held line's ISIN, ticker and name to find its listing, then each result's ticker to look up its currency, unless you already have that listing; a search you type in the import's review goes to Yahoo Finance only, and nothing from an import goes to CoinGecko. It reads the European Central Bank's public exchange-rate files. None of them receives your units, amounts or accounts.
 - **Logos**, on unless you turn them off in Admin → Integrations → Price providers. finpanel fetches each listing's logo once and keeps it: from CoinGecko for a coin, by its CoinGecko id, and from Financial Modeling Prep for a stock, ETF or fund, by its ticker. Neither receives anything else, and your browser never contacts either: finpanel serves the logos itself.
 - **The web-search link.** Without a key, the same cleaned words open a Google, DuckDuckGo or Bing search in a new tab. Your browser makes that request, not finpanel, and finpanel's pages send no referrer.
 
@@ -154,7 +160,7 @@ Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same gu
 
 ## Backups and your encryption key
 
-- finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups).
+- finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups). Each backup holds all of finpanel's data, investments and children's savings included.
 - The files go to the `backups` folder beside finpanel. Copy them somewhere else too.
 - Connect Google Drive (Admin → Integrations, [guide](docs/guides/google-drive.md)) to keep the newest backups off this machine as well; 2 by default.
 - Keep your encryption key (shown once by the setup wizard) apart from the backups: without it they can't be decrypted.
@@ -176,12 +182,11 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
-Investments' next steps and utilities come next.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments (with children's savings and a one-time import from XTB or DEGIRO), Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 
 ## Trademarks
 
-Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Financial Modeling Prep, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, and Yahoo Finance's name only to say where prices come from. The logos of the listings you hold are their owners', fetched from CoinGecko and Financial Modeling Prep only to show beside your holdings. This project is not affiliated with or endorsed by them. The sources of the integrations screens' logos are listed in `frontend/src/features/settings/providerLogos.ts`.
+Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Financial Modeling Prep, XTB, DEGIRO, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, Yahoo Finance's name only to say where prices come from, and XTB's and DEGIRO's names only to say whose exports finpanel reads. The logos of the listings you hold are their owners', fetched from CoinGecko and Financial Modeling Prep only to show beside your holdings. This project is not affiliated with or endorsed by them. The sources of the integrations screens' logos are listed in `frontend/src/features/settings/providerLogos.ts`.
 
 ## License
 

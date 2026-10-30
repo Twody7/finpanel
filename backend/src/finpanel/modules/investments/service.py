@@ -108,6 +108,19 @@ async def refresh_prices_now(session: AsyncSession, household_id: uuid.UUID) -> 
     every five minutes (`RefreshTooSoon`). Two requests at once queue nothing twice: the
     second waits for the first's commit (a transaction lock per household). Flushes; the
     caller commits."""
+    return await _queue_refresh(session, household_id, cooldown=True)
+
+
+async def queue_price_refresh(session: AsyncSession, household_id: uuid.UUID) -> JobRunOut:
+    """Queue the household's forced price refresh after an import (Ruling 75), or hand back the
+    one already queued or running, for the page to follow. Not held back by Refresh prices'
+    five minutes, though it starts them. Flushes; the caller commits."""
+    return await _queue_refresh(session, household_id, cooldown=False)
+
+
+async def _queue_refresh(
+    session: AsyncSession, household_id: uuid.UUID, *, cooldown: bool
+) -> JobRunOut:
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtext(f"investments.refresh:{household_id}")))
     )
@@ -115,7 +128,7 @@ async def refresh_prices_now(session: AsyncSession, household_id: uuid.UUID) -> 
     run = (await jobs_service.active_runs_by(session, jobs.JOB_NAME, "household_id")).get(key)
     if run is None:
         at = now()
-        allowed = await next_refresh_allowed_at(session, household_id, at)
+        allowed = await next_refresh_allowed_at(session, household_id, at) if cooldown else None
         if allowed is not None:
             raise RefreshTooSoon(allowed, at)
         run = await jobs_service.enqueue(
@@ -384,7 +397,7 @@ async def overview(
 # Search and instruments
 
 
-def _listing_out(listing: Listing) -> ListingOut:
+def listing_out(listing: Listing) -> ListingOut:
     return ListingOut(
         kind=listing.kind,
         name=listing.name,
@@ -399,17 +412,20 @@ def _listing_out(listing: Listing) -> ListingOut:
     )
 
 
-async def search(session: AsyncSession, settings: SettingsService, query: str) -> list[ListingOut]:
-    """Listings matching a name, ticker or ISIN; coins in the household's currency."""
+async def search(
+    session: AsyncSession, settings: SettingsService, query: str, *, coins: bool = True
+) -> list[ListingOut]:
+    """Listings matching a name, ticker or ISIN; coins in the household's currency. Without
+    `coins`, exchange listings only, and CoinGecko isn't asked (the import's review)."""
     currency = (await household_service.require_household(session)).base_currency
     async with await pricing_service.FACTORY(settings) as pricing:
         try:
-            found = await pricing.search(query, crypto_currency=currency)
+            found = await pricing.search(query, crypto_currency=currency, coins=coins)
         except PriceRateLimited:
             raise BadGateway("The price sources are busy: try again in a minute") from None
         except PriceError:
             raise BadGateway("The price sources aren't answering: try again in a minute") from None
-    return [_listing_out(listing) for listing in found]
+    return [listing_out(listing) for listing in found]
 
 
 async def add_instrument(
@@ -627,7 +643,7 @@ async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: da
     await valuation.freeze_month(session, household_id, month)
 
 
-async def _has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
+async def has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
     found = await session.execute(
         select(LedgerEntry.id)
         .join(Holding, Holding.id == LedgerEntry.holding_id)
@@ -679,7 +695,7 @@ async def record_entry(
     """Record an entry (a buy, a sale or a unit edit). The household's first entry ever queues the
     backfill of the year's snapshots (`investments.snapshot {"backfill": true}`): from then on
     it holds something whose history can be valued."""
-    first = not await _has_entries(session, household_id)
+    first = not await has_entries(session, household_id)
     result = await ledger.record(
         session, actor_id, household_id, entry, rates=rates, children_on=children_on
     )
