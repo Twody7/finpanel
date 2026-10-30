@@ -45,7 +45,10 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
     exchange_jobs.register()
     # Sync all queues each connected Kraken account's sync beside the banks'.
     external_sync.register(
-        "investments.kraken", exchange.sync_targets, exchange.connection_statuses
+        "investments.kraken",
+        exchange.sync_targets,
+        exchange.connection_statuses,
+        exchange.skipped_targets,
     )
     account_dependents.register("investments", service.deletion_counts)
     account_deleting.register("investments", service.before_account_deleted)

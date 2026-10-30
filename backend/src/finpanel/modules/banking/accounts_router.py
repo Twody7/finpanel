@@ -213,11 +213,13 @@ async def sync_all(
             queued = await jobs_service.enqueue(db, job_name, {"account_id": str(account_id)})
             out = others[job_name][str(account_id)] = jobs_service.run_out(queued)
         runs.append(AccountSyncRunOut(account_id=account_id, run=out))
+    left: list[tuple[uuid.UUID, str]] = [(a.id, why) for a, why in targets.skipped]
+    left.extend(await external_sync.skipped(db, user.household_id))
     await db.commit()
     return SyncAllOut(
         runs=runs,
         skipped=[
-            AccountSyncSkippedOut(account_id=account.id, reason=reason)
-            for account, reason in targets.skipped
+            AccountSyncSkippedOut.model_validate({"account_id": account_id, "reason": reason})
+            for account_id, reason in left
         ],
     )

@@ -394,6 +394,8 @@ account_owner_changing = AccountOwnerChangingRegistry()
 # (job name, account id): one targeted run of that job, queued with {"account_id": ...}.
 ExternalSyncTarget = tuple[str, uuid.UUID]
 ExternalSyncTargets = Callable[["AsyncSession", uuid.UUID], Awaitable[list[ExternalSyncTarget]]]
+# (session, household id) -> (account id, reason) for each account Sync all leaves waiting.
+ExternalSyncSkipped = Callable[["AsyncSession", uuid.UUID], Awaitable[list[tuple[uuid.UUID, str]]]]
 # (session, account ids) -> each such account's connection status ("active", "failed", or
 # "revoked" once disconnected), for the accounts the module syncs.
 ExternalConnectionStatus = Callable[
@@ -416,18 +418,31 @@ class ExternalSyncRegistry:
     def __init__(self) -> None:
         self._items: dict[str, ExternalSyncTargets] = {}
         self._statuses: dict[str, ExternalConnectionStatus] = {}
+        self._skipped: dict[str, ExternalSyncSkipped] = {}
 
     def register(
         self,
         name: str,
         targets: ExternalSyncTargets,
         connection_status: ExternalConnectionStatus | None = None,
+        skipped: ExternalSyncSkipped | None = None,
     ) -> None:
         """`connection_status` says, for the accounts the module syncs, how their link stands:
-        banking shows it as the account's `connection_status`, as it does a bank's."""
+        banking shows it as the account's `connection_status`, as it does a bank's. `skipped`
+        names the accounts Sync all leaves waiting, with why, as it names banks'."""
         self._items[name] = targets
         if connection_status is not None:
             self._statuses[name] = connection_status
+        if skipped is not None:
+            self._skipped[name] = skipped
+
+    async def skipped(
+        self, session: AsyncSession, household_id: uuid.UUID
+    ) -> list[tuple[uuid.UUID, str]]:
+        out: list[tuple[uuid.UUID, str]] = []
+        for skipped in self._skipped.values():
+            out.extend(await skipped(session, household_id))
+        return out
 
     def names(self) -> list[str]:
         return list(self._items)

@@ -92,6 +92,8 @@ RATE_LIMITED_UNTIL = "Kraken is limiting requests: try again after {time} UTC."
 ALREADY = "This Kraken key is connected already, to {name}: its coins would count twice."
 # Another key to a Kraken account connected already: its coins are exactly that account's.
 TWIN = "A key to this Kraken account is connected already, to {name}: its coins would count twice."
+# A key to a disconnected Kraken account of the household's: its holdings still count.
+DISCONNECTED_TWIN = "This key belongs to {name}. Use Replace key on it to connect it again."
 # Replacing a key with one another Kraken account of the household already has (Ruling 100).
 BELONGS = "This key belongs to {name}, connected already. Use a key from this Kraken account."
 NOT_KRAKEN = "Account not found"
@@ -283,7 +285,8 @@ async def apply_balances(
     for item in balances:
         symbol, is_fiat = base_asset(item.asset)
         (fiat if is_fiat else coins)[symbol] += item.units
-    # Which coin each is first: CoinGecko may be asked, and nothing is locked meanwhile.
+    # Which coin each is first; CoinGecko may be asked. Only this account's sync lock is held
+    # meanwhile (`sync_account` takes it before asking Kraken): no row or holding lock.
     reported: dict[uuid.UUID, ledger.ExchangeUnits] = {}
     for symbol in sorted(coins):
         instrument_id = await _resolve(
@@ -429,31 +432,44 @@ def _coins(balances: list[ExchangeBalance]) -> dict[str, Decimal]:
     return {k: v.quantize(ledger.UNITS) for k, v in out.items() if v.quantize(ledger.UNITS) != 0}
 
 
+@dataclass(frozen=True)
+class _Twin:
+    name: str
+    # False: disconnected, its holdings still counted; connect it again with Replace key.
+    connected: bool
+
+
 async def _same_coins_as(
     session: AsyncSession,
     household_id: uuid.UUID,
     balances: list[ExchangeBalance],
     *,
     besides: uuid.UUID | None = None,
-) -> str | None:
-    """The name of another connected Kraken account holding exactly these coins now: a second
-    key to the same Kraken account, whose coins would count twice. None when the key holds no
-    coins (nothing to tell them apart by)."""
+) -> _Twin | None:
+    """Another of the household's Kraken accounts (connected or not, archived too: its
+    holdings still count) holding exactly these coins now: the same Kraken account, whose
+    coins would count twice. None when the key holds no coins (nothing to tell them apart
+    by)."""
     coins = _coins(balances)
     if not coins:
         return None
-    names = await banking.account_names(session, household_id)
-    others = [
-        a
-        for a in (
+    exchanges = {
+        row.account.id: row.account.display_name
+        for row in await banking.list_accounts(session, household_id, include_archived=True)
+        if row.account.kind == "exchange" and row.account.id != besides
+    }
+    if not exchanges:
+        return None
+    connected = set(
+        (
             await session.execute(
                 select(ExchangeConnection.account_id).where(
-                    ExchangeConnection.account_id.in_([a for a in names if a != besides])
+                    ExchangeConnection.account_id.in_(list(exchanges))
                 )
             )
         ).scalars()
-    ]
-    for account_id in others:
+    )
+    for account_id, name in exchanges.items():
         rows = (
             await session.execute(
                 select(Holding.exchange_asset, func.sum(LedgerEntry.units))
@@ -464,8 +480,14 @@ async def _same_coins_as(
         ).tuples()
         held = {asset or "": Decimal(units) for asset, units in rows if units != 0}
         if held == coins:
-            return names[account_id]
+            return _Twin(name, account_id in connected)
     return None
+
+
+def _twin_refusal(twin: _Twin, connected_copy: str) -> Conflict:
+    if not twin.connected:
+        return Conflict(DISCONNECTED_TWIN.format(name=twin.name))
+    return Conflict(connected_copy.format(name=twin.name))
 
 
 async def _prove(key: str, secret: str) -> list[ExchangeBalance]:
@@ -477,9 +499,15 @@ async def _prove(key: str, secret: str) -> list[ExchangeBalance]:
         raise refusal(exc) from None
 
 
-async def queue_sync(session: AsyncSession, account_id: uuid.UUID) -> JobRunOut:
-    """The account's sync, queued, or the one already queued or running. Flushes."""
+async def queue_sync(
+    session: AsyncSession, account_id: uuid.UUID, *, fresh: bool = False
+) -> JobRunOut:
+    """The account's sync, queued, or the one already queued or running. With `fresh` (a key
+    just replaced), a running one isn't handed back: it read the old key; a new run is queued
+    unless one is still waiting, which will read the new key. Flushes."""
     run = (await jobs_service.active_runs_by(session, JOB_NAME, "account_id")).get(str(account_id))
+    if run is not None and fresh and run.status != "queued":
+        run = None
     if run is None:
         run = await jobs_service.enqueue(session, JOB_NAME, {"account_id": str(account_id)})
     return jobs_service.run_out(run)
@@ -514,7 +542,7 @@ async def connect(
     balances = await _prove(plain_key, plain_secret)
     twin = await _same_coins_as(session, household_id, balances)
     if twin is not None:
-        raise Conflict(TWIN.format(name=twin))
+        raise _twin_refusal(twin, TWIN)
     fiats = [symbol for symbol, is_fiat in (base_asset(b.asset) for b in balances) if is_fiat]
     currency = (
         fiats[0] if fiats else (await household_service.require_household(session)).base_currency
@@ -573,7 +601,10 @@ async def replace_key(
     balances = await _prove(plain_key, plain_secret)
     twin = await _same_coins_as(session, household_id, balances, besides=account_id)
     if twin is not None:
-        raise Conflict(BELONGS.format(name=twin))
+        raise _twin_refusal(twin, BELONGS)
+    # The account's sync lock before any write, as the sync takes it first: a sync running
+    # with the old key finishes (and records what it records) before the new key is stored.
+    await _lock_account(session, account_id)
     data_key = await keys.get(session)
     blobs = {
         "key_encrypted": _encrypt(data_key, plain_key),
@@ -600,7 +631,7 @@ async def replace_key(
         metadata={"provider": PROVIDER, "reconnected": reconnected},
     )
     await session.flush()
-    return await queue_sync(session, account_id)
+    return await queue_sync(session, account_id, fresh=True)
 
 
 async def disconnect(
@@ -665,6 +696,27 @@ async def connected_accounts(
         if household_id is not None and row.household_id != household_id:
             continue
         out.append(account_id)
+    return out
+
+
+async def skipped_targets(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[tuple[uuid.UUID, str]]:
+    """Sync all's Kraken accounts left waiting, with why (`external_sync`): a key Kraken
+    refused waits for Replace key (`replace_key`), as a bank waits for a reconnect."""
+    rows = (
+        await session.execute(
+            select(ExchangeConnection.account_id)
+            .where(ExchangeConnection.provider == PROVIDER, ExchangeConnection.status == "failed")
+            .order_by(ExchangeConnection.created_at, ExchangeConnection.id)
+        )
+    ).scalars()
+    out = []
+    for account_id in list(rows):
+        row = await banking.find_account(session, account_id)
+        if row is None or row.archived_at is not None or row.household_id != household_id:
+            continue
+        out.append((account_id, "replace_key"))
     return out
 
 

@@ -2143,7 +2143,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "rate_limited" | "reconnect";
+      reason: "rate_limited" | "reconnect" | "replace_key";
     };
     /** AccountValueOut */
     AccountValueOut: {

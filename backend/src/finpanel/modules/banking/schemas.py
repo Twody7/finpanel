@@ -143,7 +143,8 @@ class AccountSyncSkippedOut(BaseModel):
     account_id: uuid.UUID
     # rate_limited: the bank last limited it, so the next automatic sync retries it.
     # reconnect: its bank's consent has ended; the bank's card holds the Reconnect.
-    reason: Literal["rate_limited", "reconnect"]
+    # replace_key: Kraken refused its key; the account's card holds Replace key.
+    reason: Literal["rate_limited", "reconnect", "replace_key"]
 
 
 class SyncAllOut(BaseModel):

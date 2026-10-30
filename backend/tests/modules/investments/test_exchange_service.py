@@ -22,7 +22,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -1287,3 +1287,95 @@ async def test_a_sync_that_fails_midway_writes_nothing_and_the_others_still_sync
     assert broken_account is not None and broken_account.last_sync_status == "error"
     assert broken_account.last_sync_error == exchange.CRASHED
     assert fine_account is not None and fine_account.last_sync_status == "ok"
+
+
+# Fix round 3 (Ruling 108)
+
+
+async def test_replacing_a_key_waits_for_a_sync_in_flight(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """N1: the new key is written under the account's sync lock, so a sync running with the
+    old key finishes first and can't mark the new one refused afterwards."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    async with app.state.session_factory() as holder:
+        await exchange._lock_account(holder, uuid.UUID(account_id))
+        put = asyncio.create_task(_put_key(logged_in, account_id, key=KEY + "new"))
+        await asyncio.sleep(0.5)
+        assert not put.done()
+        # The sync in flight records its refusal of the old key, then lets go.
+        await holder.execute(
+            update(ExchangeConnection)
+            .where(ExchangeConnection.account_id == uuid.UUID(account_id))
+            .values(status="failed")
+        )
+        await holder.commit()
+    r = await asyncio.wait_for(put, 10)
+    assert r.status_code == 202, r.text
+    ((_, _, state),) = await _blobs(app)
+    assert state == "active"
+
+
+async def test_a_replaced_key_gets_a_fresh_sync_unless_one_is_still_waiting(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """N1: a run already running read the old key, so the new key gets its own run; a run still
+    queued will read the new key, so it is handed back."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    first = await _post_connect(logged_in)
+    account_id = first.json()["account"]["id"]
+    queued_id = first.json()["sync_run"]["id"]
+
+    still_queued = await _put_key(logged_in, account_id, key=KEY)
+    assert still_queued.json()["id"] == queued_id
+    async with _committed(app) as s:
+        run = await s.get(JobRun, uuid.UUID(queued_id))
+        assert run is not None
+        run.status = "running"
+    fresh = await _put_key(logged_in, account_id, key=KEY)
+    assert fresh.status_code == 202
+    assert fresh.json()["id"] != queued_id and fresh.json()["status"] == "queued"
+
+
+async def test_connecting_a_disconnected_kraken_account_again_points_to_replace_key(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """N2: its holdings still count, so a second account for the same coins would count them
+    twice: Replace key on it connects it again."""
+    fake_exchange.balances = balances(XXBT="0.25", ZEUR="3")
+    account_id = await _connected(app, logged_in, name="Old Kraken")
+    await logged_in.delete(f"{BASE}/kraken/{account_id}", headers=await _csrf(logged_in))
+
+    for key in (KEY, KEY + "other"):
+        r = await _post_connect(logged_in, key=key, name="New Kraken")
+        assert r.status_code == 409
+        assert r.json()["detail"] == (
+            "This key belongs to Old Kraken. Use Replace key on it to connect it again."
+        )
+    # Archived, its holdings count all the same.
+    async with _committed(app) as s:
+        account = await s.get(Account, uuid.UUID(account_id))
+        assert account is not None
+        account.archived_at = datetime.now(UTC)
+    assert (await _post_connect(logged_in, key=KEY, name="New Kraken")).status_code == 409
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(Account))).scalar_one() == 1
+
+
+async def test_sync_all_names_a_kraken_account_waiting_for_a_new_key(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """N3: skipped with why, as a bank waiting for a reconnect is."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    fake_exchange.error = ExchangeAuthError("Kraken refused the key")
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
+
+    r = await logged_in.post("/api/v1/accounts/sync", headers=await _csrf(logged_in))
+    assert r.status_code == 202, r.text
+    assert r.json() == {
+        "runs": [],
+        "skipped": [{"account_id": account_id, "reason": "replace_key"}],
+    }
