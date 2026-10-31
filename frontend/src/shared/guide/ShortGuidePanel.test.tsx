@@ -98,7 +98,7 @@ test("screenshots sit full width under their step's words, with no caption, and 
   );
   const [first] = within(panel).getAllByRole("listitem");
   const shot = within(first!).getByRole("button", {
-    name: "Enlarge screenshot: Kraken: Settings, Connections & API, Create API key",
+    name: "Enlarge screenshot: Kraken: profile icon at the top right, Settings, Connections & API, Create API key",
   });
   expect(shot).toHaveClass("w-full");
   expect(panel.querySelector("figcaption")).toBeNull();
@@ -111,7 +111,7 @@ test("screenshots sit full width under their step's words, with no caption, and 
   await user.click(shot);
   expect(
     screen.getByRole("dialog", {
-      name: "Kraken: Settings, Connections & API, Create API key",
+      name: "Kraken: profile icon at the top right, Settings, Connections & API, Create API key",
     }),
   ).toBeInTheDocument();
 });
@@ -126,7 +126,7 @@ test("a screenshot that fails to load shows the placeholder", async () => {
   fireEvent.error(first!.querySelector("img")!);
   expect(
     within(first!).getByRole("img", {
-      name: "Kraken: Settings, Connections & API, Create API key",
+      name: "Kraken: profile icon at the top right, Settings, Connections & API, Create API key",
     }),
   ).toHaveTextContent("Screenshot not available");
 });

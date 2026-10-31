@@ -917,7 +917,7 @@ test("Disconnect asks what happens to the account; Keep, the default, forgets on
     name: "Disconnect Kraken from Kraken?",
   });
   expect(dialog).toHaveTextContent(
-    "finpanel forgets the key. Delete it on Kraken too: Settings › Connections & API.",
+    "finpanel forgets the key. Delete it on Kraken too: profile icon › Settings › Connections & API.",
   );
   const group = within(dialog).getByRole("radiogroup", {
     name: "What happens to the account?",
@@ -1764,7 +1764,7 @@ test("an archived line still holding a key forgets it with a plain confirm; then
     name: "Disconnect Kraken 3 from Kraken?",
   });
   expect(dialog).toHaveTextContent(
-    "finpanel forgets the key. Delete it on Kraken too: Settings › Connections & API.",
+    "finpanel forgets the key. Delete it on Kraken too: profile icon › Settings › Connections & API.",
   );
   // Plain: the account is archived already, so there is no choice to make about it.
   expect(within(dialog).queryByRole("radiogroup")).not.toBeInTheDocument();

@@ -8,7 +8,7 @@ finpanel can keep the coins and the cash you hold at Kraken up to date on its ow
 
 On Kraken's website ([pro.kraken.com](https://pro.kraken.com)), signed in to your account:
 
-1. Open your profile menu (top right), then **Settings**, then the **Connections & API** tab. Under **Spot trading API**, choose **Create API key**.
+1. Click the profile icon (top right), then **Settings**, then the **Connections & API** tab. Under **Spot trading API**, choose **Create API key**.
 
    ![Kraken's Settings on the Connections & API tab, with the Create API key button under Spot trading API.](../../frontend/public/guide/kraken/kraken-01-connections-api.webp)
 
@@ -67,7 +67,7 @@ Each key's line in **Admin → Integrations → Kraken** shows **Replace key** (
 
 **Delete**, in the **⋯** menu, deletes the account with the same check. **Admin → Accounts**, ⚙ on the account's row, then **Delete**, does the same.
 
-Either way, delete the key on Kraken as well: **Settings → Connections & API**.
+Either way, delete the key on Kraken as well: the profile icon (top right) → **Settings** → **Connections & API**.
 
 ## Archive
 

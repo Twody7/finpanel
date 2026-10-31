@@ -684,7 +684,7 @@
       "guide": {
         "title": "Set up Kraken",
         "open": "Set up Kraken: step by step",
-        "1": "Kraken<sep/><b>Settings</b><sep/><b>Connections & API</b><sep/><b>Create API key</b>",
+        "1": "Kraken<sep/><b>Profile icon</b> (top right)<sep/><b>Settings</b><sep/><b>Connections & API</b><sep/><b>Create API key</b>",
         "2": "Funds permissions: tick only <b>Query</b>",
         "3": "<b>Generate key</b>",
         "4": "Copy <b>API Key</b> and <b>Private Key</b> here · the private key shows once",
@@ -693,7 +693,7 @@
           "href": "https://pro.kraken.com"
         },
         "alt": {
-          "kraken-01-connections-api": "Kraken: Settings, Connections & API, Create API key",
+          "kraken-01-connections-api": "Kraken: profile icon at the top right, Settings, Connections & API, Create API key",
           "kraken-02-add-api-key": "Kraken: Add API key, Funds permissions, Query",
           "kraken-03-generate-key": "Kraken: Add API key, Generate key"
         }
@@ -711,7 +711,7 @@
       "moreNamed": "More actions for {{name}}",
       "disconnect": {
         "title": "Disconnect {{name}} from Kraken?",
-        "body": "finpanel forgets the key. Delete it on Kraken too: Settings › Connections & API.",
+        "body": "finpanel forgets the key. Delete it on Kraken too: profile icon › Settings › Connections & API.",
         "legend": "What happens to the account?",
         "keep": "Keep the account and its coins",
         "keepHint": "Stops updating. Coins stay counted at their last units.",
