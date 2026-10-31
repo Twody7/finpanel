@@ -96,6 +96,9 @@ export function KrakenCard() {
   // An archived line's Disconnect: only the key, asked plainly (it is archived already).
   const [forgetting, setForgetting] = useState<Account | null>(null);
   const [forgetError, setForgetError] = useState<string | null>(null);
+  // The form shown while there is no key line holds something typed (or a question, or a
+  // request on its way): a Restore would swap it out for the lines, so the archived lines wait.
+  const [firstHeld, setFirstHeld] = useState(false);
 
   const lines = (accounts.data ?? []).filter(isExchange);
   // `include_archived` lists every account: the archived Kraken ones only.
@@ -271,6 +274,10 @@ export function KrakenCard() {
     setFocusAfter(archivedLineInnerId(account.id));
   }
 
+  // What an archived line's buttons wait for: an open form, the first form holding something,
+  // or a Restore on its way (one at a time: each lands, and takes focus, in turn).
+  const archivedWait = !!shownOpen || (noKey && firstHeld) || restore.isPending;
+
   const formProps = {
     describedBy: readOnlyId,
     onReplaced: replaced,
@@ -300,6 +307,7 @@ export function KrakenCard() {
         key={formGen}
         mode="connect"
         revealRequest={revealFor("first")}
+        onDirtyChange={setFirstHeld}
         onConnected={connected}
       />
     );
@@ -436,7 +444,7 @@ export function KrakenCard() {
                     <KrakenArchivedLine
                       key={account.id}
                       account={account}
-                      disabled={!!shownOpen}
+                      disabled={archivedWait}
                       restoring={
                         restore.isPending && restore.variables === account.id
                       }

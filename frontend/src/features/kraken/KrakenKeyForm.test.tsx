@@ -1646,3 +1646,63 @@ test("while a key form is open, the archived lines' buttons wait", async () => {
   ])
     expect(within(archived).getByRole("button", { name })).toBeDisabled();
 });
+
+test("with no key line, typing in the first form makes the archived lines' buttons wait, so Restore can't drop it", async () => {
+  const { user } = show([archivedOld, archivedKeyed]);
+  await form();
+  const archived = await openArchived(user, 2);
+  const buttons = () =>
+    [
+      "Delete Old Kraken",
+      "Restore Old Kraken",
+      "Disconnect Kraken 3 from Kraken",
+      "Restore Kraken 3",
+    ].map((name) => within(archived).getByRole("button", { name }));
+  // An empty form holds nothing to lose: restoring the only account stays one click.
+  for (const b of buttons()) expect(b).toBeEnabled();
+
+  await user.type(keyField(), KEY);
+  for (const b of buttons()) expect(b).toBeDisabled();
+  await user.clear(keyField());
+  await user.type(secretField(), SECRET);
+  for (const b of buttons()) expect(b).toBeDisabled();
+  await user.clear(secretField());
+  for (const b of buttons()) expect(b).toBeEnabled();
+});
+
+test("while one archived line restores, it alone spins and the other lines wait", async () => {
+  let release = () => {};
+  const { user, list } = show([kraken, archivedOld, archivedKeyed]);
+  server.use(
+    http.post("/api/v1/accounts/:id/restore", async () => {
+      await new Promise<void>((r) => (release = r));
+      const back = { ...archivedOld, archived_at: null };
+      list.current = [kraken, back, archivedKeyed];
+      return HttpResponse.json(back);
+    }),
+  );
+  const archived = await openArchived(user, 2);
+  const restoring = within(archived).getByRole("button", {
+    name: "Restore Old Kraken",
+  });
+  await user.click(restoring);
+  await waitFor(() => expect(restoring).toHaveAttribute("aria-busy", "true"));
+  for (const name of [
+    "Delete Old Kraken",
+    "Restore Kraken 3",
+    "Disconnect Kraken 3 from Kraken",
+  ]) {
+    const b = within(archived).getByRole("button", { name });
+    expect(b).toBeDisabled();
+    expect(b).not.toHaveAttribute("aria-busy", "true");
+  }
+  release();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Connect again: Old Kraken" }),
+    ).toHaveFocus(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Restore Kraken 3" }),
+  ).toBeEnabled();
+});

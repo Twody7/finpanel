@@ -43,6 +43,10 @@ type Props = {
   /** Each time this changes (from 0), bring the form to the middle of the screen and focus
    *  its API key field: a link (`?replaceKey=`, `?kraken=connect`) asked for it. */
   revealRequest?: number;
+  /** Told whenever the form starts or stops holding something that would be lost if it went
+   *  (a typed or pasted part, a question it asks, a request on its way): the card keeps
+   *  what could swap it out waiting meanwhile. */
+  onDirtyChange?: (dirty: boolean) => void;
 } & (
   | { mode: "connect"; onConnected: (out: KrakenConnected) => void }
   | {
@@ -150,7 +154,8 @@ function refusalOf(
  * (`autoFocus`, `revealRequest`): the form shown while there is no key never takes it on load.
  */
 export function KrakenKeyForm(props: Props) {
-  const { onCancel, describedBy, autoFocus, revealRequest } = props;
+  const { onCancel, describedBy, autoFocus, revealRequest, onDirtyChange } =
+    props;
   const replacing = props.mode === "replace";
   const again = props.mode === "replace" && !!props.again;
   const { t } = useTranslation();
@@ -194,6 +199,12 @@ export function KrakenKeyForm(props: Props) {
   }, [revealRequest]);
 
   const busy = connect.isPending || replace.isPending;
+  const dirty = !!key || !!secret || !!refusal || busy;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  // Gone (its key connected, or the card swapped it out): it holds nothing any more.
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const keyError = !key ? t("accounts.kraken.dialog.keyEmpty") : undefined;
   const secretError = !secret
     ? t("accounts.kraken.dialog.secretEmpty")

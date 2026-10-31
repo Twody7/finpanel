@@ -10,6 +10,7 @@ import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useSettingsSchema } from "@/features/settings/useSettings";
+import { investmentsKeys } from "@/features/investments/api";
 import type { components } from "@/shared/api/schema";
 import {
   isProviderMisconfigured,
@@ -217,6 +218,8 @@ export function useAccountMutations() {
         });
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
+        // The Investments page lists the accounts its lines are in, and trades into open ones.
+        void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
       },
       onError,
     }),
@@ -259,6 +262,8 @@ export function useAccountMutations() {
       onSuccess: () => {
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
+        // The Investments page lists the accounts its lines are in, and trades into open ones.
+        void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
       },
       onError,
     }),

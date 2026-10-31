@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import AuditLog
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import account_archiving
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household, HouseholdChild
@@ -1805,3 +1806,50 @@ async def test_archiving_a_kraken_account_waits_for_a_sync_in_flight(
     calls = fake_exchange.calls
     assert (await exchange_jobs.kraken_sync(ctx, {"account_id": account_id}))["synced"] == 0
     assert fake_exchange.calls == calls
+
+
+async def test_a_module_failing_after_the_key_went_fails_the_whole_archive(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The key's deletion is the archive's own work: a later hook that raises rolls it back
+    with everything else, so the account stays as it was, key and all."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+
+    gone_meanwhile: list[int] = []
+
+    async def refuses(session: AsyncSession, *_a: Any) -> None:
+        # Investments' hook ran first: within the archive, the key is gone by now.
+        gone_meanwhile.append(
+            (
+                await session.execute(select(func.count()).select_from(ExchangeConnection))
+            ).scalar_one()
+        )
+        raise RuntimeError("a module could not let the account go")
+
+    monkeypatch.setitem(account_archiving._items, "zz-refuses", refuses)
+    assert account_archiving.names()[-2:] == ["investments", "zz-refuses"]
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="https://testserver", cookies=logged_in.cookies
+    ) as client:
+        r = await _archive(client, account_id)
+    assert r.status_code == 500
+    assert gone_meanwhile == [0]
+
+    async with _committed(app) as s:
+        account = await s.get(Account, uuid.UUID(account_id))
+        assert account is not None and account.archived_at is None
+        count = (await s.execute(select(func.count()).select_from(ExchangeConnection))).scalar_one()
+        assert count == 1
+        disconnects = (
+            await s.execute(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "investments.exchange_disconnected")
+            )
+        ).scalar_one()
+        assert disconnects == 0

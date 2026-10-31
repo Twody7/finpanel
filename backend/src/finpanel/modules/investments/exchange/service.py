@@ -769,7 +769,9 @@ async def before_account_archived(
     """Archiving a Kraken account forgets its key (`account_archiving`): it syncs no more, and
     comes back disconnected when restored (Connect again puts a key on it). The account's sync
     lock first, then its row, as a sync and a key replacement take them: a sync in flight
-    finishes before the key goes, and none starts with it after. Another account: nothing."""
+    finishes before the key goes, and none starts with it after. So the archive waits for that
+    sync, which can last as long as Kraken's answer and, for coins new to the account,
+    CoinGecko's (`apply_balances`), as `replace_key` waits. Another account: nothing."""
     account = await banking.get_account(session, account_id, household_id)
     if account.kind != "exchange":
         return
