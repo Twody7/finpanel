@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { KeyRound, Trash2, Unplug } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { useLocale } from "@/features/household/useLocale";
 import type { Account } from "@/features/accounts/useAccounts";
 import { formatDate, formatRelative } from "@/shared/format";
+import { ActionMenu, type ActionMenuItem } from "@/shared/ui/ActionMenu";
 import { Badge } from "@/shared/ui/Badge";
 import { Button, Spinner } from "@/shared/ui/Button";
 import { InfoTip } from "@/shared/ui/InfoTip";
@@ -14,7 +15,7 @@ export const keyLineNameId = (accountId: string) =>
 /** The line's outer button (Replace key, or Connect again): where focus goes back to. */
 export const keyLinePutId = (accountId: string) =>
   `kraken-key-${accountId}-put`;
-/** The line's inner button (Disconnect, or Delete account): where a cancelled dialog returns. */
+/** The line's ⋯ button (Disconnect, Archive, Delete): where a cancelled dialog returns. */
 export const keyLineInnerId = (accountId: string) =>
   `kraken-key-${accountId}-inner`;
 
@@ -22,8 +23,9 @@ const STATUS_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 
 /**
  * One Kraken key on the Integrations card: the account it syncs, the key's state, and its two
- * fixed slots, Disconnect inside and the one that puts a key on the account outside (Replace
- * key, or Connect again once disconnected), so the column never jumps from line to line. At a
+ * fixed slots, a ⋯ menu inside (Disconnect while it holds a key, Archive, then Delete) and the
+ * one action shown outside, which puts a key on the account (Replace key, or Connect again once
+ * disconnected), so the column never jumps from line to line. At a
  * narrow container the buttons drop under the name, right-aligned. While this line's form is
  * open (`children`, under it) its buttons go, as a setting's Replace does; while another
  * form is open they wait (`disabled`), so a mis-click can't drop a pasted private key.
@@ -35,6 +37,7 @@ export function KrakenKeyLine({
   disabled,
   onPutKey,
   onDisconnect,
+  onArchive,
   onDelete,
   children,
 }: {
@@ -47,7 +50,8 @@ export function KrakenKeyLine({
   disabled: boolean;
   onPutKey: () => void;
   onDisconnect: () => void;
-  /** A disconnected line's Delete account: the account's own delete. */
+  onArchive: () => void;
+  /** The account's own delete. */
   onDelete: () => void;
   children?: ReactNode;
 }) {
@@ -119,33 +123,30 @@ export function KrakenKeyLine({
         </div>
         {!editing && (
           <div className="flex shrink-0 flex-wrap justify-end gap-2">
-            {revoked ? (
-              // No key left to disconnect: the inner slot deletes the account instead, and
-              // Connect again stays where Replace key is.
-              <Button
-                id={keyLineInnerId(account.id)}
-                variant="danger-outline"
-                size="sm"
-                icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
-                aria-label={t("accounts.kraken.deleteAccountNamed", { name })}
-                disabled={disabled}
-                onClick={onDelete}
-              >
-                {t("accounts.kraken.deleteAccount")}
-              </Button>
-            ) : (
-              <Button
-                id={keyLineInnerId(account.id)}
-                variant="danger-outline"
-                size="sm"
-                icon={<Unplug aria-hidden="true" className="h-4 w-4" />}
-                aria-label={t("accounts.kraken.disconnectNamed", { name })}
-                disabled={disabled}
-                onClick={onDisconnect}
-              >
-                {t("accounts.connection.disconnect")}
-              </Button>
-            )}
+            <ActionMenu
+              triggerId={keyLineInnerId(account.id)}
+              label={t("accounts.kraken.moreNamed", { name })}
+              disabled={disabled}
+              items={
+                [
+                  ...(revoked
+                    ? []
+                    : [
+                        {
+                          label: t("accounts.connection.disconnect"),
+                          onSelect: onDisconnect,
+                        },
+                      ]),
+                  { label: t("accounts.manage.archive"), onSelect: onArchive },
+                  {
+                    label: t("accounts.kraken.deleteAccount"),
+                    onSelect: onDelete,
+                    danger: true,
+                    separatorBefore: true,
+                  },
+                ] satisfies ActionMenuItem[]
+              }
+            />
             <Button
               id={keyLinePutId(account.id)}
               variant="secondary"

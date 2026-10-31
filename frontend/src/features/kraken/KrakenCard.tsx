@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Lock, Plus } from "lucide-react";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
+import { ArchiveAccountDialog } from "@/features/accounts/ArchiveAccountDialog";
 import { DeleteAccountDialog } from "@/features/accounts/DeleteAccountDialog";
 import {
   useAccountMutations,
@@ -63,10 +64,11 @@ type Open =
  * only when asked for); on the right the lines, then the form for a new key, or "Add another
  * key". With no key at all, the form stands alone. One form open at a time: the others'
  * buttons wait, so a mis-click can't drop a private key Kraken shows only once. Disconnect
- * forgets the key, or with its Delete choice deletes the account and its coins too; a
- * disconnected line's Delete account deletes it directly, as Accounts' ⚙ › Delete does.
- * Archived Kraken accounts (archiving forgets the key) wait in a collapsed Archived section at
- * the bottom, each to restore or delete, or to disconnect while it still holds a key.
+ * forgets the key, or with its Delete choice deletes the account and its coins too. Each line
+ * shows one action (the key's) and keeps the rest in its ⋯ menu: Disconnect, Archive (as
+ * Accounts' ⚙ › Archive, which forgets the key) and Delete (as Accounts' ⚙ › Delete). Archived
+ * Kraken accounts wait in a collapsed Archived section at the bottom, each to restore, or from
+ * its ⋯ to delete, or to disconnect while it still holds a key.
  */
 export function KrakenCard() {
   const { t } = useTranslation();
@@ -91,8 +93,10 @@ export function KrakenCard() {
   // An element to focus once it is there (after a refetch, or once a dialog has closed).
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<Account | null>(null);
-  // A disconnected line's Delete account: the account's own delete.
+  // A line's ⋯ › Delete: the account's own delete.
   const [deleting, setDeleting] = useState<Account | null>(null);
+  // A line's ⋯ › Archive: the account's own archive, asked as Accounts asks it.
+  const [archiving, setArchiving] = useState<Account | null>(null);
   // An archived line's Disconnect: only the key, asked plainly (it is archived already).
   const [forgetting, setForgetting] = useState<Account | null>(null);
   const [forgetError, setForgetError] = useState<string | null>(null);
@@ -155,7 +159,7 @@ export function KrakenCard() {
     setFocusAfter(null);
     // A tick later: a dialog that just closed hands focus back to its opener first.
     setTimeout(() => el.focus(), 0);
-  }, [focusAfter, accounts.data, shownOpen]);
+  }, [focusAfter, accounts.data, archivedQuery.data, shownOpen]);
 
   // The sync a new key queued is followed: the line says Syncing until it ends, and Sync all
   // follows it too. Its end goes unsaid when clean ("Kraken connected" was said).
@@ -209,6 +213,7 @@ export function KrakenCard() {
   function dismissed(account: Account) {
     setDisconnecting(null);
     setDeleting(null);
+    setArchiving(null);
     setForgetting(null);
     setForgetError(null);
     setFocusAfter(
@@ -224,7 +229,7 @@ export function KrakenCard() {
     setFocusAfter(keyLinePutId(account.id));
   }
 
-  // The account went (deleted, or archived instead), and its line with it: focus goes to the
+  // The account went (deleted), and its line with it: focus goes to the
   // next line's name, else Add another key, else the first form's API key field.
   function removed(account: Account) {
     setDisconnecting(null);
@@ -234,6 +239,19 @@ export function KrakenCard() {
     if (next) setFocusAfter(keyLineNameId(next.id));
     else if (lines.length > 1) setFocusAfter(ADD_ANOTHER_ID);
     else revealTarget("first");
+  }
+
+  // Archived (its ⋯ › Archive, or Delete's Archive instead), the line moves down into the
+  // Archived section: focus goes to the next line's name, else Add another key, else (it was
+  // the only line, and the first form takes the lines' place) the Archived summary.
+  function archivedLine(account: Account) {
+    setArchiving(null);
+    setDeleting(null);
+    const at = lines.findIndex((a) => a.id === account.id);
+    const next = lines[at + 1];
+    if (next) setFocusAfter(keyLineNameId(next.id));
+    else if (lines.length > 1) setFocusAfter(ADD_ANOTHER_ID);
+    else setFocusAfter(KRAKEN_ARCHIVED_ID);
   }
 
   // Restored, the account is back among the keys (disconnected, archiving forgot its key):
@@ -336,6 +354,7 @@ export function KrakenCard() {
                   })
                 }
                 onDisconnect={() => setDisconnecting(account)}
+                onArchive={() => setArchiving(account)}
                 onDelete={() => setDeleting(account)}
               >
                 {editing && shownOpen.mode === "replace" && (
@@ -481,7 +500,15 @@ export function KrakenCard() {
               ? removedArchived(deleting)
               : removed(deleting)
           }
-          onArchived={() => removed(deleting)}
+          onArchived={() => archivedLine(deleting)}
+        />
+      )}
+      {archiving && (
+        <ArchiveAccountDialog
+          key={archiving.id}
+          account={archiving}
+          onCancel={() => dismissed(archiving)}
+          onArchived={() => archivedLine(archiving)}
         />
       )}
       {forgetting && (

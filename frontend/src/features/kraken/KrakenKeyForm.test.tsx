@@ -121,6 +121,29 @@ const form = (name = "Connect Kraken") => screen.findByRole("form", { name });
 const keyField = () => screen.getByLabelText("API key");
 const secretField = () => screen.getByLabelText("Private key");
 const lines = () => screen.findByRole("list", { name: "Kraken keys" });
+/** A line's ⋯ button. */
+const more = (name: string) =>
+  screen.findByRole("button", { name: `More actions for ${name}` });
+
+/** Opens a line's ⋯ menu and chooses `item`. */
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  item: string,
+) {
+  await user.click(await more(name));
+  await user.click(screen.getByRole("menuitem", { name: item }));
+}
+
+/** What a line's ⋯ menu offers, read and closed again. */
+async function menuOf(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await more(name));
+  const items = within(screen.getByRole("menu"))
+    .getAllByRole("menuitem")
+    .map((i) => i.textContent);
+  await user.keyboard("{Escape}");
+  return items;
+}
 
 async function fill(
   user: ReturnType<typeof userEvent.setup>,
@@ -446,7 +469,7 @@ test("Cancel sits before the primary, on the left; it and Escape go back to the 
   );
 });
 
-test("a line says the key's state, with Disconnect inside and the key's button outside", async () => {
+test("a line says the key's state, with ⋯ inside and the key's button outside", async () => {
   const second = {
     ...kraken,
     id: "k2",
@@ -466,7 +489,7 @@ test("a line says the key's state, with Disconnect inside and the key's button o
     display_name: "Kraken 4",
     connection_status: "revoked",
   };
-  show([kraken, second, limited, gone]);
+  const { user } = show([kraken, second, limited, gone]);
   const items = within(await lines()).getAllByRole("listitem");
   expect(items).toHaveLength(4);
 
@@ -480,10 +503,15 @@ test("a line says the key's state, with Disconnect inside and the key's button o
   expect(within(active).getByText(/^Synced/)).toBeInTheDocument();
   const buttons = within(active).getAllByRole("button");
   expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
-    "Disconnect Kraken from Kraken",
+    "More actions for Kraken",
     "Replace key for Kraken",
   ]);
-  expect(buttons[0]).toHaveClass("text-danger");
+  expect(buttons[0]).toHaveAttribute("aria-haspopup", "menu");
+  expect(await menuOf(user, "Kraken")).toEqual([
+    "Disconnect",
+    "Archive",
+    "Delete",
+  ]);
 
   expect(within(never).getByText("No sync yet")).toBeInTheDocument();
   expect(
@@ -494,14 +522,13 @@ test("a line says the key's state, with Disconnect inside and the key's button o
   expect(
     within(disconnected).getByText("Coins kept at last units"),
   ).toBeInTheDocument();
-  // Delete in the inner slot (no key left to disconnect), Connect again outside.
+  // No key left to disconnect: the menu archives or deletes; Connect again outside.
   const revokedButtons = within(disconnected).getAllByRole("button");
   expect(revokedButtons.map((b) => b.getAttribute("aria-label"))).toEqual([
-    "Delete Kraken 4",
+    "More actions for Kraken 4",
     "Connect again: Kraken 4",
   ]);
-  expect(revokedButtons[0]).toHaveTextContent(/^Delete$/);
-  expect(revokedButtons[0]).toHaveClass("text-danger");
+  expect(await menuOf(user, "Kraken 4")).toEqual(["Archive", "Delete"]);
 });
 
 test("a refused key's line names the fix, opens its form under it, and PUTs to the same account", async () => {
@@ -527,6 +554,12 @@ test("a refused key's line names the fix, opens its form under it, and PUTs to t
   expect(within(line).getByText("Key refused")).toBeInTheDocument();
   expect(within(line).getByText(/^Last synced/)).toBeInTheDocument();
   expect(within(line).getByText(AUTH)).toBeInTheDocument();
+  // A refused key can still be forgotten.
+  expect(await menuOf(user, "Kraken")).toEqual([
+    "Disconnect",
+    "Archive",
+    "Delete",
+  ]);
   await user.click(
     within(line).getByRole("button", { name: "Replace key for Kraken" }),
   );
@@ -541,7 +574,7 @@ test("a refused key's line names the fix, opens its form under it, and PUTs to t
     screen.getByRole("button", { name: "Replace key for Kraken 2" }),
   ).toBeDisabled();
   expect(
-    screen.getByRole("button", { name: "Disconnect Kraken 2 from Kraken" }),
+    screen.getByRole("button", { name: "More actions for Kraken 2" }),
   ).toBeDisabled();
   expect(
     screen.getByRole("button", { name: "Add another key" }),
@@ -879,11 +912,7 @@ test("Disconnect asks what happens to the account; Keep, the default, forgets on
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Disconnect Kraken from Kraken",
-    }),
-  );
+  await choose(user, "Kraken", "Disconnect");
   const dialog = await screen.findByRole("dialog", {
     name: "Disconnect Kraken from Kraken?",
   });
@@ -924,7 +953,7 @@ test("Disconnect asks what happens to the account; Keep, the default, forgets on
   );
 });
 
-test("cancelling Disconnect or Delete account puts focus back on the button that opened it", async () => {
+test("cancelling Disconnect or Delete puts focus back on the line's ⋯", async () => {
   const gone = {
     ...kraken,
     id: "k2",
@@ -934,10 +963,8 @@ test("cancelling Disconnect or Delete account puts focus back on the button that
   const { user } = show([kraken, gone]);
   server.use(deletionImpact());
 
-  const disconnect = await screen.findByRole("button", {
-    name: "Disconnect Kraken from Kraken",
-  });
-  await user.click(disconnect);
+  const disconnect = await more("Kraken");
+  await choose(user, "Kraken", "Disconnect");
   const dialog = await screen.findByRole("dialog", {
     name: "Disconnect Kraken from Kraken?",
   });
@@ -945,8 +972,8 @@ test("cancelling Disconnect or Delete account puts focus back on the button that
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(disconnect).toHaveFocus());
 
-  const del = screen.getByRole("button", { name: "Delete Old Kraken" });
-  await user.click(del);
+  const del = await more("Old Kraken");
+  await choose(user, "Old Kraken", "Delete");
   const second = await screen.findByRole("dialog", {
     name: "Delete Old Kraken?",
   });
@@ -962,11 +989,7 @@ test("a failed Disconnect says why inside the dialog", async () => {
       conflict("Something went wrong."),
     ),
   );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Disconnect Kraken from Kraken",
-    }),
-  );
+  await choose(user, "Kraken", "Disconnect");
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
@@ -1274,11 +1297,7 @@ test("Disconnect's Delete choice lists what goes, asks for the name, deletes the
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Disconnect Kraken from Kraken",
-    }),
-  );
+  await choose(user, "Kraken", "Disconnect");
   const dialog = await screen.findByRole("dialog");
   await user.click(
     within(dialog).getByRole("radio", {
@@ -1327,9 +1346,7 @@ test("a disconnected line's Delete account opens the account's delete; with no l
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Delete Old Kraken" }),
-  );
+  await choose(user, "Old Kraken", "Delete");
   const dialog = await screen.findByRole("dialog", {
     name: "Delete Old Kraken?",
   });
@@ -1354,9 +1371,7 @@ test("deleting the last Kraken account leaves the first form, focused on its API
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Delete Kraken" }),
-  );
+  await choose(user, "Kraken", "Delete");
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText(/Deleting it also removes/);
   await user.type(within(dialog).getByRole("textbox"), "Kraken");
@@ -1436,31 +1451,172 @@ test("archived Kraken accounts sit in a collapsed Archived section at the bottom
   expect(within(old).getByText("Old Kraken")).toBeInTheDocument();
   expect(within(old).getByText("Archived")).toBeInTheDocument();
   expect(within(old).getByText("Not syncing")).toBeInTheDocument();
-  // The inner slot deletes it (no key left), the outer one restores it.
-  const del = within(old).getByRole("button", { name: "Delete Old Kraken" });
-  const restore = within(old).getByRole("button", {
-    name: "Restore Old Kraken",
-  });
-  expect(del).toHaveTextContent("Delete");
-  expect(del).toHaveClass("text-danger");
-  expect(restore).toHaveTextContent("Restore");
+  // ⋯ inside, Restore outside: the one action shown is the way back.
   expect(
-    del.compareDocumentPosition(restore) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  // One still holding a key offers Disconnect in the same inner slot.
+    within(old)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label")),
+  ).toEqual(["More actions for Old Kraken", "Restore Old Kraken"]);
   expect(
-    within(keyed).getByRole("button", {
-      name: "Disconnect Kraken 3 from Kraken",
-    }),
-  ).toBeInTheDocument();
-  expect(
-    within(keyed).queryByRole("button", { name: "Delete Kraken 3" }),
-  ).not.toBeInTheDocument();
+    within(old).getByRole("button", { name: "Restore Old Kraken" }),
+  ).toHaveTextContent("Restore");
+  expect(await menuOf(user, "Old Kraken")).toEqual(["Delete"]);
+  // One still holding a key can have it forgotten too.
   expect(
     within(keyed).getByRole("button", { name: "Restore Kraken 3" }),
   ).toBeInTheDocument();
+  expect(await menuOf(user, "Kraken 3")).toEqual(["Disconnect", "Delete"]);
   // Only Kraken accounts: an archived cash account stays on Accounts.
   expect(within(archived).queryByText("Old cash")).not.toBeInTheDocument();
+});
+
+test("the Delete item is set apart and in the danger colour", async () => {
+  const { user } = show([kraken]);
+  await user.click(await more("Kraken"));
+  const menu = screen.getByRole("menu");
+  expect(within(menu).getByRole("separator")).toBeInTheDocument();
+  expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveClass(
+    "text-danger",
+  );
+  expect(
+    within(menu).getByRole("menuitem", { name: "Archive" }),
+  ).not.toHaveClass("text-danger");
+});
+
+test("the ⋯ menu opens from the keyboard and Escape gives focus back to it", async () => {
+  const { user } = show([kraken]);
+  const trigger = await more("Kraken");
+  trigger.focus();
+  await user.keyboard("{ArrowDown}");
+  await waitFor(() =>
+    expect(screen.getByRole("menuitem", { name: "Disconnect" })).toHaveFocus(),
+  );
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menuitem", { name: "Archive" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(trigger).toHaveFocus();
+});
+
+/** The archive, as the server does it: archived, its key forgotten. */
+function archiving(list: { current: unknown[] }, posted: string[]) {
+  return http.post("/api/v1/accounts/:id/archive", ({ params }) => {
+    posted.push(params.id as string);
+    list.current = list.current.map((a) =>
+      (a as { id: string }).id === params.id
+        ? {
+            ...(a as object),
+            archived_at: ARCHIVED_AT,
+            connection_status: "revoked",
+          }
+        : a,
+    );
+    return new HttpResponse(null, { status: 204 });
+  });
+}
+
+test("Archive from the menu asks first, saying the key goes; Cancel gives focus back to the ⋯", async () => {
+  const posted: string[] = [];
+  const { user, list } = show([kraken]);
+  server.use(archiving(list, posted));
+  await choose(user, "Kraken", "Archive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Archive Kraken?",
+  });
+  expect(dialog).toHaveTextContent(
+    "Its history is kept, and you can restore it later. finpanel forgets its Kraken key: delete it on Kraken too.",
+  );
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  const confirm = within(dialog).getByRole("button", {
+    name: "Archive account",
+  });
+  expect(
+    cancel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await user.click(cancel);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "More actions for Kraken" }),
+    ).toHaveFocus(),
+  );
+  expect(posted).toEqual([]);
+});
+
+test("a disconnected line's Archive says nothing of a key", async () => {
+  const { user } = show([{ ...kraken, connection_status: "revoked" }]);
+  await choose(user, "Kraken", "Archive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Archive Kraken?",
+  });
+  expect(within(dialog).getByText(/restore it later/)).toHaveTextContent(
+    /^Its history is kept, and you can restore it later\.$/,
+  );
+});
+
+test("an archived line moves to the Archived section, still collapsed, and focus goes to the next line", async () => {
+  const posted: string[] = [];
+  const second = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, list } = show([kraken, second]);
+  server.use(archiving(list, posted));
+  await choose(user, "Kraken", "Archive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Archive Kraken?",
+  });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Archive account" }),
+  );
+  expect(await screen.findByText("Kraken archived")).toBeInTheDocument();
+  expect(posted).toEqual(["k1"]);
+  await waitFor(() =>
+    expect(screen.getByText("Kraken 2", { selector: "p" })).toHaveFocus(),
+  );
+  const summary = (await archivedSummary(1)).closest("summary")!;
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("list", { name: "Kraken keys" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(1),
+  );
+});
+
+test("archiving the last line of several focuses Add another key", async () => {
+  const posted: string[] = [];
+  const second = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, list } = show([kraken, second]);
+  server.use(archiving(list, posted));
+  await choose(user, "Kraken 2", "Archive");
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Archive account" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add another key" }),
+    ).toHaveFocus(),
+  );
+});
+
+test("archiving the only line leaves the first form, and focus goes to the Archived summary", async () => {
+  const posted: string[] = [];
+  const { user, list } = show([kraken]);
+  server.use(archiving(list, posted));
+  await choose(user, "Kraken", "Archive");
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Archive account" }),
+  );
+  await form();
+  await waitFor(() =>
+    expect(
+      screen
+        .getByText("Archived · 1", { selector: "summary *" })
+        .closest("summary"),
+    ).toHaveFocus(),
+  );
 });
 
 test("Restore brings the account back up among the keys, disconnected, with focus on its Connect again", async () => {
@@ -1493,7 +1649,7 @@ test("Restore brings the account back up among the keys, disconnected, with focu
   );
 });
 
-test("an archived line's Delete opens the account's delete without Archive instead; focus goes to the next archived line, else the summary", async () => {
+test("an archived line's Delete opens the account's delete without Archive instead; focus goes to the next archived line, else the card", async () => {
   const removed: string[] = [];
   const second = { ...archivedOld, id: "k-old2", display_name: "Older Kraken" };
   const { user, list } = show([kraken, archivedOld, second]);
@@ -1507,13 +1663,11 @@ test("an archived line's Delete opens the account's delete without Archive inste
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  let archived = await openArchived(user, 2);
+  await openArchived(user, 2);
 
-  // Cancelled: focus goes back to the button that opened it.
-  const del = within(archived).getByRole("button", {
-    name: "Delete Old Kraken",
-  });
-  await user.click(del);
+  // Cancelled: focus goes back to the line's ⋯.
+  const trigger = await more("Old Kraken");
+  await choose(user, "Old Kraken", "Delete");
   let dialog = await screen.findByRole("dialog", {
     name: "Delete Old Kraken?",
   });
@@ -1524,9 +1678,9 @@ test("an archived line's Delete opens the account's delete without Archive inste
   ).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await waitFor(() => expect(del).toHaveFocus());
+  await waitFor(() => expect(trigger).toHaveFocus());
 
-  await user.click(del);
+  await choose(user, "Old Kraken", "Delete");
   dialog = await screen.findByRole("dialog", { name: "Delete Old Kraken?" });
   await within(dialog).findByText(/Deleting it also removes/);
   await user.type(within(dialog).getByRole("textbox"), "Old Kraken");
@@ -1538,10 +1692,7 @@ test("an archived line's Delete opens the account's delete without Archive inste
   await archivedSummary(1);
 
   // The last one archived: the section goes with it, and focus goes to the card.
-  archived = screen.getByRole("list", { name: "Archived Kraken accounts" });
-  await user.click(
-    within(archived).getByRole("button", { name: "Delete Older Kraken" }),
-  );
+  await choose(user, "Older Kraken", "Delete");
   dialog = await screen.findByRole("dialog", {
     name: "Delete Older Kraken?",
   });
@@ -1569,10 +1720,8 @@ test("deleting the last archived line of several focuses the summary", async () 
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  const archived = await openArchived(user, 2);
-  await user.click(
-    within(archived).getByRole("button", { name: "Delete Older Kraken" }),
-  );
+  await openArchived(user, 2);
+  await choose(user, "Older Kraken", "Delete");
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText(/Deleting it also removes/);
   await user.type(within(dialog).getByRole("textbox"), "Older Kraken");
@@ -1586,7 +1735,7 @@ test("deleting the last archived line of several focuses the summary", async () 
   );
 });
 
-test("an archived line still holding a key forgets it with a plain confirm; then it offers Delete, focused", async () => {
+test("an archived line still holding a key forgets it with a plain confirm; then its menu offers Delete only", async () => {
   let forgotten: string | null = null;
   const { user, list } = show([kraken, archivedKeyed]);
   server.use(
@@ -1599,20 +1748,18 @@ test("an archived line still holding a key forgets it with a plain confirm; then
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  const archived = await openArchived(user, 1);
-  const disconnect = within(archived).getByRole("button", {
-    name: "Disconnect Kraken 3 from Kraken",
-  });
+  await openArchived(user, 1);
+  const trigger = await more("Kraken 3");
 
-  await user.click(disconnect);
+  await choose(user, "Kraken 3", "Disconnect");
   let dialog = await screen.findByRole("dialog", {
     name: "Disconnect Kraken 3 from Kraken?",
   });
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await waitFor(() => expect(disconnect).toHaveFocus());
+  await waitFor(() => expect(trigger).toHaveFocus());
 
-  await user.click(disconnect);
+  await choose(user, "Kraken 3", "Disconnect");
   dialog = await screen.findByRole("dialog", {
     name: "Disconnect Kraken 3 from Kraken?",
   });
@@ -1623,25 +1770,25 @@ test("an archived line still holding a key forgets it with a plain confirm; then
   expect(within(dialog).queryByRole("radiogroup")).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
   await waitFor(() => expect(forgotten).toBe("k-kept"));
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Delete Kraken 3" }),
-    ).toHaveFocus(),
-  );
+  await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await menuOf(user, "Kraken 3")).toEqual(["Delete"]);
 });
 
-test("while a key form is open, the archived lines' buttons wait", async () => {
-  const { user } = show([kraken, archivedOld, archivedKeyed]);
+test("while a key form is open, every other line's ⋯ and the archived lines' buttons wait", async () => {
+  const second = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user } = show([kraken, second, archivedOld, archivedKeyed]);
   await user.click(
     await screen.findByRole("button", { name: "Add another key" }),
   );
   await form();
   const archived = await openArchived(user, 2);
+  for (const name of ["More actions for Kraken", "More actions for Kraken 2"])
+    expect(screen.getByRole("button", { name })).toBeDisabled();
   for (const name of [
-    "Delete Old Kraken",
+    "More actions for Old Kraken",
     "Restore Old Kraken",
-    "Disconnect Kraken 3 from Kraken",
+    "More actions for Kraken 3",
     "Restore Kraken 3",
   ])
     expect(within(archived).getByRole("button", { name })).toBeDisabled();
@@ -1653,9 +1800,9 @@ test("with no key line, typing in the first form makes the archived lines' butto
   const archived = await openArchived(user, 2);
   const buttons = () =>
     [
-      "Delete Old Kraken",
+      "More actions for Old Kraken",
       "Restore Old Kraken",
-      "Disconnect Kraken 3 from Kraken",
+      "More actions for Kraken 3",
       "Restore Kraken 3",
     ].map((name) => within(archived).getByRole("button", { name }));
   // An empty form holds nothing to lose: restoring the only account stays one click.
@@ -1688,9 +1835,9 @@ test("while one archived line restores, it alone spins and the other lines wait"
   await user.click(restoring);
   await waitFor(() => expect(restoring).toHaveAttribute("aria-busy", "true"));
   for (const name of [
-    "Delete Old Kraken",
+    "More actions for Old Kraken",
     "Restore Kraken 3",
-    "Disconnect Kraken 3 from Kraken",
+    "More actions for Kraken 3",
   ]) {
     const b = within(archived).getByRole("button", { name });
     expect(b).toBeDisabled();

@@ -60,18 +60,18 @@ If Kraken refuses the key, the form says why and what to do:
 
 ## Disconnect
 
-**Disconnect**, on the key's line in **Admin → Integrations → Kraken**, asks what to do with the account:
+Each key's line in **Admin → Integrations → Kraken** shows **Replace key** (or **Connect again**), and keeps its other actions in its **⋯** menu: **Disconnect**, **Archive** and **Delete**. **Disconnect** asks what to do with the account:
 
 - **Keep the account and its coins** (the default): finpanel forgets the key. The account stops updating and its coins stay counted at their last units. **Connect again** on the same line puts a new key on that account.
 - **Delete the account and its coins**: the account, its coins, their history and its cash go too. finpanel lists what will be deleted and asks you to type the account's name first.
 
-A line already disconnected offers **Delete** instead, with the same check. **Admin → Accounts**, ⚙ on the account's row, then **Delete**, does the same.
+**Delete**, in the **⋯** menu, deletes the account with the same check. **Admin → Accounts**, ⚙ on the account's row, then **Delete**, does the same.
 
 Either way, delete the key on Kraken as well: **Settings → Connections & API**.
 
 ## Archive
 
-**Admin → Accounts**, ⚙ on the Kraken account's row, then **Archive**, keeps the account, its coins and their history, and finpanel forgets its key: delete it on Kraken too. Archived Kraken accounts are listed under **Archived**, at the bottom of the Kraken card on **Admin → Integrations**, each with **Restore** and **Delete** (or **Disconnect**, if it still holds a key). A restored account comes back disconnected: **Connect again** on its line puts a key on it.
+**Archive**, in the line's **⋯** menu (or **Admin → Accounts**, ⚙ on the account's row, then **Archive**), keeps the account, its coins and their history, and finpanel forgets its key: delete it on Kraken too. Archived Kraken accounts are listed under **Archived**, at the bottom of the Kraken card, each with **Restore**, and **Delete** (and **Disconnect**, if it still holds a key) in its **⋯** menu. A restored account comes back disconnected: **Connect again** on its line puts a key on it.
 
 ## What's sent
 

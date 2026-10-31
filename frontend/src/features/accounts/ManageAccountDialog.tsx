@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, Trash2 } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
@@ -18,12 +17,8 @@ import {
   ManualBalanceField,
   useBalanceInput,
 } from "./ManualBalanceField";
-import {
-  forgetsKrakenKey,
-  useAccountMutations,
-  useAccounts,
-  type Account,
-} from "./useAccounts";
+import { ArchiveAccountDialog } from "./ArchiveAccountDialog";
+import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
 type Props = {
   account: Account;
@@ -49,7 +44,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
   // The account as the list has it now, so the title follows a rename and the sync interval a
   // change; the one it was opened with until the list has it (or once it no longer does).
   const account = useAccounts().data?.find((a) => a.id === opened.id) ?? opened;
-  const { update, setBalance, archive } = useAccountMutations();
+  const { update, setBalance } = useAccountMutations();
 
   const [historyDays, setHistoryDays] = useState(String(account.history_days));
   // Kept as the raw decimal string the API gave us: this never goes through a float, and the
@@ -89,18 +84,6 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
     // mistyped balance silently becomes the household's net worth.
     const amount = balance.check();
     if (amount !== null) setBalance.mutate({ id: account.id, amount });
-  }
-
-  function confirmArchive() {
-    archive.mutate(
-      { id: account.id, name: account.display_name },
-      {
-        onSuccess: () => {
-          setConfirmingArchive(false);
-          onClose();
-        },
-      },
-    );
   }
 
   return (
@@ -234,21 +217,16 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
         </div>
       </Dialog>
 
-      <ConfirmDialog
-        open={confirmingArchive}
-        title={t("accounts.manage.archiveTitle", {
-          name: account.display_name,
-        })}
-        body={t(
-          forgetsKrakenKey(account)
-            ? "accounts.manage.archiveWarningKraken"
-            : "accounts.manage.archiveWarning",
-        )}
-        confirmLabel={t("accounts.manage.archiveConfirm")}
-        loading={archive.isPending}
-        onConfirm={confirmArchive}
-        onCancel={() => setConfirmingArchive(false)}
-      />
+      {confirmingArchive && (
+        <ArchiveAccountDialog
+          account={account}
+          onCancel={() => setConfirmingArchive(false)}
+          onArchived={() => {
+            setConfirmingArchive(false);
+            onClose();
+          }}
+        />
+      )}
 
       {confirmingDelete && (
         <DeleteAccountDialog
