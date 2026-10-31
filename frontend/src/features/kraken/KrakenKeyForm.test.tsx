@@ -490,7 +490,7 @@ test("a line says the key's state, with Disconnect inside and the key's button o
     "Delete Kraken 4",
     "Connect again: Kraken 4",
   ]);
-  expect(revokedButtons[0]).toHaveTextContent("Delete account");
+  expect(revokedButtons[0]).toHaveTextContent(/^Delete$/);
   expect(revokedButtons[0]).toHaveClass("text-danger");
 });
 

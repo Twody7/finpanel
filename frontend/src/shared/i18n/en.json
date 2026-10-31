@@ -706,7 +706,7 @@
       "disconnectNamed": "Disconnect {{name}} from Kraken",
       "connectAgain": "Connect again",
       "connectAgainNamed": "Connect again: {{name}}",
-      "deleteAccount": "Delete account",
+      "deleteAccount": "Delete",
       "deleteAccountNamed": "Delete {{name}}",
       "disconnect": {
         "title": "Disconnect {{name}} from Kraken?",

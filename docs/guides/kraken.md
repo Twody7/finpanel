@@ -65,7 +65,7 @@ If Kraken refuses the key, the form says why and what to do:
 - **Keep the account and its coins** (the default): finpanel forgets the key. The account stops updating and its coins stay counted at their last units. **Connect again** on the same line puts a new key on that account.
 - **Delete the account and its coins**: the account, its coins, their history and its cash go too. finpanel lists what will be deleted and asks you to type the account's name first.
 
-A line already disconnected offers **Delete account** instead, with the same check. **Admin → Accounts**, ⚙ on the account's row, then **Delete**, does the same.
+A line already disconnected offers **Delete** instead, with the same check. **Admin → Accounts**, ⚙ on the account's row, then **Delete**, does the same.
 
 Either way, delete the key on Kraken as well: **Settings → Connections & API**.
 
