@@ -950,7 +950,11 @@ test("a refetch that fails keeps the lines and an open form with what was pasted
   );
   expect(text.closest('[role="status"]')).not.toBeNull();
   // Nothing torn down: Kraken shows the private key once.
-  expect(screen.getByRole("list", { name: "Kraken keys" })).toBeInTheDocument();
+  const ul = screen.getByRole("list", { name: "Kraken keys" });
+  // Below the lines and the open form, never above what is being typed in.
+  expect(
+    ul.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(keyField()).toHaveValue(KEY);
   expect(secretField()).toHaveValue(SECRET);
   expect(
@@ -1075,3 +1079,65 @@ test.each(["Cancel", "Escape"])(
     });
   },
 );
+
+describe("a link brings the form it opens into view", () => {
+  const original = Element.prototype.scrollIntoView;
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+  });
+  /** Whether `el` was scrolled to the middle of the screen. */
+  const centred = (el: Element) =>
+    scrolled.mock.contexts.some(
+      (c, i) =>
+        c === el &&
+        (scrolled.mock.calls[i]?.[0] as ScrollIntoViewOptions)?.block ===
+          "center",
+    );
+
+  test("?replaceKey= centres that line's form", async () => {
+    show(
+      [kraken, { ...kraken, id: "k2", display_name: "Kraken 2" }],
+      "/?replaceKey=k2",
+    );
+    const f = await form("Replace key for Kraken 2");
+    await waitFor(() => expect(centred(f)).toBe(true));
+    expect(keyField()).toHaveFocus();
+  });
+
+  test("?kraken=connect centres the form for a first key", async () => {
+    show([], "/?kraken=connect");
+    const f = await form();
+    await waitFor(() => expect(centred(f)).toBe(true));
+    expect(keyField()).toHaveFocus();
+  });
+
+  test("a click opens a form without scrolling the page", async () => {
+    const { user } = show([kraken]);
+    await user.click(
+      await screen.findByRole("button", { name: "Replace key for Kraken" }),
+    );
+    const f = await form("Replace key for Kraken");
+    expect(keyField()).toHaveFocus();
+    expect(centred(f)).toBe(false);
+  });
+});
+
+test("the lines span their column; only the form's fields are capped, like other cards' inputs", async () => {
+  const { user } = show([kraken]);
+  const ul = await lines();
+  expect(ul.closest(".max-w-2xl")).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Replace key for Kraken" }),
+  );
+  await form("Replace key for Kraken");
+  expect(keyField().closest(".max-w-xl")).not.toBeNull();
+  expect(secretField().closest(".max-w-xl")).not.toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Replace key" }).closest(".max-w-xl"),
+  ).toBeNull();
+});

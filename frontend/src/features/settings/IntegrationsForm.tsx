@@ -433,217 +433,221 @@ export function IntegrationsForm({
       }
     >
       {/* A host card whose group isn't there (no settings of it in the schema) still shows,
-          first. Keyed by its group, it moves into place without losing its state once the
-          group arrives. */}
-      {Object.entries(insertAfter ?? {})
-        .filter(([group]) => !byGroup.has(group))
-        .map(([group, node]) => (
-          <Fragment key={`after-${group}`}>{node}</Fragment>
-        ))}
-      {[...byGroup.entries()].flatMap(([group, groupItems]) => {
-        const canProbe = (probeGroups.data ?? []).includes(group);
-        const dirty = groupItems.some((item) =>
-          Object.prototype.hasOwnProperty.call(drafts, item.key),
-        );
-        const headingId = `${headingBase}-${group}`;
-        const result = probeResults[group];
-        const guideStep =
-          group === "enable_banking" && result?.reason
-            ? GUIDE_STEP_FOR_REASON[result.reason]
-            : undefined;
-        // Pressing Save with nothing edited used to do nothing at all, silently. The probe
-        // result reads first (it reports on what is saved); then the supporting Test
-        // connection, then Save, the primary, rightmost.
-        const actions = (
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
-            {/* A failure is a sentence (what is missing, what to do): text, not a badge. */}
-            {probeResults[group] && (
-              <p
-                role="status"
-                className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
-              >
-                {probeResultText(
-                  t,
-                  probeResults[group]!,
-                  certificateStep,
-                  group,
-                )}
-              </p>
-            )}
-            {guideStep && (
-              <Button
-                variant="secondary"
-                onClick={() => openGuide("enable-banking", { step: guideStep })}
-              >
-                {guideStep === "certificate"
-                  ? t("settings.probe.openGuideAt", { n: certificateStep })
-                  : t("settings.ebGuide.openGuide")}
-              </Button>
-            )}
-            {canProbe && dirty && (
-              <span className="text-xs text-text-muted">
-                {t("settings.saveFirst")}
-              </span>
-            )}
-            {canProbe && (
-              <Button
-                variant="secondary"
-                // The test reads what is saved; testing old values beside unsaved edits misleads.
-                disabled={dirty}
-                loading={!!probing[group]}
-                onClick={() => void probeGroup(group)}
-              >
-                {t("settings.test")}
-              </Button>
-            )}
-            <Button
-              disabled={!!saving[group] || !dirty}
-              loading={!!saving[group]}
-              onClick={() => void saveGroup(group, groupItems)}
-            >
-              {t("common.save")}
-            </Button>
-          </div>
-        );
-        const chrome = !renderHeading
-          ? ""
-          : cardLayout === "grid"
-            ? `${CARD} ${CARD_PADDING} xl:col-span-2`
-            : // A rule between consecutive groups stands in for the card edge.
-              "border-t border-border pt-6 first:border-t-0 first:pt-0";
-        return [
-          <section
-            key={group}
-            aria-labelledby={renderHeading ? headingId : undefined}
-            className={`flex flex-col gap-4 ${chrome}`}
-          >
-            {renderHeading && (
-              <Heading
-                id={headingId}
-                className="flex items-center gap-2 text-base font-semibold text-text"
-              >
-                {group === "enable_banking" && (
-                  <ProviderIcon provider="enable_banking" />
-                )}
-                {group === "gdrive" && <ProviderIcon provider="gdrive" />}
-                {t(`settings.groups.${group}`)}
-              </Heading>
-            )}
-            {group === "gdrive" ? (
-              (() => {
-                const field = (key: string) =>
-                  groupItems.find((i) => i.key === key);
-                const id = field("gdrive.client_id");
-                const secret = field("gdrive.client_secret");
-                return (
-                  <GoogleDriveCard
-                    clientIdField={id && renderField(id)}
-                    clientSecretField={secret && renderField(secret)}
-                    actions={actions}
-                    credentialsDirty={dirty}
-                    // A test of the old connection says nothing about the new one.
-                    onConnectionChange={() =>
-                      setProbeResults((r) => {
-                        if (!("gdrive" in r)) return r;
-                        const next = { ...r };
-                        delete next.gdrive;
-                        return next;
-                      })
-                    }
-                  />
-                );
-              })()
-            ) : group === "enable_banking" ? (
-              (() => {
-                const appId = groupItems.find(
-                  (i) => i.key === "enable_banking.app_id",
-                )!;
-                const privateKey = groupItems.find(
-                  (i) => i.key === "enable_banking.private_key",
-                )!;
-                return (
-                  <EnableBankingCard
-                    appId={appId}
-                    appIdField={renderField(appId)}
-                    privateKeyField={renderField(privateKey)}
-                    // The group's Save/Test row sits under the Application ID field inside
-                    // the card's right-hand column instead of below the whole card.
-                    actions={actions}
-                  />
-                );
-              })()
-            ) : (
-              <>
-                <div
-                  className={
-                    // A flex row sized fields by their *labels*, not their w-32 inputs, so
-                    // three retention integers used to strand "Maximum session duration
-                    // (hours)" on a row of its own. Their card now spans the tab's width,
-                    // so all three share a line, held together (max-w-3xl) rather than
-                    // spread across it; items-end shares a baseline despite labels
-                    // wrapping to different heights.
-                    fieldLayout === "inline"
-                      ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
-                      : fieldLayout === "grid"
-                        ? "grid w-full gap-6 xl:grid-cols-2"
-                        : "flex w-full max-w-2xl flex-col gap-4"
+          first. One list with the group cards, keyed by its group, so once the group arrives
+          React moves it into place rather than mounting it again: nothing typed is lost. */}
+      {[
+        ...Object.entries(insertAfter ?? {})
+          .filter(([group]) => !byGroup.has(group))
+          .map(([group, node]) => (
+            <Fragment key={`after-${group}`}>{node}</Fragment>
+          )),
+        ...[...byGroup.entries()].flatMap(([group, groupItems]) => {
+          const canProbe = (probeGroups.data ?? []).includes(group);
+          const dirty = groupItems.some((item) =>
+            Object.prototype.hasOwnProperty.call(drafts, item.key),
+          );
+          const headingId = `${headingBase}-${group}`;
+          const result = probeResults[group];
+          const guideStep =
+            group === "enable_banking" && result?.reason
+              ? GUIDE_STEP_FOR_REASON[result.reason]
+              : undefined;
+          // Pressing Save with nothing edited used to do nothing at all, silently. The probe
+          // result reads first (it reports on what is saved); then the supporting Test
+          // connection, then Save, the primary, rightmost.
+          const actions = (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              {/* A failure is a sentence (what is missing, what to do): text, not a badge. */}
+              {probeResults[group] && (
+                <p
+                  role="status"
+                  className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
+                >
+                  {probeResultText(
+                    t,
+                    probeResults[group]!,
+                    certificateStep,
+                    group,
+                  )}
+                </p>
+              )}
+              {guideStep && (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    openGuide("enable-banking", { step: guideStep })
                   }
                 >
-                  {gridOrder(groupItems, fieldLayout).map((item) => {
-                    const fieldGuide = FIELD_GUIDES[item.key];
-                    const fieldNote = FIELD_NOTES[item.key];
-                    // A switch in the grid is a line under the providers, across both
-                    // columns: in a column of its own it would be pushed down beside the
-                    // other's key field and leave a hole above it.
-                    const wide =
-                      fieldLayout === "grid" && item.type === "boolean";
-                    return (
-                      // h-full + mt-auto on the field below bottom-align the two provider
-                      // columns' controls regardless of how many lines their prose wraps to.
-                      <div
-                        key={item.key}
-                        className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
-                      >
-                        {fieldGuide && (
-                          <SettingGuide
-                            i18nKey={fieldGuide.i18nKey}
-                            provider={fieldGuide.provider}
-                          />
-                        )}
-                        {fieldNote && (
-                          <div className="flex flex-col gap-2 text-sm">
-                            {/* ProviderHeader's exact look, so both columns' tops line up. */}
-                            <div className="flex items-center gap-2 text-sm font-semibold">
-                              <fieldNote.icon
-                                aria-hidden="true"
-                                className="h-5 w-5 shrink-0 text-text-muted"
-                              />
-                              <span>{t(fieldNote.title)}</span>
+                  {guideStep === "certificate"
+                    ? t("settings.probe.openGuideAt", { n: certificateStep })
+                    : t("settings.ebGuide.openGuide")}
+                </Button>
+              )}
+              {canProbe && dirty && (
+                <span className="text-xs text-text-muted">
+                  {t("settings.saveFirst")}
+                </span>
+              )}
+              {canProbe && (
+                <Button
+                  variant="secondary"
+                  // The test reads what is saved; testing old values beside unsaved edits misleads.
+                  disabled={dirty}
+                  loading={!!probing[group]}
+                  onClick={() => void probeGroup(group)}
+                >
+                  {t("settings.test")}
+                </Button>
+              )}
+              <Button
+                disabled={!!saving[group] || !dirty}
+                loading={!!saving[group]}
+                onClick={() => void saveGroup(group, groupItems)}
+              >
+                {t("common.save")}
+              </Button>
+            </div>
+          );
+          const chrome = !renderHeading
+            ? ""
+            : cardLayout === "grid"
+              ? `${CARD} ${CARD_PADDING} xl:col-span-2`
+              : // A rule between consecutive groups stands in for the card edge.
+                "border-t border-border pt-6 first:border-t-0 first:pt-0";
+          return [
+            <section
+              key={group}
+              aria-labelledby={renderHeading ? headingId : undefined}
+              className={`flex flex-col gap-4 ${chrome}`}
+            >
+              {renderHeading && (
+                <Heading
+                  id={headingId}
+                  className="flex items-center gap-2 text-base font-semibold text-text"
+                >
+                  {group === "enable_banking" && (
+                    <ProviderIcon provider="enable_banking" />
+                  )}
+                  {group === "gdrive" && <ProviderIcon provider="gdrive" />}
+                  {t(`settings.groups.${group}`)}
+                </Heading>
+              )}
+              {group === "gdrive" ? (
+                (() => {
+                  const field = (key: string) =>
+                    groupItems.find((i) => i.key === key);
+                  const id = field("gdrive.client_id");
+                  const secret = field("gdrive.client_secret");
+                  return (
+                    <GoogleDriveCard
+                      clientIdField={id && renderField(id)}
+                      clientSecretField={secret && renderField(secret)}
+                      actions={actions}
+                      credentialsDirty={dirty}
+                      // A test of the old connection says nothing about the new one.
+                      onConnectionChange={() =>
+                        setProbeResults((r) => {
+                          if (!("gdrive" in r)) return r;
+                          const next = { ...r };
+                          delete next.gdrive;
+                          return next;
+                        })
+                      }
+                    />
+                  );
+                })()
+              ) : group === "enable_banking" ? (
+                (() => {
+                  const appId = groupItems.find(
+                    (i) => i.key === "enable_banking.app_id",
+                  )!;
+                  const privateKey = groupItems.find(
+                    (i) => i.key === "enable_banking.private_key",
+                  )!;
+                  return (
+                    <EnableBankingCard
+                      appId={appId}
+                      appIdField={renderField(appId)}
+                      privateKeyField={renderField(privateKey)}
+                      // The group's Save/Test row sits under the Application ID field inside
+                      // the card's right-hand column instead of below the whole card.
+                      actions={actions}
+                    />
+                  );
+                })()
+              ) : (
+                <>
+                  <div
+                    className={
+                      // A flex row sized fields by their *labels*, not their w-32 inputs, so
+                      // three retention integers used to strand "Maximum session duration
+                      // (hours)" on a row of its own. Their card now spans the tab's width,
+                      // so all three share a line, held together (max-w-3xl) rather than
+                      // spread across it; items-end shares a baseline despite labels
+                      // wrapping to different heights.
+                      fieldLayout === "inline"
+                        ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
+                        : fieldLayout === "grid"
+                          ? "grid w-full gap-6 xl:grid-cols-2"
+                          : "flex w-full max-w-2xl flex-col gap-4"
+                    }
+                  >
+                    {gridOrder(groupItems, fieldLayout).map((item) => {
+                      const fieldGuide = FIELD_GUIDES[item.key];
+                      const fieldNote = FIELD_NOTES[item.key];
+                      // A switch in the grid is a line under the providers, across both
+                      // columns: in a column of its own it would be pushed down beside the
+                      // other's key field and leave a hole above it.
+                      const wide =
+                        fieldLayout === "grid" && item.type === "boolean";
+                      return (
+                        // h-full + mt-auto on the field below bottom-align the two provider
+                        // columns' controls regardless of how many lines their prose wraps to.
+                        <div
+                          key={item.key}
+                          className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
+                        >
+                          {fieldGuide && (
+                            <SettingGuide
+                              i18nKey={fieldGuide.i18nKey}
+                              provider={fieldGuide.provider}
+                            />
+                          )}
+                          {fieldNote && (
+                            <div className="flex flex-col gap-2 text-sm">
+                              {/* ProviderHeader's exact look, so both columns' tops line up. */}
+                              <div className="flex items-center gap-2 text-sm font-semibold">
+                                <fieldNote.icon
+                                  aria-hidden="true"
+                                  className="h-5 w-5 shrink-0 text-text-muted"
+                                />
+                                <span>{t(fieldNote.title)}</span>
+                              </div>
+                              <p className="max-w-prose text-text-muted">
+                                {t(fieldNote.note)}
+                              </p>
                             </div>
-                            <p className="max-w-prose text-text-muted">
-                              {t(fieldNote.note)}
-                            </p>
-                          </div>
-                        )}
-                        <div className="mt-auto">{renderField(item)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-                {actions}
-              </>
-            )}
-            {saveErrors[group] && (
-              <Alert tone="danger" role="alert">
-                {saveErrors[group]}
-              </Alert>
-            )}
-          </section>,
-          insertAfter?.[group] !== undefined && (
-            <Fragment key={`after-${group}`}>{insertAfter[group]}</Fragment>
-          ),
-        ];
-      })}
+                          )}
+                          <div className="mt-auto">{renderField(item)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {actions}
+                </>
+              )}
+              {saveErrors[group] && (
+                <Alert tone="danger" role="alert">
+                  {saveErrors[group]}
+                </Alert>
+              )}
+            </section>,
+            insertAfter?.[group] !== undefined && (
+              <Fragment key={`after-${group}`}>{insertAfter[group]}</Fragment>
+            ),
+          ];
+        }),
+      ]}
     </div>
   );
 }

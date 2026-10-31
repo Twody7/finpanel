@@ -27,7 +27,9 @@ export function IntegrationsTab() {
       // providers, Web search) is a full-width block, so each group's card spans both columns,
       // and so does Kraken's.
       cardLayout="grid"
-      insertAfter={AFTER}
+      // Only once the settings are read: shown earlier, the Kraken card would move down when
+      // Enable Banking's card arrives above it, after a link had scrolled to it.
+      insertAfter={schema.isPending ? undefined : AFTER}
       // A group's fields sit side by side (the two price providers; the search engine and
       // the Brave key) instead of queueing one under the other.
       fieldLayout="grid"

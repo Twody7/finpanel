@@ -39,8 +39,9 @@ type Props = {
   describedBy?: string;
   /** Focus the API key field once mounted: the form was opened by a click or a link. */
   autoFocus?: boolean;
-  /** Focus the API key field each time this changes (a link to the always-shown form). */
-  focusRequest?: number;
+  /** Each time this changes (from 0), bring the form to the middle of the screen and focus
+   *  its API key field: a link (`?replaceKey=`, `?kraken=connect`) asked for it. */
+  revealRequest?: number;
 } & (
   | { mode: "connect"; onConnected: (out: KrakenConnected) => void }
   | {
@@ -145,10 +146,10 @@ function refusalOf(
  * there (Ruling 114) asks: put it on that account, or connect it as another Kraken account
  * (`another`). Mount it only while open: closing drops both values with it, and the mutations
  * keep none (`gcTime: 0`, reset when a key is dropped). Focus moves into it only when asked
- * (`autoFocus`, `focusRequest`): the form shown while there is no key never takes it on load.
+ * (`autoFocus`, `revealRequest`): the form shown while there is no key never takes it on load.
  */
 export function KrakenKeyForm(props: Props) {
-  const { onCancel, describedBy, autoFocus, focusRequest } = props;
+  const { onCancel, describedBy, autoFocus, revealRequest } = props;
   const replacing = props.mode === "replace";
   const again = props.mode === "replace" && !!props.again;
   const { t } = useTranslation();
@@ -172,6 +173,7 @@ export function KrakenKeyForm(props: Props) {
   const submitRef = useRef<HTMLButtonElement>(null);
   const answerRef = useRef<HTMLButtonElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (autoFocus) keyRef.current?.focus();
@@ -179,8 +181,16 @@ export function KrakenKeyForm(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (focusRequest) keyRef.current?.focus();
-  }, [focusRequest]);
+    if (!revealRequest) return;
+    // Two frames on, once the card's layout has settled (its guide opening or closing).
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => {
+        formRef.current?.scrollIntoView?.({ block: "center" });
+        keyRef.current?.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [revealRequest]);
 
   const busy = connect.isPending || replace.isPending;
   const keyError = !key ? t("accounts.kraken.dialog.keyEmpty") : undefined;
@@ -305,6 +315,7 @@ export function KrakenKeyForm(props: Props) {
 
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-4"
       aria-label={label}
       aria-describedby={describedBy}
@@ -313,42 +324,45 @@ export function KrakenKeyForm(props: Props) {
       onSubmit={(e) => void submit(e)}
       onKeyDown={onKeyDown}
     >
-      <SecretField
-        ref={keyRef}
-        label={t("accounts.kraken.dialog.key")}
-        eyeLabels={{
-          show: t("accounts.kraken.dialog.showKey"),
-          hide: t("accounts.kraken.dialog.hideKey"),
-        }}
-        value={key}
-        error={shown.key ? keyError : undefined}
-        disabled={busy}
-        onChange={(v) => {
-          edited.current.key = true;
-          setKey(v);
-        }}
-        onBlur={() =>
-          edited.current.key && setShown((s) => ({ ...s, key: true }))
-        }
-      />
-      <SecretField
-        ref={secretRef}
-        label={t("accounts.kraken.dialog.secret")}
-        eyeLabels={{
-          show: t("accounts.kraken.dialog.showSecret"),
-          hide: t("accounts.kraken.dialog.hideSecret"),
-        }}
-        value={secret}
-        error={shown.secret ? secretError : undefined}
-        disabled={busy}
-        onChange={(v) => {
-          edited.current.secret = true;
-          setSecret(v);
-        }}
-        onBlur={() =>
-          edited.current.secret && setShown((s) => ({ ...s, secret: true }))
-        }
-      />
+      {/* Capped like every other card's inputs; the actions row spans the column. */}
+      <div className="flex w-full max-w-xl flex-col gap-4">
+        <SecretField
+          ref={keyRef}
+          label={t("accounts.kraken.dialog.key")}
+          eyeLabels={{
+            show: t("accounts.kraken.dialog.showKey"),
+            hide: t("accounts.kraken.dialog.hideKey"),
+          }}
+          value={key}
+          error={shown.key ? keyError : undefined}
+          disabled={busy}
+          onChange={(v) => {
+            edited.current.key = true;
+            setKey(v);
+          }}
+          onBlur={() =>
+            edited.current.key && setShown((s) => ({ ...s, key: true }))
+          }
+        />
+        <SecretField
+          ref={secretRef}
+          label={t("accounts.kraken.dialog.secret")}
+          eyeLabels={{
+            show: t("accounts.kraken.dialog.showSecret"),
+            hide: t("accounts.kraken.dialog.hideSecret"),
+          }}
+          value={secret}
+          error={shown.secret ? secretError : undefined}
+          disabled={busy}
+          onChange={(v) => {
+            edited.current.secret = true;
+            setSecret(v);
+          }}
+          onBlur={() =>
+            edited.current.secret && setShown((s) => ({ ...s, secret: true }))
+          }
+        />
+      </div>
 
       {refusal && (
         <div ref={alertRef}>

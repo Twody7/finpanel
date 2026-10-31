@@ -14,7 +14,8 @@ import { isExchange } from "./kraken";
  *   isn't an active Kraken account (archived, deleted, mistyped) opens nothing and says so.
  * - `?kraken=connect` (the empty Investments page): the form for a new key.
  *
- * Both bring the card into view first (`card`).
+ * The card brings the form it opens to the middle of the screen; a link that opens nothing
+ * brings the card itself into view (`card`).
  */
 export function useKrakenLink(
   accounts: Account[] | undefined,
@@ -48,17 +49,19 @@ export function useKrakenLink(
     }
     if (!accounts || handled.current === asked) return;
     handled.current = asked;
-    card()?.scrollIntoView?.({ block: "start" });
     if (replaceKey) {
       const target = accounts.find(
         (a) => a.id === replaceKey && !a.archived_at && isExchange(a),
       );
       if (target) openRef.current.replace(target);
-      else
+      else {
+        // Nothing opens: the card is where the person can see why.
+        card()?.scrollIntoView?.({ block: "start" });
         toast.push({
           kind: "info",
           message: t("accounts.kraken.card.linkMissing"),
         });
+      }
     } else openRef.current.connect();
     void navigate({
       to: ".",

@@ -53,10 +53,14 @@ export function KrakenCard() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const readOnlyId = useId();
   const [open, setOpen] = useState<Open | null>(null);
-  // The always-shown form's API key field is asked for focus (a `?kraken=connect` link).
-  const [connectFocus, setConnectFocus] = useState(0);
-  // An open form's API key field is asked for focus (a link that came while it was open).
-  const [openFocus, setOpenFocus] = useState(0);
+  // The form a link asked for, to bring into view and focus: the one shown while there is no
+  // key ("first"), Add another key's ("connect"), or a line's (its account id).
+  const [reveal, setReveal] = useState<{ target: string; tick: number }>({
+    target: "",
+    tick: 0,
+  });
+  const revealFor = (target: string) =>
+    reveal.target === target ? reveal.tick : 0;
   // The always-shown form starts again empty once its key went somewhere (a new generation).
   const [formGen, setFormGen] = useState(0);
   // An element to focus once it is there (after a refetch, or once a dialog has closed).
@@ -74,22 +78,27 @@ export function KrakenCard() {
     open?.mode === "replace" ? lines.find((a) => a.id === open.id) : undefined;
   const shownOpen = open?.mode === "replace" && !openLine ? null : open;
 
-  // A link never replaces a form already open: its pasted key would go. The open form takes
-  // focus instead; the person can Cancel it first.
+  // A link never replaces a form already open: its pasted key would go. The open form is
+  // brought back instead; the person can Cancel it first.
+  const openTarget =
+    shownOpen?.mode === "replace" ? shownOpen.id : shownOpen ? "connect" : null;
+  const revealTarget = (target: string) =>
+    setReveal((r) => ({ target, tick: r.tick + 1 }));
   useKrakenLink(accounts.data, () => headingRef.current, {
     replace: (account) => {
-      if (shownOpen) setOpenFocus((n) => n + 1);
-      else
-        setOpen({
-          mode: "replace",
-          id: account.id,
-          again: account.connection_status === "revoked",
-        });
+      if (openTarget) return revealTarget(openTarget);
+      setOpen({
+        mode: "replace",
+        id: account.id,
+        again: account.connection_status === "revoked",
+      });
+      revealTarget(account.id);
     },
     connect: () => {
-      if (lines.length === 0) setConnectFocus((n) => n + 1);
-      else if (shownOpen) setOpenFocus((n) => n + 1);
-      else setOpen({ mode: "connect" });
+      if (lines.length === 0) return revealTarget("first");
+      if (openTarget) return revealTarget(openTarget);
+      setOpen({ mode: "connect" });
+      revealTarget("connect");
     },
   });
 
@@ -200,7 +209,7 @@ export function KrakenCard() {
         {...formProps}
         key={formGen}
         mode="connect"
-        focusRequest={connectFocus}
+        revealRequest={revealFor("first")}
         onConnected={connected}
       />
     );
@@ -241,7 +250,7 @@ export function KrakenCard() {
                     account={account}
                     again={shownOpen.again}
                     autoFocus
-                    focusRequest={openFocus}
+                    revealRequest={revealFor(account.id)}
                     onCancel={cancel}
                   />
                 )}
@@ -256,7 +265,7 @@ export function KrakenCard() {
               {...formProps}
               mode="connect"
               autoFocus
-              focusRequest={openFocus}
+              revealRequest={revealFor("connect")}
               onCancel={cancel}
               onConnected={connected}
             />
@@ -319,14 +328,17 @@ export function KrakenCard() {
             defaultOpen={noKey}
           />
         </div>
-        <div className="flex w-full min-w-0 max-w-2xl flex-col gap-3">
+        {/* The lines and their buttons span the column, so the action slots end at the
+            card's edge like the other cards' buttons; the form caps only its fields. */}
+        <div className="flex w-full min-w-0 flex-col gap-3">
+          {right}
           {accounts.isError && loaded && (
-            // Calm and in place: the lines and any open form stay as they were.
+            // Calm, and below: never above a form someone may be typing in. The lines and
+            // any open form stay as they were.
             <Alert tone="warning" role="status">
               {t("accounts.kraken.card.refreshError")}
             </Alert>
           )}
-          {right}
         </div>
       </div>
       {disconnecting && (

@@ -274,3 +274,21 @@ test("the Kraken card shows even without an Enable Banking group, first", async 
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
   ).toEqual(["Kraken", "Web search"]);
 });
+
+test("the Kraken card waits for the settings, so it doesn't move once they arrive", async () => {
+  let release = () => {};
+  const loaded = new Promise<void>((r) => (release = r));
+  server.use(
+    http.get("/api/v1/settings/schema", async () => {
+      await loaded;
+      return HttpResponse.json(schema);
+    }),
+  );
+  renderTab();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole("region", { name: "Kraken" })).toBeNull();
+  release();
+  expect(
+    await screen.findByRole("region", { name: "Kraken" }),
+  ).toBeInTheDocument();
+});

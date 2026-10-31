@@ -765,3 +765,32 @@ test('fieldLayout="grid" puts a switch after the keys, across both columns', () 
     "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
   );
 });
+
+test("a host card shown before its group arrives keeps what was typed in it when the group comes", async () => {
+  const noop = () => Promise.resolve({ status: "ok" as const });
+  const form = (list: typeof items) => (
+    <TestProviders>
+      <IntegrationsForm
+        items={list as never}
+        groups={["enable_banking", "search"]}
+        cardLayout="grid"
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={noop as never}
+        insertAfter={{ enable_banking: <input aria-label="Host field" /> }}
+      />
+    </TestProviders>
+  );
+  const { rerender } = render(form([]));
+  const field = screen.getByLabelText("Host field");
+  await userEvent.setup().type(field, "kept");
+  rerender(form(items));
+  await screen.findByRole("region", { name: /enable banking/i });
+  // The same element, moved after its group's card: never remounted, so nothing is lost.
+  expect(screen.getByLabelText("Host field")).toBe(field);
+  expect(field).toHaveValue("kept");
+  const region = screen.getByRole("region", { name: /enable banking/i });
+  expect(
+    region.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});

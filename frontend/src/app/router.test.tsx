@@ -210,9 +210,12 @@ test("a refused Kraken key's notice lands on the Integrations tab with its Repla
       name: "Kraken refused the key for Kraken",
     }),
   );
-  const form = await screen.findByRole("form", {
-    name: "Replace key for Kraken",
-  });
+  // The lazy Admin page, its settings and the accounts all load first.
+  const form = await screen.findByRole(
+    "form",
+    { name: "Replace key for Kraken" },
+    { timeout: 4000 },
+  );
   expect(router.state.location.pathname).toBe("/admin/integrations");
   await waitFor(() =>
     expect(within(form).getByLabelText("API key")).toHaveFocus(),
