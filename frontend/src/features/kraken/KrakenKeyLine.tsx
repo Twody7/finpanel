@@ -14,6 +14,9 @@ export const keyLineNameId = (accountId: string) =>
 /** The line's outer button (Replace key, or Connect again): where focus goes back to. */
 export const keyLinePutId = (accountId: string) =>
   `kraken-key-${accountId}-put`;
+/** The line's inner button (Disconnect, or Delete account): where a cancelled dialog returns. */
+export const keyLineInnerId = (accountId: string) =>
+  `kraken-key-${accountId}-inner`;
 
 const STATUS_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 
@@ -120,6 +123,7 @@ export function KrakenKeyLine({
               // No key left to disconnect: the inner slot deletes the account instead, and
               // Connect again stays where Replace key is.
               <Button
+                id={keyLineInnerId(account.id)}
                 variant="danger-outline"
                 size="sm"
                 icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
@@ -131,6 +135,7 @@ export function KrakenKeyLine({
               </Button>
             ) : (
               <Button
+                id={keyLineInnerId(account.id)}
                 variant="danger-outline"
                 size="sm"
                 icon={<Unplug aria-hidden="true" className="h-4 w-4" />}

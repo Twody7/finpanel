@@ -19,7 +19,12 @@ import {
 } from "./kraken";
 import { KrakenDisconnectDialog } from "./KrakenDisconnectDialog";
 import { KrakenKeyForm, type Rekeyed } from "./KrakenKeyForm";
-import { KrakenKeyLine, keyLineNameId, keyLinePutId } from "./KrakenKeyLine";
+import {
+  KrakenKeyLine,
+  keyLineInnerId,
+  keyLineNameId,
+  keyLinePutId,
+} from "./KrakenKeyLine";
 import {
   KRAKEN_ADD_ANOTHER_ID as ADD_ANOTHER_ID,
   KRAKEN_SHORT_GUIDE,
@@ -161,6 +166,14 @@ export function KrakenCard() {
         ? keyLinePutId(shownOpen.id)
         : ADD_ANOTHER_ID,
     );
+  }
+
+  // The dialogs are unmounted, not closed, so the browser gives no focus back: a cancelled
+  // Disconnect or Delete account returns to the line's button that opened it.
+  function dismissed(account: Account) {
+    setDisconnecting(null);
+    setDeleting(null);
+    setFocusAfter(keyLineInnerId(account.id));
   }
 
   // Disconnect kept the account: its line now offers Connect again, in the same slot.
@@ -332,7 +345,7 @@ export function KrakenCard() {
         <KrakenDisconnectDialog
           key={disconnecting.id}
           account={disconnecting}
-          onClose={() => setDisconnecting(null)}
+          onClose={() => dismissed(disconnecting)}
           onDone={(kind) =>
             kind === "keep"
               ? disconnected(disconnecting)
@@ -344,7 +357,7 @@ export function KrakenCard() {
         <DeleteAccountDialog
           key={deleting.id}
           account={deleting}
-          onClose={() => setDeleting(null)}
+          onClose={() => dismissed(deleting)}
           onDeleted={() => removed(deleting)}
           onArchived={() => removed(deleting)}
         />

@@ -914,6 +914,37 @@ test("Disconnect asks what happens to the account; Keep, the default, forgets on
   );
 });
 
+test("cancelling Disconnect or Delete account puts focus back on the button that opened it", async () => {
+  const gone = {
+    ...kraken,
+    id: "k2",
+    display_name: "Old Kraken",
+    connection_status: "revoked",
+  };
+  const { user } = show([kraken, gone]);
+  server.use(deletionImpact());
+
+  const disconnect = await screen.findByRole("button", {
+    name: "Disconnect Kraken from Kraken",
+  });
+  await user.click(disconnect);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Disconnect Kraken from Kraken?",
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(disconnect).toHaveFocus());
+
+  const del = screen.getByRole("button", { name: "Delete Old Kraken" });
+  await user.click(del);
+  const second = await screen.findByRole("dialog", {
+    name: "Delete Old Kraken?",
+  });
+  await user.click(within(second).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(del).toHaveFocus());
+});
+
 test("a failed Disconnect says why inside the dialog", async () => {
   const { user } = show([kraken]);
   server.use(
