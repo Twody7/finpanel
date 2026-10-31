@@ -1,0 +1,322 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Lock, Plus } from "lucide-react";
+import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
+import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import { DOCS_BASE } from "@/features/settings/ebGuide/steps";
+import { ProviderIcon } from "@/features/settings/ProviderIcon";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { StepGuide } from "@/shared/guide/StepGuide";
+import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
+import { CARD, CARD_PADDING } from "@/shared/ui/Card";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { Delayed } from "@/shared/ui/Delayed";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import {
+  isExchange,
+  KRAKEN_CARD_ID,
+  useKrakenMutations,
+  type JobRun,
+  type KrakenConnected,
+} from "./kraken";
+import { KrakenKeyForm, type Rekeyed } from "./KrakenKeyForm";
+import { KrakenKeyLine, keyLineNameId, keyLinePutId } from "./KrakenKeyLine";
+import {
+  KRAKEN_GUIDE,
+  KRAKEN_SHOTS_BASE,
+  krakenAltKey,
+} from "./krakenGuide/steps";
+import { useKrakenLink } from "./useKrakenLink";
+
+const ADD_ANOTHER_ID = "kraken-add-another";
+
+/** The open form, opened by a click or a link (so it takes focus): a new key, or a key put on
+ *  one line (`again` once that line is disconnected). */
+type Open =
+  { mode: "connect" } | { mode: "replace"; id: string; again: boolean };
+
+/**
+ * Kraken on Admin → Integrations: its keys, one line per Kraken account, as Enable Banking's
+ * credentials are kept here (the accounts themselves stay on Accounts, like a bank's). On the
+ * left what it is, that the key is read-only and how to make one; on the right the lines, then
+ * the form for a new key, or "Add another key". With no key at all, the form stands alone and
+ * the guide is open. One form open at a time: the others' buttons wait, so a mis-click can't
+ * drop a private key Kraken shows only once. Disconnect forgets the key only; deleting the
+ * account and its coins is Accounts' ⚙ › Delete.
+ */
+export function KrakenCard() {
+  const { t } = useTranslation();
+  const tracking = useSyncTrackingContext();
+  const accounts = useAccounts(tracking.boostUntil);
+  const { disconnect } = useKrakenMutations();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const readOnlyId = useId();
+  const [open, setOpen] = useState<Open | null>(null);
+  // The always-shown form's API key field is asked for focus (a `?kraken=connect` link).
+  const [connectFocus, setConnectFocus] = useState(0);
+  // An element to focus once it is there (after a refetch, or once a dialog has closed).
+  const [focusAfter, setFocusAfter] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState<Account | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
+
+  const lines = (accounts.data ?? []).filter(isExchange);
+  const loaded = accounts.isSuccess;
+  const noKey = loaded && lines.length === 0;
+  // A line that went away (archived elsewhere) takes its form with it.
+  const openLine =
+    open?.mode === "replace" ? lines.find((a) => a.id === open.id) : undefined;
+  const shownOpen = open?.mode === "replace" && !openLine ? null : open;
+
+  useKrakenLink(accounts.data, () => headingRef.current, {
+    replace: (account) =>
+      setOpen({
+        mode: "replace",
+        id: account.id,
+        again: account.connection_status === "revoked",
+      }),
+    connect: () => {
+      if (lines.length === 0) setConnectFocus((n) => n + 1);
+      else setOpen({ mode: "connect" });
+    },
+  });
+
+  // `#kraken` (Accounts' Manage keys): the router's own hash scroll runs before this card's
+  // lines have loaded, so the card brings itself into view once, when they first arrive.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!loaded || landed.current) return;
+    landed.current = true;
+    if (window.location.hash === `#${KRAKEN_CARD_ID}`)
+      headingRef.current?.scrollIntoView?.({ block: "start" });
+  }, [loaded]);
+
+  useEffect(() => {
+    if (!focusAfter) return;
+    const el = document.getElementById(focusAfter);
+    if (!el) return;
+    setFocusAfter(null);
+    // A tick later: a dialog that just closed hands focus back to its opener first.
+    setTimeout(() => el.focus(), 0);
+  }, [focusAfter, accounts.data, shownOpen]);
+
+  // The sync a new key queued is followed: the line says Syncing until it ends, and Sync all
+  // follows it too. Its end goes unsaid when clean ("Kraken connected" was said).
+  function follow(account: Rekeyed, run: JobRun) {
+    tracking.start(
+      [
+        {
+          accountId: account.id,
+          runId: run.id,
+          name: account.display_name,
+          exchange: true,
+        },
+      ],
+      [],
+      { quiet: true },
+    );
+  }
+
+  function connected(out: KrakenConnected) {
+    follow(out.account, out.sync_run);
+    setOpen(null);
+    setFocusAfter(keyLineNameId(out.account.id));
+  }
+
+  function replaced(account: Rekeyed, run: JobRun) {
+    follow(account, run);
+    setOpen(null);
+    setFocusAfter(keyLinePutId(account.id));
+  }
+
+  function cancel() {
+    if (!shownOpen) return;
+    setOpen(null);
+    setFocusAfter(
+      shownOpen.mode === "replace"
+        ? keyLinePutId(shownOpen.id)
+        : ADD_ANOTHER_ID,
+    );
+  }
+
+  async function confirmDisconnect() {
+    if (!disconnecting) return;
+    const { id, display_name: name } = disconnecting;
+    setDisconnectError(null);
+    try {
+      await disconnect.mutateAsync({ id, name });
+    } catch (err) {
+      setDisconnectError(errorMessage(err, t));
+      return;
+    }
+    setDisconnecting(null);
+    setFocusAfter(keyLinePutId(id));
+  }
+
+  const formProps = {
+    describedBy: readOnlyId,
+    onReplaced: replaced,
+  };
+
+  let right;
+  if (accounts.isError) {
+    // Never an empty form here: it would read as "no key".
+    right = (
+      <Alert tone="danger" role="status">
+        {t("accounts.kraken.card.loadError")}
+      </Alert>
+    );
+  } else if (!loaded) {
+    right = (
+      <Delayed>
+        <div aria-hidden="true" className="flex flex-col gap-3">
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
+        </div>
+      </Delayed>
+    );
+  } else if (noKey) {
+    right = (
+      <KrakenKeyForm
+        {...formProps}
+        mode="connect"
+        focusRequest={connectFocus}
+        onConnected={connected}
+      />
+    );
+  } else {
+    right = (
+      <>
+        <ul
+          aria-label={t("accounts.kraken.card.keys")}
+          className="flex flex-col divide-y divide-border [container-type:inline-size]"
+        >
+          {lines.map((account) => {
+            const editing =
+              shownOpen?.mode === "replace" && shownOpen.id === account.id;
+            return (
+              <KrakenKeyLine
+                key={account.id}
+                account={account}
+                syncing={tracking.state(account.id)?.phase === "polling"}
+                editing={editing}
+                disabled={!!shownOpen && !editing}
+                onPutKey={() =>
+                  setOpen({
+                    mode: "replace",
+                    id: account.id,
+                    again: account.connection_status === "revoked",
+                  })
+                }
+                onDisconnect={() => {
+                  setDisconnectError(null);
+                  setDisconnecting(account);
+                }}
+              >
+                {editing && shownOpen.mode === "replace" && (
+                  <KrakenKeyForm
+                    {...formProps}
+                    key={account.id}
+                    mode="replace"
+                    account={account}
+                    again={shownOpen.again}
+                    autoFocus
+                    onCancel={cancel}
+                  />
+                )}
+              </KrakenKeyLine>
+            );
+          })}
+        </ul>
+        <div className="border-t border-border pt-3">
+          {shownOpen?.mode === "connect" ? (
+            // In the button's place: below what was clicked, never above it.
+            <KrakenKeyForm
+              {...formProps}
+              mode="connect"
+              autoFocus
+              onCancel={cancel}
+              onConnected={connected}
+            />
+          ) : (
+            <div className="flex justify-end">
+              <Button
+                id={ADD_ANOTHER_ID}
+                variant="secondary"
+                size="sm"
+                icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+                disabled={!!shownOpen}
+                onClick={() => setOpen({ mode: "connect" })}
+              >
+                {t("accounts.kraken.card.addAnother")}
+              </Button>
+            </div>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby={KRAKEN_CARD_ID}
+      className={`flex flex-col gap-4 ${CARD} ${CARD_PADDING} xl:col-span-2`}
+    >
+      <h2
+        ref={headingRef}
+        id={KRAKEN_CARD_ID}
+        tabIndex={-1}
+        className="flex scroll-mt-4 items-center gap-2 text-base font-semibold text-text"
+      >
+        <ProviderIcon provider="kraken" />
+        {t("settings.providers.kraken")}
+      </h2>
+      <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="max-w-prose text-text-muted">
+            {t("accounts.kraken.card.intro")}
+          </p>
+          <p
+            id={readOnlyId}
+            className="flex items-center gap-1.5 text-xs text-text-muted"
+          >
+            <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            {t("accounts.kraken.card.readOnly")}
+          </p>
+          {/* Open while there is no key (one is usually still to make), closed once there
+              is: keyed so it opens or closes as that changes. */}
+          <StepGuide
+            key={noKey ? "open" : "closed"}
+            toggle={t("accounts.kraken.guide.toggle")}
+            full={t("accounts.kraken.guide.full")}
+            href={`${DOCS_BASE}kraken.md#${KRAKEN_GUIDE.anchor}`}
+            prefix="accounts.kraken.guide"
+            steps={KRAKEN_GUIDE.steps}
+            shotsBase={KRAKEN_SHOTS_BASE}
+            altKey={krakenAltKey}
+            defaultOpen={noKey}
+          />
+        </div>
+        <div className="flex w-full min-w-0 max-w-2xl flex-col gap-3">
+          {right}
+        </div>
+      </div>
+      {disconnecting && (
+        <ConfirmDialog
+          open
+          title={t("accounts.kraken.disconnect.title", {
+            name: disconnecting.display_name,
+          })}
+          body={t("accounts.kraken.disconnect.body")}
+          confirmLabel={t("accounts.kraken.disconnect.confirm")}
+          loading={disconnect.isPending}
+          error={disconnectError}
+          onConfirm={() => void confirmDisconnect()}
+          onCancel={() => {
+            if (!disconnect.isPending) setDisconnecting(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}

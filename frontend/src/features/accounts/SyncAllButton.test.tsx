@@ -53,10 +53,10 @@ test("a refused Kraken key blocks Sync all only when nothing else can sync, and 
     connection_status: "failed",
   });
   expect(reason([refused])).toBe(
-    "Nothing can sync until Kraken has a new key: use Replace key on its card.",
+    "Nothing can sync until Kraken has a new key: Replace key in Integrations.",
   );
   expect(reason([refused, bank({})])).toBeNull();
   expect(reason([refused, bank({ connection_status: "expired" })])).toBe(
-    "Nothing can sync until you reconnect: use Reconnect on the bank's card. For Kraken, use Replace key on its card.",
+    "Nothing can sync until you reconnect: use Reconnect on the bank's card. For Kraken, Replace key in Integrations.",
   );
 });

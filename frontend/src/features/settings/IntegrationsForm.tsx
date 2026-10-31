@@ -1,6 +1,7 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Search, type LucideIcon } from "lucide-react";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
 import { useProbeGroups } from "./useSettings";
@@ -29,7 +30,6 @@ import { errorMessage } from "@/shared/api/errorMessage";
 // Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
 // owned by EnableBankingCard instead - see the group === "enable_banking" branch below - and
 // Google Drive's (client ID, secret, connection) by GoogleDriveCard.
-// No provider means no logo header: the Brave key's guide carries no Brave mark.
 const FIELD_GUIDES: Record<string, { i18nKey: string; provider?: ProviderId }> =
   {
     "pricing.alpha_vantage.api_key": {
@@ -40,13 +40,25 @@ const FIELD_GUIDES: Record<string, { i18nKey: string; provider?: ProviderId }> =
       i18nKey: "settings.guide.pricing.coingecko",
       provider: "coingecko",
     },
-    "search.brave_api_key": { i18nKey: "settings.guide.search.brave" },
+    "search.brave_api_key": {
+      i18nKey: "settings.guide.search.brave",
+      provider: "brave",
+    },
   };
 
-// A sentence above a field that needs context but no setup guide, in the guide's slot: the
-// search engine's column says what its button does and what leaves finpanel.
-const FIELD_NOTES: Record<string, string> = {
-  "expenses.search_engine": "settings.search.note",
+// A heading and a sentence above a field that needs context but no setup guide, in the
+// guide's slot: the search engine's column says what its button does and what leaves
+// finpanel. The heading lines its column up with the provider header beside it; it is not a
+// brand, so it takes an icon, not a mark.
+const FIELD_NOTES: Record<
+  string,
+  { title: string; icon: LucideIcon; note: string }
+> = {
+  "expenses.search_engine": {
+    title: "settings.search.title",
+    icon: Search,
+    note: "settings.search.note",
+  },
 };
 
 /** In the grid, switches come after the fields with a guide beside them. */
@@ -85,6 +97,9 @@ type Props = {
    * columns (Enable Banking and Price providers are both full-width blocks here).
    */
   cardLayout?: "stack" | "grid";
+  /** A card of the host's own after a group's (Kraken's after Enable Banking's on the
+   *  Integrations tab): rendered as the next item of the grid. */
+  insertAfter?: Record<string, ReactNode>;
 };
 
 /** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
@@ -216,6 +231,7 @@ export function IntegrationsForm({
   renderHeading = true,
   fieldLayout = "stack",
   cardLayout = "stack",
+  insertAfter,
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -488,123 +504,135 @@ export function IntegrationsForm({
             : // A rule between consecutive groups stands in for the card edge.
               "border-t border-border pt-6 first:border-t-0 first:pt-0";
         return (
-          <section
-            key={group}
-            aria-labelledby={renderHeading ? headingId : undefined}
-            className={`flex flex-col gap-4 ${chrome}`}
-          >
-            {renderHeading && (
-              <Heading
-                id={headingId}
-                className="flex items-center gap-2 text-base font-semibold text-text"
-              >
-                {group === "enable_banking" && (
-                  <ProviderIcon provider="enable_banking" />
-                )}
-                {group === "gdrive" && <ProviderIcon provider="gdrive" />}
-                {t(`settings.groups.${group}`)}
-              </Heading>
-            )}
-            {group === "gdrive" ? (
-              (() => {
-                const field = (key: string) =>
-                  groupItems.find((i) => i.key === key);
-                const id = field("gdrive.client_id");
-                const secret = field("gdrive.client_secret");
-                return (
-                  <GoogleDriveCard
-                    clientIdField={id && renderField(id)}
-                    clientSecretField={secret && renderField(secret)}
-                    actions={actions}
-                    credentialsDirty={dirty}
-                    // A test of the old connection says nothing about the new one.
-                    onConnectionChange={() =>
-                      setProbeResults((r) => {
-                        if (!("gdrive" in r)) return r;
-                        const next = { ...r };
-                        delete next.gdrive;
-                        return next;
-                      })
-                    }
-                  />
-                );
-              })()
-            ) : group === "enable_banking" ? (
-              (() => {
-                const appId = groupItems.find(
-                  (i) => i.key === "enable_banking.app_id",
-                )!;
-                const privateKey = groupItems.find(
-                  (i) => i.key === "enable_banking.private_key",
-                )!;
-                return (
-                  <EnableBankingCard
-                    appId={appId}
-                    appIdField={renderField(appId)}
-                    privateKeyField={renderField(privateKey)}
-                    // The group's Save/Test row sits under the Application ID field inside
-                    // the card's right-hand column instead of below the whole card.
-                    actions={actions}
-                  />
-                );
-              })()
-            ) : (
-              <>
-                <div
-                  className={
-                    // A flex row sized fields by their *labels*, not their w-32 inputs, so
-                    // three retention integers used to strand "Maximum session duration
-                    // (hours)" on a row of its own. Their card now spans the tab's width,
-                    // so all three share a line, held together (max-w-3xl) rather than
-                    // spread across it; items-end shares a baseline despite labels
-                    // wrapping to different heights.
-                    fieldLayout === "inline"
-                      ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
-                      : fieldLayout === "grid"
-                        ? "grid w-full gap-6 xl:grid-cols-2"
-                        : "flex w-full max-w-2xl flex-col gap-4"
-                  }
+          <Fragment key={group}>
+            <section
+              aria-labelledby={renderHeading ? headingId : undefined}
+              className={`flex flex-col gap-4 ${chrome}`}
+            >
+              {renderHeading && (
+                <Heading
+                  id={headingId}
+                  className="flex items-center gap-2 text-base font-semibold text-text"
                 >
-                  {gridOrder(groupItems, fieldLayout).map((item) => {
-                    const fieldGuide = FIELD_GUIDES[item.key];
-                    const fieldNote = FIELD_NOTES[item.key];
-                    // A switch in the grid is a line under the providers, across both
-                    // columns: in a column of its own it would be pushed down beside the
-                    // other's key field and leave a hole above it.
-                    const wide =
-                      fieldLayout === "grid" && item.type === "boolean";
-                    return (
-                      // h-full + mt-auto on the field below bottom-align the two provider
-                      // columns' controls regardless of how many lines their prose wraps to.
-                      <div
-                        key={item.key}
-                        className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
-                      >
-                        {fieldGuide && (
-                          <SettingGuide
-                            i18nKey={fieldGuide.i18nKey}
-                            provider={fieldGuide.provider}
-                          />
-                        )}
-                        {fieldNote && (
-                          <p className="max-w-prose text-sm text-text-muted">
-                            {t(fieldNote)}
-                          </p>
-                        )}
-                        <div className="mt-auto">{renderField(item)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-                {actions}
-              </>
-            )}
-            {saveErrors[group] && (
-              <Alert tone="danger" role="alert">
-                {saveErrors[group]}
-              </Alert>
-            )}
-          </section>
+                  {group === "enable_banking" && (
+                    <ProviderIcon provider="enable_banking" />
+                  )}
+                  {group === "gdrive" && <ProviderIcon provider="gdrive" />}
+                  {t(`settings.groups.${group}`)}
+                </Heading>
+              )}
+              {group === "gdrive" ? (
+                (() => {
+                  const field = (key: string) =>
+                    groupItems.find((i) => i.key === key);
+                  const id = field("gdrive.client_id");
+                  const secret = field("gdrive.client_secret");
+                  return (
+                    <GoogleDriveCard
+                      clientIdField={id && renderField(id)}
+                      clientSecretField={secret && renderField(secret)}
+                      actions={actions}
+                      credentialsDirty={dirty}
+                      // A test of the old connection says nothing about the new one.
+                      onConnectionChange={() =>
+                        setProbeResults((r) => {
+                          if (!("gdrive" in r)) return r;
+                          const next = { ...r };
+                          delete next.gdrive;
+                          return next;
+                        })
+                      }
+                    />
+                  );
+                })()
+              ) : group === "enable_banking" ? (
+                (() => {
+                  const appId = groupItems.find(
+                    (i) => i.key === "enable_banking.app_id",
+                  )!;
+                  const privateKey = groupItems.find(
+                    (i) => i.key === "enable_banking.private_key",
+                  )!;
+                  return (
+                    <EnableBankingCard
+                      appId={appId}
+                      appIdField={renderField(appId)}
+                      privateKeyField={renderField(privateKey)}
+                      // The group's Save/Test row sits under the Application ID field inside
+                      // the card's right-hand column instead of below the whole card.
+                      actions={actions}
+                    />
+                  );
+                })()
+              ) : (
+                <>
+                  <div
+                    className={
+                      // A flex row sized fields by their *labels*, not their w-32 inputs, so
+                      // three retention integers used to strand "Maximum session duration
+                      // (hours)" on a row of its own. Their card now spans the tab's width,
+                      // so all three share a line, held together (max-w-3xl) rather than
+                      // spread across it; items-end shares a baseline despite labels
+                      // wrapping to different heights.
+                      fieldLayout === "inline"
+                        ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
+                        : fieldLayout === "grid"
+                          ? "grid w-full gap-6 xl:grid-cols-2"
+                          : "flex w-full max-w-2xl flex-col gap-4"
+                    }
+                  >
+                    {gridOrder(groupItems, fieldLayout).map((item) => {
+                      const fieldGuide = FIELD_GUIDES[item.key];
+                      const fieldNote = FIELD_NOTES[item.key];
+                      // A switch in the grid is a line under the providers, across both
+                      // columns: in a column of its own it would be pushed down beside the
+                      // other's key field and leave a hole above it.
+                      const wide =
+                        fieldLayout === "grid" && item.type === "boolean";
+                      return (
+                        // h-full + mt-auto on the field below bottom-align the two provider
+                        // columns' controls regardless of how many lines their prose wraps to.
+                        <div
+                          key={item.key}
+                          className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
+                        >
+                          {fieldGuide && (
+                            <SettingGuide
+                              i18nKey={fieldGuide.i18nKey}
+                              provider={fieldGuide.provider}
+                            />
+                          )}
+                          {fieldNote && (
+                            <div className="flex flex-col gap-2 text-sm">
+                              {/* ProviderHeader's exact look, so both columns' tops line up. */}
+                              <div className="flex items-center gap-2 text-sm font-semibold">
+                                <fieldNote.icon
+                                  aria-hidden="true"
+                                  className="h-5 w-5 shrink-0 text-text-muted"
+                                />
+                                <span>{t(fieldNote.title)}</span>
+                              </div>
+                              <p className="max-w-prose text-text-muted">
+                                {t(fieldNote.note)}
+                              </p>
+                            </div>
+                          )}
+                          <div className="mt-auto">{renderField(item)}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {actions}
+                </>
+              )}
+              {saveErrors[group] && (
+                <Alert tone="danger" role="alert">
+                  {saveErrors[group]}
+                </Alert>
+              )}
+            </section>
+            {insertAfter?.[group]}
+          </Fragment>
         );
       })}
     </div>

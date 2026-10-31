@@ -7,13 +7,11 @@ import {
 } from "@tanstack/react-router";
 import { delay } from "msw";
 import { QueryClient } from "@tanstack/react-query";
+import type { NavigateFn } from "@/app/navigate";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { AccountsTab } from "./AccountsTab";
-import { ConnectKrakenDialog } from "./ConnectKrakenDialog";
-import { resetRoleWrites } from "./roleWrites";
-
-afterEach(resetRoleWrites);
+import { KrakenCard } from "./KrakenCard";
+import { KrakenKeyForm } from "./KrakenKeyForm";
 
 // Invented values in Kraken's shapes: never a real key.
 const KEY = "TestApiKey0000000000000000000000000000000000000000000000";
@@ -31,7 +29,7 @@ const kraken = {
   iban_tail: null,
   currency: "EUR",
   manual_kind: null,
-  in_expenses: true,
+  in_expenses: false,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
@@ -79,18 +77,16 @@ const AUTH =
 const NO_QUERY_FUNDS =
   "This key can't query funds: tick Funds › Query for it on Kraken (and nothing else), then Connect again.";
 
-/** The Accounts tab over `accounts`, Enable Banking not set up (Kraken doesn't need it). */
+/** The Kraken card (Admin → Integrations) over `accounts`, at `path`. */
 function show(accounts: unknown[], path = "/") {
   const list = { current: accounts };
+  const navigate = vi.fn<NavigateFn>();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   server.use(
-    http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
     http.get("/api/v1/accounts", () => HttpResponse.json(list.current)),
-    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
-    // The Connect a bank dialog's list, fetched ahead; nothing here opens it.
-    http.get("/api/v1/banking/banks", () => HttpResponse.json([])),
+    // A first sync stays queued: the line says Syncing meanwhile.
     http.get("/api/v1/jobs/runs/:id", async () => {
       await delay("infinite");
       return HttpResponse.json({});
@@ -98,20 +94,21 @@ function show(accounts: unknown[], path = "/") {
   );
   const rootRoute = createRootRoute({
     component: () => (
-      <TestProviders queryClient={queryClient}>
-        <AccountsTab />
+      <TestProviders queryClient={queryClient} navigate={navigate}>
+        <KrakenCard />
       </TestProviders>
     ),
   });
   window.history.replaceState(null, "", path);
   const router = createRouter({ routeTree: rootRoute });
   render(<RouterProvider router={router} />);
-  return { user: userEvent.setup(), list, router, queryClient };
+  return { user: userEvent.setup(), list, router, queryClient, navigate };
 }
 
-const dialog = () => screen.findByRole("dialog", { name: "Connect Kraken" });
+const form = (name = "Connect Kraken") => screen.findByRole("form", { name });
 const keyField = () => screen.getByLabelText("API key");
 const secretField = () => screen.getByLabelText("Private key");
+const lines = () => screen.findByRole("list", { name: "Kraken keys" });
 
 async function fill(
   user: ReturnType<typeof userEvent.setup>,
@@ -122,30 +119,40 @@ async function fill(
   await user.type(secretField(), secret);
 }
 
-test("Connect Kraken is offered without Enable Banking, beside Add manually", async () => {
-  const { user } = show([]);
-  const button = await screen.findByRole("button", { name: "Connect Kraken" });
-  expect(button).not.toHaveClass("bg-primary");
-  await user.click(button);
-  const d = await dialog();
+test("with no key, the card shows the form on its own, beside the open guide, without taking focus", async () => {
+  show([]);
+  const card = await screen.findByRole("region", { name: "Kraken" });
   expect(
-    within(d).getByText("Read-only: can't trade or withdraw"),
+    within(card).getByRole("heading", { name: "Kraken", level: 2 }),
+  ).toHaveAttribute("id", "kraken");
+  expect(
+    within(card).getByText("Your Kraken coins and cash, synced every 6 hours."),
   ).toBeInTheDocument();
-  // The guide is open when connecting: a first key is usually still to make.
+  const readOnly = within(card).getByText("Read-only: can't trade or withdraw");
+  const f = await form();
+  expect(f).toHaveAttribute("aria-describedby", readOnly.id);
+  // A first key is usually still to make: the guide is open.
   expect(
-    within(d).getByRole("button", { name: "How to create a key" }),
+    within(card).getByRole("button", { name: "How to create a key" }),
   ).toHaveAttribute("aria-expanded", "true");
-  expect(within(d).getAllByRole("listitem")).toHaveLength(4);
-  expect(within(d).getByRole("link", { name: "Full guide" })).toHaveAttribute(
+  expect(
+    within(card).getByRole("link", { name: "Full guide" }),
+  ).toHaveAttribute(
     "href",
     expect.stringMatching(/docs\/guides\/kraken\.md#create-a-read-only-key$/),
   );
-  expect(keyField()).toHaveFocus();
+  // Nothing to go back to: no Cancel, and no list of keys.
+  expect(
+    within(f).queryByRole("button", { name: "Cancel" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Kraken keys" })).toBeNull();
+  // Shown on load, it never steals focus.
+  expect(keyField()).not.toHaveFocus();
 });
 
-test("the private key field is a password field and is cleared after Connect", async () => {
+test("the private key field is masked, and Connect adds the line, syncing, with focus on it", async () => {
   let sent: unknown = null;
-  const { user, list } = show([]);
+  const { user, list, navigate } = show([]);
   server.use(
     http.post("/api/v1/investments/kraken", async ({ request }) => {
       sent = await request.json();
@@ -158,42 +165,45 @@ test("the private key field is a password field and is cleared after Connect", a
       );
     }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  await dialog();
+  await form();
   expect(secretField()).toHaveAttribute("type", "password");
   expect(keyField()).toHaveAttribute("autocomplete", "off");
   expect(secretField()).toHaveAttribute("spellcheck", "false");
   // Whitespace a selection copy adds is dropped as it is pasted.
   await fill(user, ` ${KEY}\n`);
-  const connect = screen.getByRole("button", { name: "Connect" });
-  await user.click(connect);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
 
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
+  expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
   expect(sent).toEqual({
     display_name: "Kraken",
     key: KEY,
     secret: SECRET,
     another: false,
   });
-  expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
-  // The new card, its first sync followed, and a role offered at once.
+  // The new line, its first sync followed, and focus on its name.
+  const ul = await lines();
+  expect(await within(ul).findByText("Syncing")).toBeInTheDocument();
+  await waitFor(() => expect(within(ul).getByText("Kraken")).toHaveFocus());
+  // The guide closes once a key is there.
   expect(
-    await screen.findByRole("heading", { name: "Kraken", level: 3 }),
-  ).toBeInTheDocument();
-  expect(await screen.findByText("Syncing")).toBeInTheDocument();
+    screen.getByRole("button", { name: "How to create a key" }),
+  ).toHaveAttribute("aria-expanded", "false");
 
-  // Opened again, it holds nothing of the key just sent.
-  await user.click(screen.getByRole("button", { name: "Connect Kraken" }));
-  await dialog();
+  // The toast leads to the new account's settings on Accounts (its name, its role).
+  await user.click(screen.getByRole("button", { name: "Open in Accounts" }));
+  expect(navigate).toHaveBeenCalledWith({
+    to: "/admin/accounts",
+    search: { account: "k1" },
+  });
+
+  // Opened again, the form holds nothing of the key just sent.
+  await user.click(screen.getByRole("button", { name: "Add another key" }));
+  await form();
   expect(keyField()).toHaveValue("");
   expect(secretField()).toHaveValue("");
 });
 
-test("a second Kraken account is named Kraken 2", async () => {
+test("Add another key opens the form in its place, focused, and names the account Kraken 2", async () => {
   let sent: { display_name?: string } = {};
   const { user } = show([kraken]);
   server.use(
@@ -209,30 +219,35 @@ test("a second Kraken account is named Kraken 2", async () => {
     }),
   );
   await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
+    await screen.findByRole("button", { name: "Add another key" }),
   );
-  await dialog();
+  const f = await form();
+  // Below the list: never above what was clicked.
+  expect(
+    (await lines()).compareDocumentPosition(f) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Add another key" }),
+  ).not.toBeInTheDocument();
+  expect(keyField()).toHaveFocus();
   await fill(user);
-  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(within(f).getByRole("button", { name: "Connect" }));
   await waitFor(() => expect(sent.display_name).toBe("Kraken 2"));
 });
 
-test("a refused key shows the next step and keeps the dialog open", async () => {
+test("a refused key shows the next step, keeps the form, and drops both parts", async () => {
   const { user } = show([]);
   server.use(
     http.post("/api/v1/investments/kraken", () =>
       conflict(AUTH, { reason: "key_refused" }),
     ),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
   await user.click(screen.getByRole("button", { name: "Connect" }));
 
-  expect(await within(d).findByRole("alert")).toHaveTextContent(AUTH);
-  expect(screen.getByRole("dialog", { name: "Connect Kraken" })).toBe(d);
+  expect(await within(f).findByRole("alert")).toHaveTextContent(AUTH);
   // That key is of no use: both parts are dropped, and focus is back on the first field,
   // with no "Paste the API key" yet.
   expect(keyField()).toHaveValue("");
@@ -250,21 +265,18 @@ test("a missing permission or Kraken not answering keeps the key: it can't be fe
   ];
   const { user } = show([]);
   server.use(http.post("/api/v1/investments/kraken", () => answers.shift()!));
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
   const connect = screen.getByRole("button", { name: "Connect" });
 
   await user.click(connect);
-  expect(await within(d).findByRole("alert")).toHaveTextContent(NO_QUERY_FUNDS);
+  expect(await within(f).findByRole("alert")).toHaveTextContent(NO_QUERY_FUNDS);
   expect(keyField()).toHaveValue(KEY);
   expect(secretField()).toHaveValue(SECRET);
   await waitFor(() => expect(connect).toHaveFocus());
 
   await user.click(connect);
-  expect(await within(d).findByRole("alert")).toHaveTextContent(
+  expect(await within(f).findByRole("alert")).toHaveTextContent(
     "Kraken isn't answering",
   );
   expect(secretField()).toHaveValue(SECRET);
@@ -289,17 +301,14 @@ test("Kraken's and finpanel's rate limits say until when, in local time", async 
   ];
   const { user } = show([]);
   server.use(http.post("/api/v1/investments/kraken", () => answers.shift()!));
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect(await within(d).findByRole("alert")).toHaveTextContent(
+  expect(await within(f).findByRole("alert")).toHaveTextContent(
     /^Kraken is limiting requests\. Try again at (14:05|2:05 PM)\.$/,
   );
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect(await within(d).findByRole("alert")).toHaveTextContent(
+  expect(await within(f).findByRole("alert")).toHaveTextContent(
     "Too many tries: try again in an hour.",
   );
   expect(secretField()).toHaveValue(SECRET);
@@ -307,11 +316,9 @@ test("Kraken's and finpanel's rate limits say until when, in local time", async 
 
 test("errors wait for the field to be left, and a private key that isn't one says so", async () => {
   const { user } = show([]);
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  await dialog();
+  await form();
   // Passing through the first field says nothing.
+  await user.click(keyField());
   await user.tab();
   expect(screen.queryByText("Paste the API key from Kraken.")).toBeNull();
 
@@ -332,7 +339,7 @@ test("errors wait for the field to be left, and a private key that isn't one say
 });
 
 test("while connecting, the fields and Cancel wait and the button says so", async () => {
-  const { user } = show([]);
+  const { user } = show([kraken]);
   server.use(
     http.post("/api/v1/investments/kraken", async () => {
       await delay("infinite");
@@ -340,20 +347,111 @@ test("while connecting, the fields and Cancel wait and the button says so", asyn
     }),
   );
   await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
+    await screen.findByRole("button", { name: "Add another key" }),
   );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
-  await user.click(screen.getByRole("button", { name: "Connect" }));
-  const busy = await within(d).findByRole("button", { name: "Connecting" });
+  await user.click(within(f).getByRole("button", { name: "Connect" }));
+  const busy = await within(f).findByRole("button", { name: "Connecting" });
   expect(busy).toHaveAttribute("aria-busy", "true");
   expect(keyField()).toBeDisabled();
   expect(secretField()).toBeDisabled();
-  expect(within(d).getByRole("button", { name: "Cancel" })).toBeDisabled();
-  expect(d.querySelector("form")).toHaveAttribute("aria-busy", "true");
+  expect(within(f).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(f).toHaveAttribute("aria-busy", "true");
 });
 
-test("a refused key's card offers Replace key in its alert, and Replace mode PUTs to the same account", async () => {
+test("Cancel sits before the primary, on the left; it and Escape go back to the button that opened the form", async () => {
+  const { user } = show([kraken]);
+  const add = await screen.findByRole("button", { name: "Add another key" });
+  await user.click(add);
+  let f = await form();
+  const cancel = within(f).getByRole("button", { name: "Cancel" });
+  const connect = within(f).getByRole("button", { name: "Connect" });
+  expect(cancel.compareDocumentPosition(connect)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(cancel).toHaveClass("mr-auto");
+  await user.type(keyField(), KEY);
+  await user.click(cancel);
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add another key" }),
+    ).toHaveFocus(),
+  );
+
+  await user.click(
+    screen.getByRole("button", { name: "Replace key for Kraken" }),
+  );
+  f = await form("Replace key for Kraken");
+  expect(keyField()).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Replace key for Kraken" }),
+    ).toHaveFocus(),
+  );
+});
+
+test("a line says the key's state, with Disconnect inside and the key's button outside", async () => {
+  const second = {
+    ...kraken,
+    id: "k2",
+    display_name: "Kraken 2",
+    last_synced_at: null,
+    last_sync_status: null,
+  };
+  const limited = {
+    ...kraken,
+    id: "k3",
+    display_name: "Kraken 3",
+    last_sync_status: "rate_limited",
+  };
+  const gone = {
+    ...kraken,
+    id: "k4",
+    display_name: "Kraken 4",
+    connection_status: "revoked",
+  };
+  show([kraken, second, limited, gone]);
+  const items = within(await lines()).getAllByRole("listitem");
+  expect(items).toHaveLength(4);
+
+  const [active, never, rateLimited, disconnected] = items as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(within(active).getByText("Active")).toBeInTheDocument();
+  expect(within(active).getByText(/^Synced/)).toBeInTheDocument();
+  const buttons = within(active).getAllByRole("button");
+  expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+    "Disconnect Kraken from Kraken",
+    "Replace key for Kraken",
+  ]);
+  expect(buttons[0]).toHaveClass("text-danger");
+
+  expect(within(never).getByText("No sync yet")).toBeInTheDocument();
+  expect(
+    within(rateLimited).getByRole("button", { name: "Kraken sync" }),
+  ).toBeInTheDocument();
+
+  expect(within(disconnected).getByText("Disconnected")).toBeInTheDocument();
+  expect(
+    within(disconnected).getByText("Coins kept at last units"),
+  ).toBeInTheDocument();
+  // The outer slot only; the inner one is kept, empty, so the column doesn't jump.
+  expect(within(disconnected).getAllByRole("button")).toHaveLength(1);
+  expect(
+    within(disconnected).getByRole("button", {
+      name: "Connect Kraken 4 to Kraken again",
+    }),
+  ).toBeInTheDocument();
+});
+
+test("a refused key's line names the fix, opens its form under it, and PUTs to the same account", async () => {
   let put: { path?: string; body?: unknown } = {};
   const refused = {
     ...kraken,
@@ -361,54 +459,95 @@ test("a refused key's card offers Replace key in its alert, and Replace mode PUT
     last_sync_status: "credentials",
     last_sync_error: AUTH,
   };
-  const { user, list } = show([refused]);
+  const other = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, list } = show([refused, other]);
   server.use(
     http.put("/api/v1/investments/kraken/:id", async ({ request, params }) => {
       put = { path: params.id as string, body: await request.json() };
-      list.current = [kraken];
+      list.current = [kraken, other];
       return HttpResponse.json(queuedRun("k1"), { status: 202 });
     }),
   );
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent(AUTH);
-  // The header doesn't repeat the fix the alert holds.
-  expect(
-    screen.getAllByRole("button", { name: "Replace key for Kraken" }),
-  ).toHaveLength(1);
+  const [line] = within(await lines()).getAllByRole("listitem") as [
+    HTMLElement,
+  ];
+  expect(within(line).getByText("Key refused")).toBeInTheDocument();
+  expect(within(line).getByText(/^Last synced/)).toBeInTheDocument();
+  expect(within(line).getByText(AUTH)).toBeInTheDocument();
   await user.click(
-    within(alert).getByRole("button", { name: "Replace key for Kraken" }),
+    within(line).getByRole("button", { name: "Replace key for Kraken" }),
   );
-  const d = await screen.findByRole("dialog", {
+  const f = await within(line).findByRole("form", {
     name: "Replace key for Kraken",
   });
-  // Done before: the guide starts closed.
+  // Its own buttons go while the form is open; the others' wait.
   expect(
-    within(d).getByRole("button", { name: "How to create a key" }),
-  ).toHaveAttribute("aria-expanded", "false");
+    within(line).queryByRole("button", { name: "Replace key for Kraken" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Replace key for Kraken 2" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Disconnect Kraken 2 from Kraken" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Add another key" }),
+  ).toBeDisabled();
+
   await fill(user);
-  await user.click(within(d).getByRole("button", { name: "Replace key" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  expect(put).toEqual({ path: "k1", body: { key: KEY, secret: SECRET } });
+  await user.click(within(f).getByRole("button", { name: "Replace key" }));
   expect(await screen.findByText("Key replaced")).toBeInTheDocument();
-  expect(await screen.findByText("Active")).toBeInTheDocument();
+  expect(put).toEqual({ path: "k1", body: { key: KEY, secret: SECRET } });
   await waitFor(() =>
     expect(
-      screen.getByRole("heading", { name: "Kraken", level: 3 }),
+      screen.getByRole("button", { name: "Replace key for Kraken" }),
     ).toHaveFocus(),
   );
+  expect(await within(line).findByText("Syncing")).toBeInTheDocument();
 });
 
-test("?replaceKey= opens the key dialog for that account, then leaves the URL", async () => {
+test("?replaceKey= opens that line's form, focused, then leaves the URL", async () => {
   const refused = { ...kraken, connection_status: "failed" };
   const { router } = show([refused], "/?replaceKey=k1");
-  expect(
-    await screen.findByRole("dialog", { name: "Replace key for Kraken" }),
-  ).toBeInTheDocument();
+  await form("Replace key for Kraken");
+  await waitFor(() => expect(keyField()).toHaveFocus());
   await waitFor(() =>
     expect(router.state.location.search).not.toHaveProperty("replaceKey"),
   );
+});
+
+test("?replaceKey= on a disconnected line opens its Connect again form", async () => {
+  show([{ ...kraken, connection_status: "revoked" }], "/?replaceKey=k1");
+  const f = await form("Connect Kraken again");
+  expect(
+    within(f).getByRole("button", { name: "Connect again" }),
+  ).toBeInTheDocument();
+});
+
+test("?replaceKey= for an account that isn't there opens nothing and says so", async () => {
+  show([kraken], "/?replaceKey=gone");
+  expect(
+    await screen.findByText(/That account isn’t in the list/),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
+});
+
+test("?kraken=connect focuses the form for a first key, then leaves the URL", async () => {
+  const { router } = show([], "/?kraken=connect");
+  await form();
+  await waitFor(() => expect(keyField()).toHaveFocus());
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty("kraken"),
+  );
+});
+
+test("?kraken=connect with a key already there opens Add another key's form", async () => {
+  show([kraken], "/?kraken=connect");
+  await form();
+  await waitFor(() => expect(keyField()).toHaveFocus());
+  expect(
+    screen.queryByRole("button", { name: "Add another key" }),
+  ).not.toBeInTheDocument();
 });
 
 /** Everything the app's caches hold, as text: the key must be nowhere in it. */
@@ -424,7 +563,7 @@ const cached = (qc: QueryClient) =>
       .map((q) => q.state.data),
   ]);
 
-test("once the dialog has closed, the app keeps neither part of the key anywhere", async () => {
+test("once the form has closed, the app keeps neither part of the key anywhere", async () => {
   const { user, list, queryClient } = show([]);
   server.use(
     http.post("/api/v1/investments/kraken", () => {
@@ -435,15 +574,11 @@ test("once the dialog has closed, the app keeps neither part of the key anywhere
       );
     }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  await dialog();
+  await form();
   await fill(user);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
+  await lines();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
   await waitFor(() => {
     expect(cached(queryClient)).not.toContain(SECRET);
     expect(cached(queryClient)).not.toContain(KEY);
@@ -460,13 +595,10 @@ test("a key another connected account holds is of no use here: both parts are dr
       ),
     ),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect(await within(d).findByRole("alert")).toHaveTextContent(
+  expect(await within(f).findByRole("alert")).toHaveTextContent(
     "connected already, to Kraken",
   );
   expect(keyField()).toHaveValue("");
@@ -501,12 +633,12 @@ test("a key that is a disconnected account's own is kept, and connects that acco
     }),
   );
   await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
+    await screen.findByRole("button", { name: "Add another key" }),
   );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
-  await user.click(screen.getByRole("button", { name: "Connect" }));
-  const alert = await within(d).findByRole("alert");
+  await user.click(within(f).getByRole("button", { name: "Connect" }));
+  const alert = await within(f).findByRole("alert");
   expect(alert).toHaveTextContent("This key belongs to Old Kraken.");
   // Kraken shows the private key once: nothing to paste again.
   expect(keyField()).toHaveValue(KEY);
@@ -515,7 +647,7 @@ test("a key that is a disconnected account's own is kept, and connects that acco
     within(alert).getByRole("button", { name: "Connect Old Kraken again" }),
   );
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    expect(screen.queryByRole("form")).not.toBeInTheDocument(),
   );
   expect(put).toEqual({ path: "k-old", body: { key: KEY, secret: SECRET } });
   expect(await screen.findByText("Key replaced")).toBeInTheDocument();
@@ -571,30 +703,33 @@ function maybeSame() {
 
 async function askedMaybeSame(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
+    await screen.findByRole("button", { name: "Add another key" }),
   );
-  const d = await dialog();
+  const f = await form();
   await fill(user);
-  await user.click(within(d).getByRole("button", { name: "Connect" }));
-  const alert = await within(d).findByRole("alert");
-  return { d, alert };
+  await user.click(within(f).getByRole("button", { name: "Connect" }));
+  const alert = await within(f).findByRole("alert");
+  return { f, alert };
 }
 
 test("a key that may be an account already there asks, keeps the key, and offers each answer", async () => {
   const { user, posts } = maybeSame();
-  const { alert } = await askedMaybeSame(user);
+  const { f, alert } = await askedMaybeSame(user);
   expect(alert).toHaveTextContent(MAYBE);
   // Kraken shows the private key once: nothing to paste again, whatever the answer.
   expect(keyField()).toHaveValue(KEY);
   expect(secretField()).toHaveValue(SECRET);
-  const answers = within(alert)
-    .getAllByRole("button")
-    .map((b) => b.textContent);
-  expect(answers).toEqual([
+  const answers = within(alert).getAllByRole("button");
+  expect(answers.map((b) => b.textContent)).toEqual([
     "Replace key on Kraken",
     "Connect Old Kraken again",
     "It's another Kraken account",
   ]);
+  // Secondary, all of them: the form's Connect stays its only primary.
+  for (const b of answers) expect(b).not.toHaveClass("bg-primary");
+  expect(within(f).getByRole("button", { name: "Connect" })).toHaveClass(
+    "bg-primary",
+  );
   // The first answer takes focus: Connect would only ask again.
   await waitFor(() =>
     expect(
@@ -614,7 +749,7 @@ test("It's another Kraken account connects it as a new account", async () => {
     within(alert).getByRole("button", { name: "It's another Kraken account" }),
   );
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    expect(screen.queryByRole("form")).not.toBeInTheDocument(),
   );
   expect(posts[1]).toEqual({
     display_name: "Kraken 2",
@@ -625,17 +760,21 @@ test("It's another Kraken account connects it as a new account", async () => {
   expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
 });
 
-test("Replace key on a connected account puts the pasted key on it", async () => {
+test("Replace key on a connected account puts the pasted key on it, and that line syncs", async () => {
   const { user, put } = maybeSame();
   const { alert } = await askedMaybeSame(user);
   await user.click(
     within(alert).getByRole("button", { name: "Replace key on Kraken" }),
   );
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    expect(screen.queryByRole("form")).not.toBeInTheDocument(),
   );
   expect(put()).toEqual({ path: "k1", body: { key: KEY, secret: SECRET } });
   expect(await screen.findByText("Key replaced")).toBeInTheDocument();
+  const [line] = within(await lines()).getAllByRole("listitem") as [
+    HTMLElement,
+  ];
+  expect(await within(line).findByText("Syncing")).toBeInTheDocument();
 });
 
 test("Connect again on a disconnected account named by the question puts the key back on it", async () => {
@@ -652,7 +791,7 @@ test("Connect again on a disconnected account named by the question puts the key
   );
 });
 
-test("Connect again on a disconnected card puts the new key on that same account", async () => {
+test("Connect again on a disconnected line puts the new key on that same account", async () => {
   let put: { path?: string; body?: unknown } = {};
   const { user } = show([{ ...kraken, connection_status: "revoked" }]);
   server.use(
@@ -666,14 +805,86 @@ test("Connect again on a disconnected card puts the new key on that same account
       name: "Connect Kraken to Kraken again",
     }),
   );
-  const d = await screen.findByRole("dialog", {
-    name: "Replace key for Kraken",
-  });
+  const f = await form("Connect Kraken again");
+  expect(keyField()).toHaveFocus();
   await fill(user);
-  await user.click(within(d).getByRole("button", { name: "Replace key" }));
+  await user.click(within(f).getByRole("button", { name: "Connect again" }));
   await waitFor(() =>
     expect(put).toEqual({ path: "k1", body: { key: KEY, secret: SECRET } }),
   );
+});
+
+test("Disconnect asks first, forgets only the key, and focus lands on Connect again", async () => {
+  let removed: string | null = null;
+  const { user, list } = show([kraken]);
+  server.use(
+    http.delete("/api/v1/investments/kraken/:id", ({ params }) => {
+      removed = params.id as string;
+      list.current = [{ ...kraken, connection_status: "revoked" }];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Disconnect Kraken from Kraken",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Disconnect Kraken from Kraken?",
+  });
+  expect(dialog).toHaveTextContent(
+    "finpanel forgets the key. The account and its coins stay, at their last units. Delete the key on Kraken too: Settings › Connections & API.",
+  );
+  // No Keep/Delete choice here: deleting the account is Accounts' ⚙ › Delete.
+  expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+  expect(
+    await screen.findByText(
+      "Disconnected from Kraken. Kraken keeps its coins.",
+    ),
+  ).toBeInTheDocument();
+  expect(removed).toBe("k1");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Connect Kraken to Kraken again" }),
+    ).toHaveFocus(),
+  );
+});
+
+test("a failed Disconnect says why inside the dialog", async () => {
+  const { user } = show([kraken]);
+  server.use(
+    http.delete("/api/v1/investments/kraken/:id", () =>
+      conflict("Something went wrong."),
+    ),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Disconnect Kraken from Kraken",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    "Something went wrong.",
+  );
+});
+
+test("a list that can't load says so, never an empty form", async () => {
+  show([]);
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json(
+        { title: "Boom", status: 500, detail: "Boom" },
+        { status: 500 },
+      ),
+    ),
+  );
+  const text = await screen.findByText(
+    "Couldn't load the Kraken keys. Reload the page to try again.",
+  );
+  expect(text.closest('[role="status"]')).not.toBeNull();
+  expect(screen.queryByRole("form")).not.toBeInTheDocument();
 });
 
 test("the new account's name waits for the accounts list: Connect stays off until it has loaded", async () => {
@@ -696,18 +907,16 @@ test("the new account's name waits for the accounts list: Connect stays off unti
       );
     }),
   );
-  // As from the empty Investments page, where the accounts may not be read yet.
   render(
-    <ConnectKrakenDialog
+    <KrakenKeyForm
       mode="connect"
-      onClose={() => {}}
       onConnected={() => {}}
       onReplaced={() => {}}
     />,
     { wrapper: TestProviders },
   );
   const user = userEvent.setup();
-  await dialog();
+  await form();
   await fill(user);
   const connect = screen.getByRole("button", { name: "Connect" });
   expect(connect).toBeDisabled();
@@ -715,18 +924,4 @@ test("the new account's name waits for the accounts list: Connect stays off unti
   await waitFor(() => expect(connect).toBeEnabled());
   await user.click(connect);
   await waitFor(() => expect(sent.display_name).toBe("Kraken 2"));
-});
-
-test("Cancel sits before Connect: on the left, the primary on the right", async () => {
-  const { user } = show([]);
-  await user.click(
-    await screen.findByRole("button", { name: "Connect Kraken" }),
-  );
-  const d = await dialog();
-  const cancel = within(d).getByRole("button", { name: "Cancel" });
-  const connect = within(d).getByRole("button", { name: "Connect" });
-  expect(cancel.compareDocumentPosition(connect)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-  expect(cancel).toHaveClass("mr-auto");
 });

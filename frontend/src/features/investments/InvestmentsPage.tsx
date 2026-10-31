@@ -57,16 +57,14 @@ const RAIL = `${ROW} 3xl:flex 3xl:flex-col`;
 /** Recent activity alone (nothing to split): full width below 3xl. */
 const RAIL_ALONE = "grid grid-cols-1 gap-6 3xl:flex 3xl:flex-col";
 
+const TITLE_ID = "investments-title";
+
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
  * splits by kind and by holding, and every holding grouped by kind with the accounts it is
  * held in. The cash at brokers and exchanges is edited on Admin → Accounts. Children's
  * holdings never appear here.
  */
-/** The page's heading: where focus goes once Kraken is connected from the empty page. */
-const TITLE_ID = "investments-title";
-const focusTitle = () =>
-  setTimeout(() => document.getElementById(TITLE_ID)?.focus(), 0);
 
 export function InvestmentsPage() {
   const { t } = useTranslation();
@@ -121,11 +119,7 @@ export function InvestmentsPage() {
           </div>
         </div>
       ) : data.groups.length === 0 ? (
-        <StartPanel
-          onTrade={actions.trade}
-          onImport={actions.importFrom}
-          onKrakenConnected={focusTitle}
-        />
+        <StartPanel onTrade={actions.trade} onImport={actions.importFrom} />
       ) : (
         <Sections overview={data} actions={actions} />
       )}

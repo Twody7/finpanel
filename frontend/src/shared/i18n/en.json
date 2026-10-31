@@ -422,13 +422,13 @@
       "blockedRateLimited_one": "Nothing can sync right now: the bank is limiting requests. The next automatic sync tries again.",
       "blockedRateLimited_other": "Nothing can sync right now: the banks are limiting requests. The next automatic sync tries again.",
       "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync.",
-      "krakenKey_one": "{{names}}: Kraken refused the key. Use Replace key on its card, then Sync all again.",
-      "krakenKey_other": "{{names}}: Kraken refused the keys. Use Replace key on their cards, then Sync all again.",
+      "krakenKey_one": "{{names}}: Kraken refused the key. Replace it in Integrations, then Sync all again.",
+      "krakenKey_other": "{{names}}: Kraken refused the keys. Replace them in Integrations, then Sync all again.",
       "krakenLimited": "{{names}}: Kraken is limiting requests. The next automatic sync tries again.",
       "krakenFailed": "{{names}} couldn't fully sync: Error details on its row.",
-      "blockedReplaceKey_one": "Nothing can sync until Kraken has a new key: use Replace key on its card.",
-      "blockedReplaceKey_other": "Nothing can sync until Kraken has new keys: use Replace key on each Kraken card.",
-      "blockedAlsoReplaceKey": "For Kraken, use Replace key on its card."
+      "blockedReplaceKey_one": "Nothing can sync until Kraken has a new key: Replace key in Integrations.",
+      "blockedReplaceKey_other": "Nothing can sync until Kraken has new keys: Replace key in Integrations.",
+      "blockedAlsoReplaceKey": "For Kraken, Replace key in Integrations."
     },
     "connectDialog": {
       "country": "Country",
@@ -655,11 +655,9 @@
       "savedHousehold": "{{account}} is back with the household"
     },
     "kraken": {
-      "connect": "Connect Kraken",
       "dialog": {
         "title": "Connect Kraken",
         "replaceTitle": "Replace key for {{name}}",
-        "readOnly": "Read-only: can't trade or withdraw",
         "key": "API key",
         "secret": "Private key",
         "showKey": "Show API key",
@@ -678,7 +676,8 @@
         "tooMany": "Too many tries: try again in an hour.",
         "connectTwin": "Connect {{name}} again",
         "replaceOn": "Replace key on {{name}}",
-        "another": "It's another Kraken account"
+        "another": "It's another Kraken account",
+        "connectAgainTitle": "Connect {{name}} again"
       },
       "guide": {
         "toggle": "How to create a key",
@@ -695,8 +694,6 @@
       },
       "connected": "Kraken connected",
       "replaced": "Key replaced",
-      "title": "Kraken",
-      "readOnlyKey": "Read-only key",
       "badge": {
         "refused": "Key refused"
       },
@@ -705,25 +702,29 @@
       "disconnectNamed": "Disconnect {{name}} from Kraken",
       "connectAgain": "Connect again",
       "connectAgainNamed": "Connect {{name}} to Kraken again",
-      "deleteAccount": "Delete account",
-      "deleteAccountNamed": "Delete {{name}}",
-      "disconnectedHint": "No longer syncs. Coins stay at their last units.",
       "disconnect": {
         "title": "Disconnect {{name}} from Kraken?",
-        "deleteTitle": "Delete {{name}}?",
-        "body": "finpanel forgets the key. Delete it on Kraken too: Settings › Connections & API.",
-        "legend": "What happens to the account?",
-        "keep": "Keep the account and its coins",
-        "keepHint": "Stops updating. Coins stay counted at their last units.",
-        "delete": "Delete the account and its coins",
-        "deleteHint": "Its coins, their history and its cash go too.",
-        "confirmDeleteOnly": "Delete account",
+        "body": "finpanel forgets the key. The account and its coins stay, at their last units. Delete the key on Kraken too: Settings › Connections & API.",
         "doneKeep": "Disconnected from Kraken. {{name}} keeps its coins.",
-        "doneDelete": "Disconnected and deleted {{name}}.",
-        "doneDeleteOnly": "Deleted {{name}}."
+        "confirm": "Disconnect"
       },
       "refusedFallback": "Kraken refused the key. Create a key with only Funds › Query ticked and paste both parts again.",
-      "noCash": "No cash synced"
+      "noCash": "No cash synced",
+      "card": {
+        "intro": "Your Kraken coins and cash, synced every 6 hours.",
+        "readOnly": "Read-only: can't trade or withdraw",
+        "keys": "Kraken keys",
+        "addAnother": "Add another key",
+        "disconnectedHint": "Coins kept at last units",
+        "loadError": "Couldn't load the Kraken keys. Reload the page to try again.",
+        "openAccount": "Open in Accounts"
+      },
+      "group": {
+        "readOnly": "Read-only",
+        "manageKeys": "Manage keys",
+        "manageKeysLabel": "Manage Kraken keys in Integrations",
+        "refused": "Kraken refused the key for {{name}}."
+      }
     }
   },
   "settings": {
@@ -782,9 +783,10 @@
       "search": "Web search"
     },
     "search": {
+      "title": "Search button",
       "engine": "Search engine",
       "brave_api_key": "Brave Search API key (optional)",
-      "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+      "note": "Opens your search engine in a new tab with the entry's cleaned-up description: card numbers, IBANs, dates and references removed. Nothing else is sent."
     },
     "gdrive": {
       "client_id": "Client ID",
@@ -886,7 +888,7 @@
       },
       "search": {
         "brave": {
-          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel itself then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "intro": "Optional. Shows results inside finpanel instead of a new tab: finpanel sends Brave the cleaned-up description, and each search counts against your Brave plan.",
           "link": {
             "text": "Get a Brave Search API key",
             "href": "https://brave.com/search/api/"
@@ -1092,7 +1094,9 @@
     "providers": {
       "enable_banking": "Enable Banking",
       "alpha_vantage": "Alpha Vantage",
-      "coingecko": "CoinGecko"
+      "coingecko": "CoinGecko",
+      "kraken": "Kraken",
+      "brave": "Brave Search"
     }
   },
   "admin": {
@@ -2236,7 +2240,7 @@
     },
     "krakenKey": {
       "title": "Kraken refused the key for {{account}}",
-      "body": "Use Replace key on its card in Accounts. Its coins and cash stay as last synced."
+      "body": "Replace it in Integrations. Its coins and cash stay as last synced."
     },
     "krakenIncomplete": {
       "title": "Last Kraken sync of {{account}} was incomplete",
@@ -2513,7 +2517,7 @@
       "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run.",
       "labelKraken": "Refresh prices and Kraken",
       "busyKraken": "Refreshing prices and Kraken",
-      "krakenRefused": "Kraken refused the key: replace it on Accounts.",
+      "krakenRefused": "Kraken refused the key: replace it in Integrations.",
       "krakenFailed": "Kraken didn't sync: details on Accounts."
     },
     "stale": {

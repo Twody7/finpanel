@@ -170,7 +170,7 @@ function syncable(
 
 const syncAllButton = () => screen.findByRole("button", { name: "Sync all" });
 
-test("Sync all sits in the header before Add manually, Connect Kraken and Connect a bank, as a secondary button", async () => {
+test("Sync all sits in the header before Add manually and Connect a bank, as a secondary button: Kraken connects on Integrations", async () => {
   show([everyday, savings]);
   const button = await syncAllButton();
   const header = button.parentElement!;
@@ -178,7 +178,7 @@ test("Sync all sits in the header before Add manually, Connect Kraken and Connec
     within(header)
       .getAllByRole("button")
       .map((b) => b.textContent),
-  ).toEqual(["Sync all", "Add manually", "Connect Kraken", "Connect a bank"]);
+  ).toEqual(["Sync all", "Add manually", "Connect a bank"]);
   // One primary per context: connecting a bank keeps it.
   expect(button).not.toHaveClass("bg-primary");
   expect(
@@ -475,7 +475,7 @@ test("a Kraken key refused during Sync all is Kraken's to fix, never Enable Bank
   show([kraken], []);
   await userEvent.setup().click(await syncAllButton());
   const toast = await screen.findByText(
-    /Kraken: Kraken refused the key\. Use Replace key on its card, then Sync all again\./,
+    /Kraken: Kraken refused the key\. Replace it in Integrations, then Sync all again\./,
     {},
     { timeout: 5000 },
   );
@@ -500,7 +500,7 @@ test("a Kraken account waiting for a new key is left out by Sync all and named w
   await userEvent.setup().click(await syncAllButton());
   expect(
     await screen.findByText(
-      "Synced 1 account · nothing new. Kraken: Kraken refused the key. Use Replace key on its card, then Sync all again.",
+      "Synced 1 account · nothing new. Kraken: Kraken refused the key. Replace it in Integrations, then Sync all again.",
       {},
       { timeout: 5000 },
     ),

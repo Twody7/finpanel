@@ -3,11 +3,15 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import { useToast } from "@/shared/ui/Toast";
+import { useNavigateFn } from "@/app/navigate";
 import { investmentsKeys } from "@/features/investments/api";
-import { invalidateEverything, type Account } from "./useAccounts";
+import type { Account } from "@/features/accounts/useAccounts";
 
 export type KrakenConnected = components["schemas"]["KrakenConnectOut"];
 export type JobRun = components["schemas"]["JobRunOut"];
+
+/** The Kraken card's heading on Admin → Integrations: the target of `#kraken` links. */
+export const KRAKEN_CARD_ID = "kraken";
 
 /** A key's two parts, as pasted. */
 export type KrakenKey = { key: string; secret: string };
@@ -45,12 +49,13 @@ export const looksLikeSecret = (value: string) =>
 /**
  * Connecting Kraken, replacing its key and disconnecting it. Each refreshes what the key
  * moves: the accounts, the investments overviews (its coins) and Home (its cash). Failures are
- * the dialogs' to say, in front of the person: no toast here.
+ * the forms' and the dialog's to say, in front of the person: no toast here.
  */
 export function useKrakenMutations() {
   const qc = useQueryClient();
   const { t } = useTranslation();
   const toast = useToast();
+  const navigate = useNavigateFn();
   const refresh = () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: ["accounts"] }),
@@ -60,17 +65,27 @@ export function useKrakenMutations() {
     ]);
   return {
     // `gcTime: 0` on both: a mutation keeps what it sent (the key and the private key) in the
-    // app's cache, by default for five minutes after its dialog has gone. Never longer than
-    // the dialog here.
+    // app's cache, by default for five minutes after its form has gone. Never longer than
+    // the form here.
     connect: useMutation({
       gcTime: 0,
       mutationFn: async (
         body: KrakenKey & { display_name: string; another: boolean },
       ) => unwrap(await api.POST("/investments/kraken", { body })),
-      onSuccess: () => {
+      // The new account's settings are on Accounts (its name, its role in the plan): the
+      // toast goes there, to its ⚙.
+      onSuccess: (out) => {
         toast.push({
           kind: "success",
           message: t("accounts.kraken.connected"),
+          action: {
+            label: t("accounts.kraken.card.openAccount"),
+            onClick: () =>
+              navigate({
+                to: "/admin/accounts",
+                search: { account: out.account.id },
+              }),
+          },
         });
         void refresh();
       },
@@ -102,41 +117,6 @@ export function useKrakenMutations() {
           message: t("accounts.kraken.disconnect.doneKeep", { name }),
         });
         return refresh();
-      },
-    }),
-    // The account with its coins, their history, its cash and its key: the account's own
-    // delete (`confirm_name` checked again by the server), which cascades to all of them.
-    remove: useMutation({
-      mutationFn: async ({
-        id,
-        confirmName,
-      }: {
-        id: string;
-        name: string;
-        confirmName: string;
-        /** Already disconnected: the toast says only that it was deleted. */
-        deleteOnly: boolean;
-      }) => {
-        await api.DELETE("/accounts/{account_id}", {
-          params: {
-            path: { account_id: id },
-            query: { confirm_name: confirmName },
-          },
-        });
-      },
-      // Every page may show it (Home, Investments, the plan): refresh them all before the
-      // dialog's spinner stops.
-      onSuccess: (_data, { name, deleteOnly }) => {
-        toast.push({
-          kind: "success",
-          message: t(
-            deleteOnly
-              ? "accounts.kraken.disconnect.doneDeleteOnly"
-              : "accounts.kraken.disconnect.doneDelete",
-            { name },
-          ),
-        });
-        return invalidateEverything(qc);
       },
     }),
   };

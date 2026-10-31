@@ -1,23 +1,21 @@
-import { forwardRef, useId, useRef, useState, type FormEvent } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Lock } from "lucide-react";
 import { useLocale } from "@/features/household/useLocale";
-import { DOCS_BASE } from "@/features/settings/ebGuide/steps";
 import { clockTime } from "@/features/investments/units";
+import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
-import { StepGuide } from "@/shared/guide/StepGuide";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
-import { DialogActions } from "./DialogActions";
-import {
-  KRAKEN_GUIDE,
-  KRAKEN_SHOTS_BASE,
-  krakenAltKey,
-} from "./krakenGuide/steps";
 import {
   krakenName,
   looksLikeSecret,
@@ -26,19 +24,31 @@ import {
   type JobRun,
   type KrakenConnected,
 } from "./kraken";
-import { useAccounts, type Account } from "./useAccounts";
 
 /** The Kraken account a key was put on, and its sync, queued. */
-type Rekeyed = Pick<Account, "id" | "display_name">;
+export type Rekeyed = Pick<Account, "id" | "display_name">;
 
 type Props = {
-  onClose: () => void;
+  /** Goes back to what was there (the line's buttons, Add another key); Escape does it too.
+   *  None when there is no key at all: there is nothing to go back to. */
+  onCancel?: () => void;
   /** A key went onto an account already there: the one being replaced, or one the pasted key
    *  turned out to (or may) belong to (Rulings 110, 114). */
   onReplaced: (account: Rekeyed, run: JobRun) => void;
+  /** The card's read-only line, which says what the key can do. */
+  describedBy?: string;
+  /** Focus the API key field once mounted: the form was opened by a click or a link. */
+  autoFocus?: boolean;
+  /** Focus the API key field each time this changes (a link to the always-shown form). */
+  focusRequest?: number;
 } & (
   | { mode: "connect"; onConnected: (out: KrakenConnected) => void }
-  | { mode: "replace"; account: Account }
+  | {
+      mode: "replace";
+      account: Account;
+      /** A disconnected account's key put back: "Connect again", not "Replace key". */
+      again?: boolean;
+    }
 );
 
 /** A Kraken account of the household's the pasted key is (or may be) for. */
@@ -125,20 +135,22 @@ function refusalOf(
 }
 
 /**
- * Connect Kraken with a read-only key, or put a new key on a Kraken account (`mode="replace"`).
- * Two secret fields and the short guide to making the key; no name to choose (the account is
- * "Kraken", renamed in its settings like any other). Errors wait for blur or submit. A refusal
- * stays in the dialog with the next step: a key Kraken refused (or another account has) is
- * cleared, any other keeps what was pasted, since Kraken shows the private key once; a key
- * that is a disconnected account's own offers to connect that account again with it, and one
- * that may be an account's already there (Ruling 114) asks: put it on that account, or
- * connect it as another Kraken account (`another`). Mount it
- * only while open: closing drops both values with it, and the mutations keep none
- * (`gcTime: 0`, reset when a key is dropped).
+ * Connect Kraken with a read-only key, or put a new key on a Kraken account (`mode="replace"`),
+ * inline on the Kraken card (Admin → Integrations), as every other key there is typed into its
+ * card. Two secret fields; no name to choose (the account is "Kraken", renamed in its settings
+ * like any other). Errors wait for blur or submit. A refusal stays in the form with the next
+ * step: a key Kraken refused (or another account has) is cleared, any other keeps what was
+ * pasted, since Kraken shows the private key once; a key that is a disconnected account's own
+ * offers to connect that account again with it, and one that may be an account's already
+ * there (Ruling 114) asks: put it on that account, or connect it as another Kraken account
+ * (`another`). Mount it only while open: closing drops both values with it, and the mutations
+ * keep none (`gcTime: 0`, reset when a key is dropped). Focus moves into it only when asked
+ * (`autoFocus`, `focusRequest`): the form shown while there is no key never takes it on load.
  */
-export function ConnectKrakenDialog(props: Props) {
-  const { onClose } = props;
+export function KrakenKeyForm(props: Props) {
+  const { onCancel, describedBy, autoFocus, focusRequest } = props;
   const replacing = props.mode === "replace";
+  const again = props.mode === "replace" && !!props.again;
   const { t } = useTranslation();
   const locale = useLocale();
   const accountsQuery = useAccounts();
@@ -151,8 +163,7 @@ export function ConnectKrakenDialog(props: Props) {
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
   // Which fields have been left after typing in them (or submitted): only those say what is
-  // wrong. A field merely passed through (the guide's toggle, after the first focus) says
-  // nothing yet.
+  // wrong. A field merely passed through says nothing yet.
   const [shown, setShown] = useState({ key: false, secret: false });
   const edited = useRef({ key: false, secret: false });
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -161,7 +172,15 @@ export function ConnectKrakenDialog(props: Props) {
   const submitRef = useRef<HTMLButtonElement>(null);
   const answerRef = useRef<HTMLButtonElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
-  const readOnlyId = useId();
+
+  useEffect(() => {
+    if (autoFocus) keyRef.current?.focus();
+    // Once, when opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (focusRequest) keyRef.current?.focus();
+  }, [focusRequest]);
 
   const busy = connect.isPending || replace.isPending;
   const keyError = !key ? t("accounts.kraken.dialog.keyEmpty") : undefined;
@@ -226,8 +245,7 @@ export function ConnectKrakenDialog(props: Props) {
     } else {
       // Connect would only say it again: the first answer takes the keyboard, if any.
       focusLater(r.twins?.length || r.question ? answerRef : submitRef);
-      // The dialog scrolls as a whole, under a sticky footer: bring the alert (and its
-      // answers) out from under it. Its bottom scroll margin is the footer's height.
+      // A long page may have scrolled the alert (and its answers) out of view.
       setTimeout(() =>
         alertRef.current?.scrollIntoView?.({ block: "nearest" }),
       );
@@ -256,166 +274,155 @@ export function ConnectKrakenDialog(props: Props) {
     }
   }
 
-  const title = replacing
-    ? t("accounts.kraken.dialog.replaceTitle", {
+  const label = again
+    ? t("accounts.kraken.dialog.connectAgainTitle", {
         name: props.account.display_name,
       })
-    : t("accounts.kraken.dialog.title");
+    : props.mode === "replace"
+      ? t("accounts.kraken.dialog.replaceTitle", {
+          name: props.account.display_name,
+        })
+      : t("accounts.kraken.dialog.title");
+
+  // Escape goes back, as Cancel does: only while there is a Cancel, and not mid-request.
+  function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.key !== "Escape" || !onCancel || busy) return;
+    e.preventDefault();
+    onCancel();
+  }
+
+  const primary = busy
+    ? t(
+        replacing
+          ? "accounts.kraken.dialog.replaceBusy"
+          : "accounts.kraken.dialog.submitBusy",
+      )
+    : again
+      ? t("accounts.kraken.connectAgain")
+      : replacing
+        ? t("accounts.kraken.dialog.replace")
+        : t("accounts.kraken.dialog.submit");
 
   return (
-    <Dialog
-      open
-      size="md"
-      onClose={onClose}
-      closeDisabled={busy}
-      initialFocus={keyRef}
-      title={title}
+    <form
+      className="flex flex-col gap-4"
+      aria-label={label}
+      aria-describedby={describedBy}
+      aria-busy={busy || undefined}
+      noValidate
+      onSubmit={(e) => void submit(e)}
+      onKeyDown={onKeyDown}
     >
-      <form
-        className="flex flex-col gap-5"
-        aria-describedby={readOnlyId}
-        aria-busy={busy || undefined}
-        noValidate
-        onSubmit={(e) => void submit(e)}
-      >
-        <p
-          id={readOnlyId}
-          className="-mt-2 flex items-center gap-1.5 text-xs text-text-muted"
-        >
-          <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          {t("accounts.kraken.dialog.readOnly")}
-        </p>
+      <SecretField
+        ref={keyRef}
+        label={t("accounts.kraken.dialog.key")}
+        eyeLabels={{
+          show: t("accounts.kraken.dialog.showKey"),
+          hide: t("accounts.kraken.dialog.hideKey"),
+        }}
+        value={key}
+        error={shown.key ? keyError : undefined}
+        disabled={busy}
+        onChange={(v) => {
+          edited.current.key = true;
+          setKey(v);
+        }}
+        onBlur={() =>
+          edited.current.key && setShown((s) => ({ ...s, key: true }))
+        }
+      />
+      <SecretField
+        ref={secretRef}
+        label={t("accounts.kraken.dialog.secret")}
+        eyeLabels={{
+          show: t("accounts.kraken.dialog.showSecret"),
+          hide: t("accounts.kraken.dialog.hideSecret"),
+        }}
+        value={secret}
+        error={shown.secret ? secretError : undefined}
+        disabled={busy}
+        onChange={(v) => {
+          edited.current.secret = true;
+          setSecret(v);
+        }}
+        onBlur={() =>
+          edited.current.secret && setShown((s) => ({ ...s, secret: true }))
+        }
+      />
 
-        {/* Open when connecting (a first key is usually still to make), closed when replacing
-            (it was done before). */}
-        <StepGuide
-          toggle={t("accounts.kraken.guide.toggle")}
-          full={t("accounts.kraken.guide.full")}
-          href={`${DOCS_BASE}kraken.md#${KRAKEN_GUIDE.anchor}`}
-          prefix="accounts.kraken.guide"
-          steps={KRAKEN_GUIDE.steps}
-          shotsBase={KRAKEN_SHOTS_BASE}
-          altKey={krakenAltKey}
-          defaultOpen={!replacing}
-        />
-
-        <div className="flex flex-col gap-4">
-          <SecretField
-            ref={keyRef}
-            label={t("accounts.kraken.dialog.key")}
-            eyeLabels={{
-              show: t("accounts.kraken.dialog.showKey"),
-              hide: t("accounts.kraken.dialog.hideKey"),
-            }}
-            value={key}
-            error={shown.key ? keyError : undefined}
-            disabled={busy}
-            onChange={(v) => {
-              edited.current.key = true;
-              setKey(v);
-            }}
-            onBlur={() =>
-              edited.current.key && setShown((s) => ({ ...s, key: true }))
+      {refusal && (
+        <div ref={alertRef}>
+          <Alert
+            // A question is a warning, not an error: nothing failed yet.
+            tone={refusal.question ? "warning" : "danger"}
+            role="alert"
+            action={
+              (refusal.twins?.length || refusal.question) && (
+                // Secondary, all of them: the form's one primary stays its own.
+                <div className="flex flex-wrap gap-2">
+                  {refusal.twins?.map((twin, i) => (
+                    <Button
+                      key={twin.id}
+                      ref={i === 0 ? answerRef : undefined}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void putOn(twin)}
+                    >
+                      {twin.connected
+                        ? t("accounts.kraken.dialog.replaceOn", {
+                            name: twin.name,
+                          })
+                        : t("accounts.kraken.dialog.connectTwin", {
+                            name: twin.name,
+                          })}
+                    </Button>
+                  ))}
+                  {refusal.question && (
+                    <Button
+                      ref={refusal.twins?.length ? undefined : answerRef}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void connectAnother()}
+                    >
+                      {t("accounts.kraken.dialog.another")}
+                    </Button>
+                  )}
+                </div>
+              )
             }
-          />
-          <SecretField
-            ref={secretRef}
-            label={t("accounts.kraken.dialog.secret")}
-            eyeLabels={{
-              show: t("accounts.kraken.dialog.showSecret"),
-              hide: t("accounts.kraken.dialog.hideSecret"),
-            }}
-            value={secret}
-            error={shown.secret ? secretError : undefined}
-            disabled={busy}
-            onChange={(v) => {
-              edited.current.secret = true;
-              setSecret(v);
-            }}
-            onBlur={() =>
-              edited.current.secret && setShown((s) => ({ ...s, secret: true }))
-            }
-          />
+          >
+            {refusal.message}
+          </Alert>
         </div>
+      )}
 
-        {refusal && (
-          <div ref={alertRef} className="scroll-mb-24">
-            <Alert
-              // A question is a warning, not an error: nothing failed yet.
-              tone={refusal.question ? "warning" : "danger"}
-              role="alert"
-              action={
-                (refusal.twins?.length || refusal.question) && (
-                  // Secondary, all of them: the dialog's one primary stays Connect.
-                  <div className="flex flex-wrap gap-2">
-                    {refusal.twins?.map((twin, i) => (
-                      <Button
-                        key={twin.id}
-                        ref={i === 0 ? answerRef : undefined}
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void putOn(twin)}
-                      >
-                        {twin.connected
-                          ? t("accounts.kraken.dialog.replaceOn", {
-                              name: twin.name,
-                            })
-                          : t("accounts.kraken.dialog.connectTwin", {
-                              name: twin.name,
-                            })}
-                      </Button>
-                    ))}
-                    {refusal.question && (
-                      <Button
-                        ref={refusal.twins?.length ? undefined : answerRef}
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void connectAnother()}
-                      >
-                        {t("accounts.kraken.dialog.another")}
-                      </Button>
-                    )}
-                  </div>
-                )
-              }
-            >
-              {refusal.message}
-            </Alert>
-          </div>
-        )}
-
-        <DialogActions>
-          {/* Cancel on the left, the primary on the right (the owner's rule). */}
+      <div className="mt-auto flex flex-wrap justify-end gap-2">
+        {/* Cancel on the left, the primary on the right (the owner's rule). */}
+        {onCancel && (
           <Button
             type="button"
             variant="secondary"
             className="mr-auto"
             disabled={busy}
-            onClick={onClose}
+            onClick={onCancel}
           >
             {t("common.cancel")}
           </Button>
-          <Button
-            ref={submitRef}
-            type="submit"
-            loading={busy}
-            disabled={!canSubmit}
-          >
-            {replacing
-              ? busy
-                ? t("accounts.kraken.dialog.replaceBusy")
-                : t("accounts.kraken.dialog.replace")
-              : busy
-                ? t("accounts.kraken.dialog.submitBusy")
-                : t("accounts.kraken.dialog.submit")}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+        )}
+        <Button
+          ref={submitRef}
+          type="submit"
+          loading={busy}
+          disabled={!canSubmit}
+        >
+          {primary}
+        </Button>
+      </div>
+    </form>
   );
 }
 

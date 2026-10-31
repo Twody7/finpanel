@@ -187,7 +187,7 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
           label: t("accounts.kraken.replaceKey"),
           onClick: () =>
             navigate({
-              to: "/admin/accounts",
+              to: "/admin/integrations",
               search: { replaceKey: refused.accountId },
             }),
         },

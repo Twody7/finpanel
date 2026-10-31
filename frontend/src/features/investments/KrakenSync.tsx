@@ -76,7 +76,7 @@ export function KrakenSync({ state }: { state: KrakenState }) {
             {t("investments.updated.kraken.refused")}
           </span>
           <AppLink
-            to="/admin/accounts"
+            to="/admin/integrations"
             search={{ replaceKey: state.accountId }}
             className="link"
           >

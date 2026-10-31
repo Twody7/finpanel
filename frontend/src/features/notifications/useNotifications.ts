@@ -134,9 +134,10 @@ export function useNotifications() {
       if (a.archived_at) continue;
       const tone = syncTone(a);
       if (a.kind === "exchange") {
-        // Kraken (Ruling 102): its key is fixed with Replace key on its card, not on a bank
-        // connection; a sync that left something out is a warning naming it; a disconnected
-        // one (`revoked`, tone `disconnected`) raises nothing.
+        // Kraken (Ruling 102): its key is fixed with Replace key on Integrations' Kraken card,
+        // not on a bank connection; a sync that left something out is a warning naming it,
+        // whose details are on the account's row (Accounts); a disconnected one (`revoked`,
+        // tone `disconnected`) raises nothing.
         if (tone === "paused") {
           out.push({
             key: `kraken:${a.id}:key:${a.last_synced_at ?? ""}`,
@@ -145,7 +146,7 @@ export function useNotifications() {
               account: a.display_name,
             }),
             body: t("notifications.krakenKey.body"),
-            to: ACCOUNTS,
+            to: INTEGRATIONS,
             search: { replaceKey: a.id },
             dismissable: false,
           });

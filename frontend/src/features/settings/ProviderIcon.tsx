@@ -1,13 +1,29 @@
 import { useTranslation } from "react-i18next";
 import {
   ALPHA_VANTAGE_PNG,
+  BRAVE_PNG,
   COINGECKO_PNG,
   ENABLE_BANKING_MASK_PNG,
   GDRIVE_PNG,
+  KRAKEN_PNG,
 } from "./providerLogos";
 
 export type ProviderId =
-  "enable_banking" | "alpha_vantage" | "coingecko" | "gdrive";
+  | "enable_banking"
+  | "alpha_vantage"
+  | "coingecko"
+  | "gdrive"
+  | "kraken"
+  | "brave";
+
+/** The bitmap marks, by provider (Enable Banking's is a mask, drawn apart). */
+const PNG: Record<Exclude<ProviderId, "enable_banking">, string> = {
+  alpha_vantage: ALPHA_VANTAGE_PNG,
+  coingecko: COINGECKO_PNG,
+  gdrive: GDRIVE_PNG,
+  kraken: KRAKEN_PNG,
+  brave: BRAVE_PNG,
+};
 
 /**
  * The providers' own marks (see providerLogos.ts for sources and the trademark note).
@@ -43,12 +59,7 @@ export function ProviderIcon({
       />
     );
   }
-  const src =
-    provider === "coingecko"
-      ? COINGECKO_PNG
-      : provider === "gdrive"
-        ? GDRIVE_PNG
-        : ALPHA_VANTAGE_PNG;
+  const src = PNG[provider];
   return (
     <img
       data-testid={testId}

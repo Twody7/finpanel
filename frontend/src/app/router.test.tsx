@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -123,7 +123,7 @@ test("an unknown restarting state reads as check", async () => {
   ).toBeInTheDocument();
 });
 
-test("a refused Kraken key's notice lands on the Accounts tab with its Replace key dialog open", async () => {
+test("a refused Kraken key's notice lands on the Integrations tab with its Replace key form open and focused", async () => {
   server.use(
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
@@ -138,6 +138,31 @@ test("a refused Kraken key's notice lands on the Accounts tab with its Replace k
     ),
     http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
     http.get("/api/v1/banking/banks", () => HttpResponse.json([])),
+    // The Kraken card follows Enable Banking's on the Integrations tab.
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "enable_banking.app_id",
+          type: "string",
+          is_secret: false,
+          group: "enable_banking",
+          label_key: "settings.eb.app_id",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+        {
+          key: "enable_banking.private_key",
+          type: "pem",
+          is_secret: true,
+          group: "enable_banking",
+          label_key: "settings.eb.private_key",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+      ]),
+    ),
     http.get("/api/v1/accounts", () =>
       HttpResponse.json([
         {
@@ -185,8 +210,15 @@ test("a refused Kraken key's notice lands on the Accounts tab with its Replace k
       name: "Kraken refused the key for Kraken",
     }),
   );
-  expect(
-    await screen.findByRole("dialog", { name: "Replace key for Kraken" }),
-  ).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe("/admin/accounts");
+  const form = await screen.findByRole("form", {
+    name: "Replace key for Kraken",
+  });
+  expect(router.state.location.pathname).toBe("/admin/integrations");
+  await waitFor(() =>
+    expect(within(form).getByLabelText("API key")).toHaveFocus(),
+  );
+  // The link's param is used once, then left.
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty("replaceKey"),
+  );
 });

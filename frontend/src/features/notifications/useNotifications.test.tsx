@@ -437,7 +437,7 @@ test("a Kraken sync that left something out is a warning naming it, never critic
   expect(note?.title).not.toMatch(/hasn't synced/);
 });
 
-test("a refused Kraken key points to Replace key on its card, not to a bank connection", async () => {
+test("a refused Kraken key points to its Replace key on Integrations, not to a bank connection", async () => {
   const { result } = setup([], {}, [
     {
       ...kraken,
@@ -450,11 +450,13 @@ test("a refused Kraken key points to Replace key on its card, not to a bank conn
   await waitFor(() => expect(result.current.critical).toHaveLength(1));
   expect(result.current.critical[0]).toMatchObject({
     title: "Kraken refused the key for Kraken",
-    to: "/admin/accounts",
+    to: "/admin/integrations",
     search: { replaceKey: "k1" },
     dismissable: false,
   });
-  expect(result.current.critical[0]?.body).toMatch(/Replace key/);
+  expect(result.current.critical[0]?.body).toBe(
+    "Replace it in Integrations. Its coins and cash stay as last synced.",
+  );
 });
 
 test("a disconnected Kraken account raises nothing, whatever its last sync said", async () => {

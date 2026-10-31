@@ -1,5 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -47,15 +52,24 @@ const schema = [
   },
 ];
 
+/** The tab inside a router: the Kraken card reads its links (`?replaceKey=`) from the URL. */
+function renderTab() {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <TestProviders>
+        <IntegrationsTab />
+      </TestProviders>
+    ),
+  });
+  window.history.replaceState(null, "", "/");
+  render(<RouterProvider router={createRouter({ routeTree: rootRoute })} />);
+}
+
 function setUp() {
   server.use(
     http.get("/api/v1/settings/schema", () => HttpResponse.json(schema)),
   );
-  return render(
-    <TestProviders>
-      <IntegrationsTab />
-    </TestProviders>,
-  );
+  renderTab();
 }
 
 // jsdom computes no geometry, so "the two price providers sit side by side" is not
@@ -65,14 +79,14 @@ function setUp() {
 // "Price providers" card the two providers' fields sit in an `xl:grid-cols-2` container
 // rather than one under another.
 test("tab body is an xl:grid-cols-2 grid with each group card spanning both columns", async () => {
-  const { container } = setUp();
-  const root = container.firstElementChild as HTMLElement;
-  expect(root.className).toContain("grid");
-  expect(root.className).toContain("xl:grid-cols-2");
-
+  setUp();
   const ebCard = await screen.findByRole("region", {
     name: /enable banking/i,
   });
+  const root = ebCard.parentElement!;
+  expect(root.className).toContain("grid");
+  expect(root.className).toContain("xl:grid-cols-2");
+
   expect(ebCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(ebCard.className).toContain("xl:col-span-2");
   expect(ebCard.parentElement).toBe(root);
@@ -83,6 +97,12 @@ test("tab body is an xl:grid-cols-2 grid with each group card spanning both colu
   expect(pricingCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(pricingCard.className).toContain("xl:col-span-2");
   expect(pricingCard.parentElement).toBe(root);
+
+  // Kraken's card, the tab's own, sits in the same grid and spans it too.
+  const krakenCard = screen.getByRole("region", { name: "Kraken" });
+  expect(krakenCard).toHaveClass("rounded-lg", "border", "bg-surface");
+  expect(krakenCard.className).toContain("xl:col-span-2");
+  expect(krakenCard.parentElement).toBe(root);
 });
 
 test("the two price providers' fields sit in a grid container, not a stacked flex-col", async () => {
@@ -115,7 +135,8 @@ test("Enable Banking card is a two-column grid with Signing key spanning both co
 });
 
 // The search items come first here on purpose: the cards must follow the tab's own group
-// order (Enable Banking, Price providers, Web search), not the order the server lists them in.
+// order (Enable Banking, Kraken, Price providers, Web search), not the order the server lists
+// them in.
 const searchItems = [
   {
     key: "expenses.search_engine",
@@ -147,11 +168,7 @@ function setUpWithSearch() {
       HttpResponse.json([...searchItems, ...schema]),
     ),
   );
-  return render(
-    <TestProviders>
-      <IntegrationsTab />
-    </TestProviders>,
-  );
+  renderTab();
 }
 
 test("the cards follow the tab's group order, whatever order the schema lists them in", async () => {
@@ -159,7 +176,13 @@ test("the cards follow the tab's group order, whatever order the schema lists th
   await screen.findByRole("region", { name: "Web search" });
   expect(
     screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-  ).toEqual(["Enable Banking", "Price providers", "Web search"]);
+  ).toEqual(["Enable Banking", "Kraken", "Price providers", "Web search"]);
+  // Kraken's mark, as Enable Banking's, on its heading.
+  const kraken = screen.getByRole("heading", { name: "Kraken", level: 2 });
+  expect(within(kraken).getByTestId("provider-icon-kraken")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
 });
 
 test("the Web search card says what is sent and guides to a Brave key", async () => {
@@ -184,11 +207,32 @@ test("the note sits in the engine's column and the guide in the key's", async ()
   const key = within(card).getByLabelText("Brave Search API key (optional)");
   const columns = select.closest(".xl\\:grid-cols-2")!;
   expect(key.closest(".xl\\:grid-cols-2")).toBe(columns);
-  const [engineColumn, keyColumn] = [...columns.children] as HTMLElement[];
+  const [engineColumn, keyColumn] = [...columns.children] as [
+    HTMLElement,
+    HTMLElement,
+  ];
   expect(engineColumn).toContainElement(select);
   expect(engineColumn).toHaveTextContent(/cleaned-up description/);
   expect(keyColumn).toContainElement(key);
   expect(keyColumn).toHaveTextContent(/Get a Brave Search API key/);
+  // Each column opens on a heading of the same look, so their tops line up: the button the
+  // engine opens (an icon, not a brand), and Brave Search with Brave's mark.
+  expect(engineColumn.firstElementChild).toHaveTextContent(/^Search button/);
+  expect(
+    within(engineColumn).queryByTestId(/^provider-icon-/),
+  ).not.toBeInTheDocument();
+  const braveHeader =
+    within(keyColumn).getByText("Brave Search").parentElement!;
+  expect(
+    within(braveHeader).getByTestId("provider-icon-brave"),
+  ).toBeInTheDocument();
+  expect(braveHeader.className).toBe(
+    within(engineColumn).getByText("Search button").parentElement!.className,
+  );
+  // Plain text, not headings: the tab's outline stays as it was.
+  expect(
+    within(card).queryByRole("heading", { level: 3 }),
+  ).not.toBeInTheDocument();
   expect(keyColumn).not.toHaveTextContent(
     /cleaned-up description: card numbers/,
   );

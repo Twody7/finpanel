@@ -10,15 +10,5 @@ export function focusAccountsHeading() {
   setTimeout(() => document.getElementById(ACCOUNTS_HEADING_ID)?.focus(), 0);
 }
 
-/** A Kraken card's heading: the focus target after Disconnect (keeping it) or Replace key. */
-export const krakenHeadingId = (accountId: string) =>
-  `kraken-heading-${accountId}`;
-
-/** Focus a Kraken card's heading once the dialog has closed; the section's when it is gone. */
-export function focusKrakenHeading(accountId: string) {
-  setTimeout(() => {
-    const heading = document.getElementById(krakenHeadingId(accountId));
-    if (heading) heading.focus();
-    else document.getElementById(ACCOUNTS_HEADING_ID)?.focus();
-  }, 0);
-}
+/** The Kraken card's heading, one card for every Kraken account. */
+export const KRAKEN_HEADING_ID = "kraken-accounts-heading";

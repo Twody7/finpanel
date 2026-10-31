@@ -1,3 +1,4 @@
+import { KrakenCard } from "@/features/kraken/KrakenCard";
 import { IntegrationsForm } from "@/features/settings/IntegrationsForm";
 import {
   useProbe,
@@ -6,9 +7,11 @@ import {
   useUnsetSetting,
 } from "@/features/settings/useSettings";
 
-// The cards render in this order: Enable Banking, Google Drive (both connect an outside
-// service), Price providers, Web search.
+// The cards render in this order: Enable Banking, Kraken (the two where money comes from;
+// Kraken has no settings group, so its card follows Enable Banking's), Google Drive, Price
+// providers, Web search.
 const GROUPS = ["enable_banking", "gdrive", "pricing", "search"];
+const AFTER = { enable_banking: <KrakenCard /> };
 
 export function IntegrationsTab() {
   const schema = useSettingsSchema();
@@ -21,8 +24,10 @@ export function IntegrationsTab() {
       items={schema.data ?? []}
       groups={GROUPS}
       // The governing grid-of-cards rule: every group (Enable Banking, Google Drive, Price
-      // providers, Web search) is a full-width block, so each group's card spans both columns.
+      // providers, Web search) is a full-width block, so each group's card spans both columns,
+      // and so does Kraken's.
       cardLayout="grid"
+      insertAfter={AFTER}
       // A group's fields sit side by side (the two price providers; the search engine and
       // the Brave key) instead of queueing one under the other.
       fieldLayout="grid"

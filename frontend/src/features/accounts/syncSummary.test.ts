@@ -99,7 +99,7 @@ test("a Kraken run says no transactions, and its problems are Kraken's, never th
       "Synced 2 accounts · 2 new transactions.",
       "Kraken 4 couldn't fully sync: Error details on its row.",
       "Kraken 3: Kraken is limiting requests. The next automatic sync tries again.",
-      "Kraken 2 and Kraken 5: Kraken refused the keys. Use Replace key on their cards, then Sync all again.",
+      "Kraken 2 and Kraken 5: Kraken refused the keys. Replace them in Integrations, then Sync all again.",
     ].join(" "),
   );
   expect(mixed.message).not.toMatch(/Enable Banking|the bank/);

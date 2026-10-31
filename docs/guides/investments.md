@@ -60,7 +60,7 @@ What each source receives: the tickers (or a coin's CoinGecko id) of the listing
 
 ## Kraken
 
-Coins at Kraken don't need Trade: connect Kraken with a read-only key on the Accounts tab, and its coins and cash sync on their own. A holding held only at Kraken has no Buy or Sell, since its units come from Kraken; a coin you also hold elsewhere keeps them, for the units you entered. The [Kraken guide](kraken.md) shows how to make the key and what finpanel does with it.
+Coins at Kraken don't need Trade: connect Kraken with a read-only key in **Admin → Integrations → Kraken**, and its coins and cash sync on their own. A holding held only at Kraken has no Buy or Sell, since its units come from Kraken; a coin you also hold elsewhere keeps them, for the units you entered. The [Kraken guide](kraken.md) shows how to make the key and what finpanel does with it.
 
 ## Children's savings
 

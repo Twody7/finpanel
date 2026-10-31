@@ -5,7 +5,7 @@ import {
 } from "@/shared/guide/types";
 
 /**
- * The Connect Kraken dialog's "How to create a key": its steps and the screenshots they carry.
+ * The Kraken card's "How to create a key" (Admin → Integrations): its steps and their screenshots.
  * Files live under `public/guide/kraken/`, named `kraken-NN-<what>.webp`, with their alt text
  * at `accounts.kraken.guide.alt.<file without .webp>`; the manifest test checks both. Check the
  * steps' menu names against Kraken's site when retaking them: Kraken has moved its API settings

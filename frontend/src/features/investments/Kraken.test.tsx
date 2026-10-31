@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { NavigateFn } from "@/app/navigate";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
 import type { components } from "@/shared/api/schema";
@@ -50,14 +51,18 @@ const krakenOnly = (overrides: Partial<Line> = {}) =>
     ...overrides,
   });
 
-function renderPage(overview: Overview) {
+function renderPage(overview: Overview, navigate?: NavigateFn) {
   server.use(
     http.get("/api/v1/investments/overview", () => HttpResponse.json(overview)),
     http.get("/api/v1/accounts", () =>
       HttpResponse.json([krakenAccount, wallet, accountFixture()]),
     ),
   );
-  render(<InvestmentsPage />, { wrapper: TestProviders });
+  render(
+    <TestProviders navigate={navigate}>
+      <InvestmentsPage />
+    </TestProviders>,
+  );
   return userEvent.setup();
 }
 
@@ -232,7 +237,7 @@ test("the header says when Kraken last synced, after the prices' time", async ()
   ).toBeInTheDocument();
 });
 
-test("a refused key says so in the header and links to Replace key", async () => {
+test("a refused key says so in the header and links to Replace key on Integrations", async () => {
   renderPage(
     overviewFixture({
       exchanges: [exchange({ last_sync_status: "credentials" })],
@@ -242,7 +247,7 @@ test("a refused key says so in the header and links to Replace key", async () =>
   expect(screen.getByText("Kraken key refused")).toHaveClass("text-warning");
   expect(screen.getByRole("link", { name: "Replace key" })).toHaveAttribute(
     "href",
-    "/admin/accounts?replaceKey=k1",
+    "/admin/integrations?replaceKey=k1",
   );
 });
 
@@ -273,7 +278,7 @@ const run = (
   payload: {},
 });
 
-test("the ↻ spins until the Kraken runs finish too, then says what Kraken refused", async () => {
+test("the ↻ spins until the Kraken runs finish too, then says what Kraken refused, with the way to Integrations", async () => {
   const state = { kraken: "running" as JobRun["status"] };
   let accountsRead = 0;
   const overview = overviewFixture({ exchanges: [exchange()] });
@@ -320,7 +325,12 @@ test("the ↻ spins until the Kraken runs finish too, then says what Kraken refu
       ),
     ),
   );
-  render(<InvestmentsPage />, { wrapper: TestProviders });
+  const navigate = vi.fn<NavigateFn>();
+  render(
+    <TestProviders navigate={navigate}>
+      <InvestmentsPage />
+    </TestProviders>,
+  );
   const user = userEvent.setup();
   const refresh = await screen.findByRole("button", {
     name: "Refresh prices and Kraken",
@@ -343,55 +353,30 @@ test("the ↻ spins until the Kraken runs finish too, then says what Kraken refu
   // Kraken's cash moved: the accounts are read again too.
   expect(accountsRead).toBeGreaterThan(before);
   expect(
-    await screen.findByText("Kraken refused the key: replace it on Accounts."),
+    await screen.findByText(
+      "Kraken refused the key: replace it in Integrations.",
+    ),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "Replace key" }),
-  ).toBeInTheDocument();
+  // The fix is on Integrations, with that key's form open.
+  await user.click(screen.getByRole("button", { name: "Replace key" }));
+  expect(navigate).toHaveBeenCalledWith({
+    to: "/admin/integrations",
+    search: { replaceKey: "k1" },
+  });
 });
 
-test("the empty page offers Connect Kraken under Import, in place, and focus goes to the page after", async () => {
-  server.use(
-    http.post("/api/v1/investments/kraken", () =>
-      HttpResponse.json(
-        {
-          account: krakenAccount,
-          sync_run: run("kr1", "investments.kraken_sync", "queued"),
-        },
-        { status: 201 },
-      ),
-    ),
-    http.get("/api/v1/jobs/runs/:id", () =>
-      HttpResponse.json(run("kr1", "investments.kraken_sync", "running")),
-    ),
-  );
-  const user = renderPage(overviewFixture({ groups: [], split: [] }));
-  const connect = await screen.findByRole("button", { name: "Connect Kraken" });
-  const buttons = connect.parentElement!;
+test("the empty page offers Connect Kraken under Import, a link to the Kraken card on Integrations", async () => {
+  renderPage(overviewFixture({ groups: [], split: [] }));
+  const connect = await screen.findByRole("link", { name: "Connect Kraken" });
+  expect(connect).toHaveAttribute("href", "/admin/integrations?kraken=connect");
+  expect(connect).not.toHaveClass("bg-primary");
+  const actions = connect.parentElement!;
   expect(
-    within(buttons)
-      .getAllByRole("button")
-      .map((b) => b.textContent),
+    [...actions.querySelectorAll("a, button")].map((b) => b.textContent),
   ).toEqual(["Trade", "Import", "Connect Kraken"]);
-  await user.click(connect);
-  const dialog = await screen.findByRole("dialog", { name: "Connect Kraken" });
-  await user.type(within(dialog).getByLabelText("API key"), "TestKey0000");
-  await user.type(within(dialog).getByLabelText("Private key"), "dGVzdA==");
-  await user.click(within(dialog).getByRole("button", { name: "Connect" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  await waitFor(() =>
-    expect(
-      screen.getByRole("heading", { name: "Investments", level: 1 }),
-    ).toHaveFocus(),
-  );
-  // Its first sync is on its way: the button says so until the coins arrive.
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Connect Kraken" }),
-    ).toHaveAttribute("aria-busy", "true"),
-  );
+  // Connecting has one home: no form or dialog here.
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("API key")).not.toBeInTheDocument();
 });
 
 test("a refused key isn't synced by the ↻, so its label doesn't name Kraken", async () => {

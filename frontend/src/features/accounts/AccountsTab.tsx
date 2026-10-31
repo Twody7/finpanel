@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { KeyRound, Landmark, Plus } from "lucide-react";
+import { Landmark, Plus } from "lucide-react";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
@@ -12,17 +12,11 @@ import { AppLink } from "@/app/AppLink";
 import { useAccountRoles, usePlanSettings } from "@/features/plan/api";
 import { AccountsList } from "./AccountsList";
 import { visibleConnections } from "./status";
-import {
-  ACCOUNTS_HEADING_ID,
-  focusAccountsHeading,
-  focusKrakenHeading,
-} from "./focus";
-import { isExchange, type JobRun, type KrakenConnected } from "./kraken";
+import { ACCOUNTS_HEADING_ID, focusAccountsHeading } from "./focus";
 import { accountsToOffer } from "./newAccounts";
 import { NewAccountsPanel } from "./NewAccountsPanel";
 import { ArchivedAccounts } from "./ArchivedAccounts";
 import { ConnectDialog } from "./ConnectDialog";
-import { ConnectKrakenDialog } from "./ConnectKrakenDialog";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
 import { ReturnPanel } from "./ReturnPanel";
@@ -44,24 +38,21 @@ const withAdded = (prev: string[], ids: string[]) => [
 ];
 
 /**
- * `?<param>=<id>` opens something for that account once the list has loaded, then leaves the
- * URL, as a bank return's params do: `?account=` (Admin → Monthly plan's "Change on Accounts")
- * its settings, `?replaceKey=` (a refused Kraken key's notice, Investments' header) the key
- * dialog. An id that isn't an active account (archived, deleted, mistyped) opens nothing and
- * says so.
+ * `?account=<id>` (Admin → Monthly plan's "Change on Accounts", a new Kraken account's "Open in
+ * Accounts") opens that account's settings once the list has loaded, then leaves the URL, as a
+ * bank return's params do. An id that isn't an active account (archived, deleted, mistyped)
+ * opens nothing and says so.
  */
 function useAccountLink(
-  param: "account" | "replaceKey",
   accounts: Account[] | undefined,
   open: (account: Account) => void,
-  fits: (account: Account) => boolean = () => true,
 ) {
   const { t } = useTranslation();
   const toast = useToast();
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
   const handled = useRef<string | null>(null);
-  const id = typeof search[param] === "string" ? search[param] : undefined;
+  const id = typeof search.account === "string" ? search.account : undefined;
   useEffect(() => {
     if (!id) {
       handled.current = null;
@@ -69,32 +60,23 @@ function useAccountLink(
     }
     if (!accounts || handled.current === id) return;
     handled.current = id;
-    const target = accounts.find(
-      (a) => a.id === id && !a.archived_at && fits(a),
-    );
+    const target = accounts.find((a) => a.id === id && !a.archived_at);
     if (target) open(target);
     else toast.push({ kind: "info", message: t("accounts.deepLinkMissing") });
     void navigate({
       to: ".",
       search: (old: Record<string, unknown>) => ({
         ...old,
-        [param]: undefined,
+        account: undefined,
       }),
       replace: true,
     });
-    // `fits` is a filter written inline by the caller: its identity says nothing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, accounts, open, toast, t, navigate, param]);
+  }, [id, accounts, open, toast, t, navigate]);
 }
 
 export function AccountsTab() {
   const { t } = useTranslation();
   const [connectOpen, setConnectOpen] = useState(false);
-  const [krakenOpen, setKrakenOpen] = useState(false);
-  // The Kraken account whose key is being replaced (or connected again).
-  const [rekeying, setRekeying] = useState<Account | null>(null);
-  // The Kraken account just connected, picked out until the tab is left.
-  const [krakenNew, setKrakenNew] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
   // Opened from a link: there is no opener on this tab to give focus back to.
@@ -111,8 +93,7 @@ export function AccountsTab() {
     setManaging(account);
     setLinkedOpen(true);
   }, []);
-  useAccountLink("account", accounts.data, openLinked);
-  useAccountLink("replaceKey", accounts.data, setRekeying, isExchange);
+  useAccountLink(accounts.data, openLinked);
 
   // Accounts just added (by hand, or by the bank connection we just came back from) are
   // offered a role at once. Cleared by Done, and by leaving the tab; nothing is persisted.
@@ -149,53 +130,6 @@ export function AccountsTab() {
   const canEverSync = syncableAccounts(accounts.data ?? []).length > 0;
   const blockedReason = useSyncAllBlockedReason(accounts.data ?? []);
 
-  const krakenButton = (
-    <Button
-      variant="secondary"
-      icon={<KeyRound aria-hidden="true" className="h-4 w-4" />}
-      onClick={() => setKrakenOpen(true)}
-    >
-      {t("accounts.kraken.connect")}
-    </Button>
-  );
-
-  // The first sync is queued, not done: the row says Syncing until it ends, and Sync all
-  // follows it too. Its end goes unsaid when clean ("Kraken connected" was said).
-  function follow(account: Pick<Account, "id" | "display_name">, run: JobRun) {
-    tracking.start(
-      [
-        {
-          accountId: account.id,
-          runId: run.id,
-          name: account.display_name,
-          exchange: true,
-        },
-      ],
-      [],
-      { quiet: true },
-    );
-  }
-
-  function connected(out: KrakenConnected) {
-    setKrakenOpen(false);
-    follow(out.account, out.sync_run);
-    setKrakenNew(out.account.id);
-    // Offered a role at once, like an account added by hand; the panel takes focus.
-    setOffered((prev) => withAdded(prev, [out.account.id]));
-    setOfferFocus((n) => n + 1);
-  }
-
-  function replaced(
-    account: Pick<Account, "id" | "display_name">,
-    run: JobRun,
-  ) {
-    setRekeying(null);
-    setKrakenOpen(false);
-    follow(account, run);
-    // The button that opened it may be gone (the refused key's alert): the card's heading.
-    focusKrakenHeading(account.id);
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <SectionHeader
@@ -229,8 +163,6 @@ export function AccountsTab() {
               >
                 {t("accounts.addManual")}
               </Button>
-              {/* Kraken needs no Enable Banking: offered whether or not it is set up. */}
-              {krakenButton}
               {configured && (
                 <Button
                   icon={<Landmark aria-hidden="true" className="h-4 w-4" />}
@@ -288,7 +220,6 @@ export function AccountsTab() {
               <Button variant="secondary" onClick={() => setManualOpen(true)}>
                 {t("accounts.addManual")}
               </Button>
-              {krakenButton}
               <AppLink
                 to="/admin/integrations"
                 className={buttonClass("primary")}
@@ -310,7 +241,6 @@ export function AccountsTab() {
               <Button variant="secondary" onClick={() => setManualOpen(true)}>
                 {t("accounts.addManual")}
               </Button>
-              {krakenButton}
               <Button onClick={() => setConnectOpen(true)}>
                 {t("accounts.connect")}
               </Button>
@@ -322,9 +252,7 @@ export function AccountsTab() {
       {!loading && hasAnything && (
         <AccountsList
           onManage={setManaging}
-          onReplaceKey={setRekeying}
           highlightConnectionId={connectedId}
-          highlightAccountId={krakenNew}
           tracking={tracking}
         />
       )}
@@ -337,23 +265,6 @@ export function AccountsTab() {
       {!loading && <ArchivedAccounts />}
 
       <ConnectDialog open={connectOpen} onClose={() => setConnectOpen(false)} />
-      {krakenOpen && (
-        <ConnectKrakenDialog
-          mode="connect"
-          onClose={() => setKrakenOpen(false)}
-          onConnected={connected}
-          onReplaced={replaced}
-        />
-      )}
-      {rekeying && (
-        <ConnectKrakenDialog
-          key={rekeying.id}
-          mode="replace"
-          account={rekeying}
-          onClose={() => setRekeying(null)}
-          onReplaced={replaced}
-        />
-      )}
       <ManualAccountDialog
         open={manualOpen}
         onClose={() => setManualOpen(false)}
