@@ -72,6 +72,25 @@ function Page({
         </button>
       )}
       {entry && (
+        <>
+          <input aria-label="The key field" />
+          <button
+            type="button"
+            onClick={() =>
+              guide.closeGuide({
+                then: () => {
+                  const field = screen.getByLabelText("The key field");
+                  field.scrollIntoView({ block: "center" });
+                  field.focus({ preventScroll: true });
+                },
+              })
+            }
+          >
+            Close and go to the field
+          </button>
+        </>
+      )}
+      {entry && (
         <button
           type="button"
           data-guide-entry="coingecko"
@@ -493,8 +512,126 @@ describe("docked", () => {
   });
 });
 
+/**
+ * A page that scrolls: the window's scroll as jsdom lacks it, and a log of every scroll
+ * (the window's, and an element brought into view, by its name) in the order they happen.
+ */
+function scrollable() {
+  let y = 0;
+  const log: string[] = [];
+  const own = Object.getOwnPropertyDescriptor(window, "scrollY");
+  Object.defineProperty(window, "scrollY", {
+    configurable: true,
+    get: () => y,
+  });
+  vi.spyOn(window, "scrollTo").mockImplementation(((
+    a?: ScrollToOptions | number,
+    b?: number,
+  ) => {
+    y = typeof a === "object" ? (a.top ?? y) : (b ?? y);
+    log.push(`scrollTo ${y}`);
+  }) as typeof window.scrollTo);
+  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+    this: Element,
+  ) {
+    log.push(
+      `intoView ${this.getAttribute("aria-label") ?? this.textContent ?? ""}`.trim(),
+    );
+  });
+  return {
+    y: () => y,
+    /** The person scrolls there. */
+    scroll: (to: number) => {
+      y = to;
+    },
+    log,
+    restore: () => {
+      if (own) Object.defineProperty(window, "scrollY", own);
+    },
+  };
+}
+
 describe("as a sheet", () => {
   beforeEach(() => viewport(false));
+
+  describe("the page under it stays where it was", () => {
+    let page: ReturnType<typeof scrollable>;
+    beforeEach(() => {
+      page = scrollable();
+    });
+    afterEach(() => page.restore());
+
+    /** Opens the sheet from the page's entry, once its history entry is in. */
+    async function openSheet() {
+      const user = userEvent.setup();
+      const view = setup(INTEGRATIONS);
+      const entry = await screen.findByRole("button", {
+        name: "Set up step by step",
+      });
+      // Down the page, where the card is.
+      page.scroll(1800);
+      page.log.length = 0;
+      await user.click(entry);
+      await waitFor(() => expect(sheetMark(view.router)).toBe(true));
+      return { user, ...view };
+    }
+
+    test("closing it with × brings the page back, then its button into view, focused", async () => {
+      const { user, router } = await openSheet();
+      // The router scrolled to the top as the sheet's entry came in; the page went back.
+      expect(page.log).toContain("scrollTo 0");
+      expect(page.y()).toBe(1800);
+      page.log.length = 0;
+
+      await user.click(screen.getByRole("button", { name: "Close the guide" }));
+      await waitFor(() =>
+        expect(router.state.location.state.__TSR_index).toBe(0),
+      );
+      await waitFor(() =>
+        expect(page.log.at(-1)).toBe("intoView Set up step by step"),
+      );
+      expect(page.y()).toBe(1800);
+      expect(
+        screen.getByRole("button", { name: "Set up step by step" }),
+      ).toHaveFocus();
+      // Taking the entry away scrolled to the top again, before the page went back.
+      expect(page.log.indexOf("scrollTo 0")).toBeGreaterThanOrEqual(0);
+      expect(page.log.lastIndexOf("scrollTo 1800")).toBeGreaterThan(
+        page.log.lastIndexOf("scrollTo 0"),
+      );
+    });
+
+    test("a close that goes to a field lands there last, once the entry is gone", async () => {
+      const { user, router } = await openSheet();
+      page.log.length = 0;
+      await user.click(
+        screen.getByRole("button", { name: "Close and go to the field" }),
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByLabelText("The key field")).toHaveFocus(),
+      );
+      expect(router.state.location.state.__TSR_index).toBe(0);
+      expect(page.log.at(-1)).toBe("intoView The key field");
+      expect(page.log.lastIndexOf("scrollTo 0")).toBeLessThan(
+        page.log.lastIndexOf("intoView The key field"),
+      );
+    });
+
+    test("Back closes it with the page where it was, and focus on its button", async () => {
+      const { router } = await openSheet();
+      act(() => router.history.back());
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Set up step by step" }),
+        ).toHaveFocus(),
+      );
+      expect(page.y()).toBe(1800);
+    });
+  });
 
   test("the browser's Back closes the sheet and stays on the page", async () => {
     const user = userEvent.setup();

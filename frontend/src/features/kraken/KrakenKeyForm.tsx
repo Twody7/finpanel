@@ -183,7 +183,7 @@ export function KrakenKeyForm(props: Props) {
   }, []);
   useEffect(() => {
     if (!revealRequest) return;
-    // Two frames on, once the card's layout has settled (its guide opening or closing).
+    // Two frames on, once the card's layout has settled (its lines and the form in place).
     let id = requestAnimationFrame(() => {
       id = requestAnimationFrame(() => {
         formRef.current?.scrollIntoView?.({ block: "center" });

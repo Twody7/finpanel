@@ -1,6 +1,4 @@
-import type { ShortGuideId } from "@/app/guide";
-import { KRAKEN_SHORT_GUIDE } from "@/features/kraken/krakenGuide/steps";
-import type { ShortGuide } from "@/shared/guide/types";
+import type { ShortGuide, ShortGuideId } from "@/shared/guide/types";
 
 /** A setting's field (SettingField's id), where "Go to the key field" lands. */
 const settingField = (key: string) => () =>
@@ -28,9 +26,8 @@ function keyGuide(
   };
 }
 
-/** The guides shown whole in the side panel (`ShortGuidePanel`), by their id. */
-export const SHORT_GUIDES: Record<ShortGuideId, ShortGuide> = {
-  kraken: KRAKEN_SHORT_GUIDE,
+/** The API keys' guides on the Integrations tab (Kraken's is the Kraken card's). */
+export const KEY_GUIDES = {
   "alpha-vantage": keyGuide(
     "alpha-vantage",
     "settings.guide.pricing.alpha_vantage",
@@ -46,4 +43,4 @@ export const SHORT_GUIDES: Record<ShortGuideId, ShortGuide> = {
     "settings.guide.search.brave",
     "search.brave_api_key",
   ),
-};
+} satisfies Partial<Record<ShortGuideId, ShortGuide>>;

@@ -16,10 +16,10 @@ import {
   DISCLOSURE_BODY,
   DISCLOSURE_SUMMARY,
   DisclosureChevron,
-  ExternalGuideLink,
 } from "@/features/settings/SettingGuide";
+import { ExternalGuideLink } from "@/shared/guide/ExternalGuideLink";
 import { Question } from "@/features/settings/ebGuide/EndMatter";
-import { GuideScreenshot } from "@/features/settings/ebGuide/GuideScreenshot";
+import { GuideScreenshot } from "@/shared/guide/GuideScreenshot";
 import {
   BlockHeading,
   DoneWhen,
@@ -158,10 +158,9 @@ export function GdriveGuide({ stepId, setStep, footerEl }: Props) {
       focusClientIdField();
       return;
     }
-    // The sheet covers the card: close it (focus goes to the field, not back to the
-    // opener), then focus once the page is usable again.
-    closeGuide({ returnFocus: false });
-    setTimeout(focusClientIdField, 0);
+    // The sheet covers the card: close it, then focus the field once the page has settled
+    // (the sheet's history entry gone, the page back where it was).
+    closeGuide({ then: focusClientIdField });
   }
 
   const month = new Intl.DateTimeFormat(displayLocale(i18n.language, locale), {

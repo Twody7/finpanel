@@ -911,8 +911,7 @@
       "close": "Close the guide",
       "goToField": "Go to the key field",
       "full": "Full guide",
-      "shotMissing": "Screenshot not available",
-      "then": ", then"
+      "shotMissing": "Screenshot not available"
     },
     "ebGuide": {
       "card": {
@@ -954,7 +953,6 @@
       "openEbHintWide": "It opens in its own window, on the left. Keep this guide on the right.",
       "openEbHintNarrow": "It opens in a new tab. Come back to this tab to copy each value.",
       "phoneTip": "Easier on a computer, with Enable Banking and finpanel side by side.",
-      "enlarge": "Enlarge screenshot: {{alt}}",
       "shotMissing": "Screenshot not available yet. Look for the labels in quotes.",
       "screensAsOf": "Enable Banking's screens as of {{month}}. If a screen looks different, look for the labels in quotes.",
       "onGithub": "Read this guide on GitHub",
@@ -1782,6 +1780,11 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the text and copy it by hand."
+  },
+  "guide": {
+    "then": ", then",
+    "stepList": "Setup steps",
+    "enlarge": "Enlarge screenshot: {{alt}}"
   },
   "expenses": {
     "empty": {
@@ -2861,7 +2864,6 @@
         "full": "Full guide",
         "enlarge": "Enlarge: {{alt}}",
         "missing": "Screenshot not available",
-        "then": ", then",
         "download": "download icon",
         "xtb": {
           "1": "<b>Account history</b><sep/><b>Export</b>",

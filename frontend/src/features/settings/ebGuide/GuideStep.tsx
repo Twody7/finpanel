@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Circle } from "lucide-react";
 import { EB_LABELS } from "./ebLabels";
-import { GuideScreenshot } from "./GuideScreenshot";
+import { EbScreenshot } from "./EbScreenshot";
 import type { Env, Shot } from "./steps";
 
 /**
@@ -111,7 +111,7 @@ export function GuideStep({
       )}
       {extra}
       {shots.map((s) => (
-        <GuideScreenshot key={s.file} shot={s} />
+        <EbScreenshot key={s.file} shot={s} />
       ))}
       {doneWhen}
     </section>

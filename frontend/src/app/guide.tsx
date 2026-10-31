@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentType,
+  type MutableRefObject,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -17,12 +18,12 @@ import { SIDE_PANEL_DOCKED, type SidePanelHandle } from "@/shared/ui/SidePanel";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { GdriveGuidePanel } from "@/features/gdrive/guide/GdriveGuidePanel";
 import { EbGuidePanel } from "@/features/settings/ebGuide/EbGuidePanel";
-import { SHORT_GUIDES } from "@/features/settings/shortGuides";
 import { ShortGuidePanel } from "@/shared/guide/ShortGuidePanel";
+import type { ShortGuideId } from "@/shared/guide/types";
+import { SHORT_GUIDES } from "./shortGuides";
 import { GUIDE_SIGN_OUT_EVENT } from "./guideSignOut";
 
-/** The short guides, shown whole in the panel (`ShortGuidePanel`, `SHORT_GUIDES`). */
-export type ShortGuideId = "kraken" | "alpha-vantage" | "coingecko" | "brave";
+export type { ShortGuideId };
 
 /** The guides that open in the side panel. */
 export type GuideId = "enable-banking" | "google-drive" | ShortGuideId;
@@ -109,9 +110,11 @@ export type GuideApi = GuideState & {
   openGuide: (id: GuideId, opts?: { step?: string }) => void;
   /**
    * Closes the panel; the guide and its step are kept. Focus goes back to where it was
-   * opened from, unless `returnFocus: false` (the caller moves it, e.g. to a field).
+   * opened from, unless `returnFocus: false` (the caller moves it), or `then` is given: it
+   * runs once the page has settled (as a sheet, once its history entry is gone and the page
+   * is back where it was), to move the focus itself, e.g. to a field.
    */
-  closeGuide: (opts?: { returnFocus?: boolean }) => void;
+  closeGuide: (opts?: { returnFocus?: boolean; then?: () => void }) => void;
   setStep: (step: string) => void;
   /** Moves focus into the open panel. */
   focusGuide: () => void;
@@ -120,6 +123,13 @@ export type GuideApi = GuideState & {
 type Internal = GuideApi & {
   panelRef: RefObject<SidePanelHandle>;
   returnFocus: RefObject<boolean>;
+  /** `closeGuide`'s `then`, until it has run. */
+  afterClose: MutableRefObject<(() => void) | null>;
+  /**
+   * True while GuideRouteSync takes the sheet's history entry away: it runs `afterClose`
+   * once the page has settled, not the provider at the close.
+   */
+  settling: MutableRefObject<boolean>;
   /** The page being shown, stored with the state (GuideRouteSync reports it). */
   setPathname: (path: string) => void;
   /**
@@ -222,6 +232,8 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const docked = useMediaQuery(SIDE_PANEL_DOCKED);
   const panelRef = useRef<SidePanelHandle>(null);
   const returnFocus = useRef(true);
+  const afterClose = useRef<(() => void) | null>(null);
+  const settling = useRef(false);
   const [focusRequest, setFocusRequest] = useState(0);
 
   useEffect(() => {
@@ -244,6 +256,16 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     window.addEventListener(GUIDE_SIGN_OUT_EVENT, signedOut);
     return () => window.removeEventListener(GUIDE_SIGN_OUT_EVENT, signedOut);
   }, []);
+
+  // Once closed: a `then` runs now, with the panel gone, unless the sheet's history entry is
+  // being taken away (GuideRouteSync runs it once that has settled). Child effects run first,
+  // so GuideRouteSync has said so by now.
+  useEffect(() => {
+    if (state.open || settling.current) return;
+    const then = afterClose.current;
+    afterClose.current = null;
+    then?.();
+  }, [state.open]);
 
   // After the render that opened or moved the panel, so the element exists.
   useLayoutEffect(() => {
@@ -275,7 +297,12 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     [router],
   );
   const closeGuide = useCallback<GuideApi["closeGuide"]>((opts) => {
-    returnFocus.current = opts?.returnFocus ?? true;
+    if (!current.current.open) {
+      opts?.then?.();
+      return;
+    }
+    returnFocus.current = opts?.then ? false : (opts?.returnFocus ?? true);
+    afterClose.current = opts?.then ?? null;
     setState((prev) => (prev.open ? { ...prev, open: false } : prev));
   }, []);
   const setStep = useCallback(
@@ -294,6 +321,8 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       focusGuide,
       panelRef,
       returnFocus,
+      afterClose,
+      settling,
       setPathname,
       here,
     }),
@@ -378,11 +407,22 @@ const SHEET_MARK = "guideSheet";
  *   only removed;
  * - while it is a full-screen sheet, the panel adds a history entry, so the browser's Back
  *   closes the sheet instead of leaving the page. Closing it any other way takes that entry
- *   away again.
+ *   away again. The router scrolls to the top on every move through history: the page under
+ *   the sheet is put back where it was after each one, and once the entry is gone, the focus
+ *   is brought into view (the button that opened the sheet), or `closeGuide`'s `then` runs
+ *   (a field to go to): last, so nothing scrolls it away after.
  */
 export function GuideRouteSync() {
-  const { open, guideId, docked, openGuide, closeGuide, setPathname } =
-    useInternal();
+  const {
+    open,
+    guideId,
+    docked,
+    openGuide,
+    closeGuide,
+    setPathname,
+    afterClose,
+    settling,
+  } = useInternal();
   const router = useRouter();
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
@@ -425,6 +465,62 @@ export function GuideRouteSync() {
   // up in the router's location (until it does, the location still reads the old entry).
   const mark = useRef<number | null>(null);
   const pending = useRef(false);
+
+  // While the sheet's entry is in history: stops putting the page back after each render.
+  const keeping = useRef<(() => void) | null>(null);
+  const fallback = useRef<ReturnType<typeof setTimeout>>();
+  // The sheet's entry is gone and the page is back where it was: the focus comes into view,
+  // or the closer's `then` moves it.
+  const settle = useCallback(() => {
+    keeping.current?.();
+    keeping.current = null;
+    clearTimeout(fallback.current);
+    settling.current = false;
+    const then = afterClose.current;
+    afterClose.current = null;
+    if (then) return then();
+    const focused = document.activeElement;
+    // Still in the panel (it is docked now, or Back's close is yet to land): it is in view.
+    if (
+      focused instanceof HTMLElement &&
+      focused !== document.body &&
+      !focused.closest("aside, dialog")
+    )
+      focused.scrollIntoView({ block: "nearest" });
+  }, [afterClose, settling]);
+  /**
+   * Keeps the page where it is now through the moves to come on `page`, until one lands
+   * below `entryIndex` (the sheet's entry is gone): then it settles. Leaving the page ends it.
+   */
+  const keep = useCallback(
+    (page: string, entryIndex: number) => {
+      keeping.current?.();
+      const x = window.scrollX;
+      const y = window.scrollY;
+      // After the router's own handler (subscribed when it was made), in the same event.
+      const stop = router.subscribe("onRendered", (event) => {
+        const to = event.toLocation;
+        if (to.pathname !== page) {
+          stop();
+          if (keeping.current === stop) keeping.current = null;
+          return;
+        }
+        if (window.scrollX !== x || window.scrollY !== y) window.scrollTo(x, y);
+        const at = (to.state as { __TSR_index?: number }).__TSR_index;
+        if (typeof at === "number" && at < entryIndex) settle();
+      });
+      keeping.current = stop;
+    },
+    [router, settle],
+  );
+  useEffect(
+    () => () => {
+      keeping.current?.();
+      clearTimeout(fallback.current);
+    },
+    [],
+  );
+
   useEffect(() => {
     // Wait for the entry parameters to be gone, or the added entry would carry them.
     if (entry !== undefined) return;
@@ -435,6 +531,11 @@ export function GuideRouteSync() {
       // so this changes nothing on screen.
       if (!sheet) {
         mark.current = null;
+        if (!keeping.current) keep(pathname, index);
+        // The provider leaves `then` to settle(); should the move never render, it still runs.
+        settling.current = true;
+        clearTimeout(fallback.current);
+        fallback.current = setTimeout(settle, 1000);
         router.history.back();
       }
       return;
@@ -451,6 +552,7 @@ export function GuideRouteSync() {
     if (mark.current === null) {
       pending.current = true;
       mark.current = index + 1;
+      keep(pathname, index + 1);
       router.history.push(href, { [SHEET_MARK]: true });
     } else if (index < mark.current) {
       // Back went past the sheet's entry.
@@ -458,7 +560,19 @@ export function GuideRouteSync() {
       closeGuide();
     }
     // Above the mark: a move that stayed on the guide's page.
-  }, [entry, marked, sheet, index, href, router, closeGuide]);
+  }, [
+    entry,
+    marked,
+    sheet,
+    index,
+    href,
+    pathname,
+    router,
+    closeGuide,
+    keep,
+    settle,
+    settling,
+  ]);
 
   return null;
 }

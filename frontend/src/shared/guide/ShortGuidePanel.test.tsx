@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GuidePanelHost, type ShortGuideId } from "@/app/guide";
-import { SHORT_GUIDES } from "@/features/settings/shortGuides";
+import { SHORT_GUIDES } from "@/app/shortGuides";
 import { TestProviders } from "@/test/providers";
 import { ShortGuideButton } from "./ShortGuideButton";
 
@@ -41,7 +41,7 @@ test("every step at once, numbered, in the copy's words; no Next, no footer", as
     "Set up CoinGecko: step by step",
     "Set up CoinGecko",
   );
-  const steps = within(panel).getByRole("list");
+  const steps = within(panel).getByRole("list", { name: "Setup steps" });
   expect(steps.tagName).toBe("OL");
   const items = within(steps).getAllByRole("listitem");
   // The disc is for the eye (the list numbers them); the words follow.

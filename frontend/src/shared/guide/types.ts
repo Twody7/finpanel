@@ -1,5 +1,3 @@
-import type { ShortGuideId } from "@/app/guide";
-
 /**
  * A short guide's steps and the screenshots they carry: the broker import's "How to export"
  * (in its dialog) and the side panel's short guides (`ShortGuide`) are built from them.
@@ -28,6 +26,9 @@ export const guideShot = (
   focus: GuideShot["focus"],
   capturedOn: string,
 ): GuideShot => ({ file: `${file}.webp`, width, height, capturedOn, focus });
+
+/** The short guides, shown whole in the side panel (`ShortGuidePanel`). */
+export type ShortGuideId = "kraken" | "alpha-vantage" | "coingecko" | "brave";
 
 /**
  * A short setup guide shown whole in the side panel (`ShortGuidePanel`): Kraken's and the

@@ -18,7 +18,9 @@ import {
   progressActions,
   useEbGuideProgress,
 } from "./ebGuide/useEbGuideProgress";
-import { useGuide, type ShortGuideId } from "@/app/guide";
+import { useGuide } from "@/app/guide";
+import type { ShortGuide } from "@/shared/guide/types";
+import { KEY_GUIDES } from "./shortGuides";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
@@ -33,21 +35,21 @@ import { errorMessage } from "@/shared/api/errorMessage";
 // Google Drive's (client ID, secret, connection) by GoogleDriveCard.
 const FIELD_GUIDES: Record<
   string,
-  { i18nKey: string; guide: ShortGuideId; provider?: ProviderId }
+  { i18nKey: string; guide: ShortGuide; provider?: ProviderId }
 > = {
   "pricing.alpha_vantage.api_key": {
     i18nKey: "settings.guide.pricing.alpha_vantage",
-    guide: "alpha-vantage",
+    guide: KEY_GUIDES["alpha-vantage"],
     provider: "alpha_vantage",
   },
   "pricing.coingecko.api_key": {
     i18nKey: "settings.guide.pricing.coingecko",
-    guide: "coingecko",
+    guide: KEY_GUIDES.coingecko,
     provider: "coingecko",
   },
   "search.brave_api_key": {
     i18nKey: "settings.guide.search.brave",
-    guide: "brave",
+    guide: KEY_GUIDES.brave,
     provider: "brave",
   },
 };

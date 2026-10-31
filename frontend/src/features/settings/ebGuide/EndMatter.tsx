@@ -9,9 +9,9 @@ import {
   DISCLOSURE_BODY,
   DISCLOSURE_SUMMARY,
   DisclosureChevron,
-  ExternalGuideLink,
 } from "../SettingGuide";
-import { GuideScreenshot } from "./GuideScreenshot";
+import { ExternalGuideLink } from "@/shared/guide/ExternalGuideLink";
+import { EbScreenshot } from "./EbScreenshot";
 import { useEbCopy } from "./GuideStep";
 import { ALL_SHOTS, DOCS_BASE, TROUBLESHOOT_SHOTS } from "./steps";
 import type { EbGuideStatus } from "./useEbGuideStatus";
@@ -52,7 +52,7 @@ export const Troubleshoot = forwardRef<
             <p>{ebt("troubleshoot.redirect.a")}</p>
             <RedirectUrl />
             {TROUBLESHOOT_SHOTS.map((s) => (
-              <GuideScreenshot key={s.file} shot={s} />
+              <EbScreenshot key={s.file} shot={s} />
             ))}
           </Question>
           <Question q={ebt("troubleshoot.auth.q")}>

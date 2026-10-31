@@ -1,10 +1,9 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, ExternalLink } from "lucide-react";
-import type { ShortGuideId } from "@/app/guide";
+import { ChevronRight } from "lucide-react";
+import { ExternalGuideLink } from "@/shared/guide/ExternalGuideLink";
 import { ShortGuideButton } from "@/shared/guide/ShortGuideButton";
+import type { ShortGuide } from "@/shared/guide/types";
 import { ProviderHeader, type ProviderId } from "./ProviderIcon";
-import { SHORT_GUIDES } from "./shortGuides";
 
 /**
  * The one disclosure look in the integration settings (the long guides' troubleshooting, the
@@ -25,48 +24,11 @@ export function DisclosureChevron() {
   );
 }
 
-/** A numbered setup step: the number in a small primary-subtle disc, the text beside it. */
-export function Step({ n, children }: { n: number; children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      {/* The <ol> already announces the position; the disc is for the eye. */}
-      <span
-        aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-semibold text-primary-subtle-text"
-      >
-        {n}
-      </span>
-      <div className="min-w-0 flex-1 pt-0.5">{children}</div>
-    </li>
-  );
-}
-
-/** An external link out to a provider's site, marked as leaving finpanel. */
-export function ExternalGuideLink({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="link inline-flex w-fit items-center gap-1"
-    >
-      {children}
-      <ExternalLink aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-    </a>
-  );
-}
-
 type Props = {
   /** i18n key prefix holding `${prefix}.intro` and `.link.text`, `.link.href`. */
   i18nKey: string;
   /** The short guide the card's button opens in the side panel. */
-  guide: ShortGuideId;
+  guide: ShortGuide;
   /** When set, an icon + provider name header is rendered above the intro. */
   provider?: ProviderId;
 };
@@ -88,7 +50,7 @@ export function SettingGuide({ i18nKey, guide, provider }: Props) {
       <ExternalGuideLink href={t(`${i18nKey}.link.href`)}>
         {t(`${i18nKey}.link.text`)}
       </ExternalGuideLink>
-      <ShortGuideButton guide={SHORT_GUIDES[guide]} className="mt-auto" />
+      <ShortGuideButton guide={guide} className="mt-auto" />
     </div>
   );
 }

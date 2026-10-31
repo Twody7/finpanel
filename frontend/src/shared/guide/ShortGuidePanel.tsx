@@ -1,10 +1,12 @@
 import { Trans, useTranslation } from "react-i18next";
 import { useGuide, type GuideContentProps } from "@/app/guide";
-import { GuideScreenshot } from "@/features/settings/ebGuide/GuideScreenshot";
-import { ExternalGuideLink, Step } from "@/features/settings/SettingGuide";
 import { Button } from "@/shared/ui/Button";
 import { SidePanel } from "@/shared/ui/SidePanel";
+import { ExternalGuideLink } from "./ExternalGuideLink";
+import { GuideScreenshot } from "./GuideScreenshot";
+import { Step } from "./Step";
 import type { ShortGuide } from "./types";
+import { useGuideComponents } from "./useGuideComponents";
 
 /**
  * A short setup guide in the side panel: all its steps at once, each a line of words with
@@ -19,28 +21,21 @@ export function ShortGuidePanel({
 }: GuideContentProps & { guide: ShortGuide }) {
   const { t } = useTranslation();
   const { closeGuide } = useGuide();
-  const components = {
-    b: <b className="font-medium" />,
-    sep: (
-      <span className="mx-1">
-        <span aria-hidden="true">›</span>
-        <span className="sr-only">{t("settings.shortGuide.then")}</span>
-      </span>
-    ),
-  };
+  const components = useGuideComponents();
   const last = guide.steps.length - 1;
 
   function goToField() {
     // No field on the page (a key already saved): back to the button that opened the guide.
     if (!guide.target()) return closeGuide();
-    // The sheet covers the field and the docked panel narrows the page: close first (focus
-    // goes to the field, not back to the opener), then land once the page has reflowed.
-    closeGuide({ returnFocus: false });
-    setTimeout(() => {
-      const field = guide.target();
-      field?.scrollIntoView?.({ block: "center" });
-      field?.focus();
-    }, 0);
+    // The sheet covers the field and the docked panel narrows the page: close first, then
+    // land on the field once the page has settled.
+    closeGuide({
+      then: () => {
+        const field = guide.target();
+        field?.scrollIntoView({ block: "center" });
+        field?.focus({ preventScroll: true });
+      },
+    });
   }
 
   return (
@@ -50,7 +45,11 @@ export function ShortGuidePanel({
       closeLabel={t("settings.shortGuide.close")}
     >
       <div className="flex flex-col gap-5 text-sm">
-        <ol role="list" className="flex flex-col gap-5">
+        <ol
+          role="list"
+          aria-label={t("guide.stepList")}
+          className="flex flex-col gap-5"
+        >
           {guide.steps.map((step, i) => (
             <Step key={i} n={i + 1}>
               <div className="flex flex-col gap-3">
@@ -69,8 +68,8 @@ export function ShortGuidePanel({
                   <GuideScreenshot
                     key={shot.file}
                     shot={shot}
-                    base={guide.shotsBase}
-                    alt={guide.altKey ? t(guide.altKey(shot)) : undefined}
+                    base={guide.shotsBase ?? ""}
+                    alt={guide.altKey ? t(guide.altKey(shot)) : ""}
                     missingText={t("settings.shortGuide.shotMissing")}
                     caption={false}
                   />

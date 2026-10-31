@@ -1,9 +1,10 @@
 import { useId, useState, type ReactElement, type ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { Trans } from "react-i18next";
 import { ChevronRight } from "lucide-react";
-import { ExternalGuideLink } from "@/features/settings/SettingGuide";
+import { ExternalGuideLink } from "./ExternalGuideLink";
 import { Button } from "@/shared/ui/Button";
 import { ShotThumb } from "./ShotThumb";
+import { useGuideComponents } from "./useGuideComponents";
 import type { GuideShot, GuideStep } from "./types";
 
 /**
@@ -23,8 +24,7 @@ export function StepGuide({
   shotsBase,
   altKey,
   lead,
-  defaultOpen = false,
-  components: extra = {},
+  components: extra,
 }: {
   /** The toggle's label ("How to export"). */
   toggle: string;
@@ -37,22 +37,11 @@ export function StepGuide({
   altKey: (shot: GuideShot) => string;
   /** A muted line before the steps. */
   lead?: ReactNode;
-  defaultOpen?: boolean;
   components?: Record<string, ReactElement>;
 }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
   const panelId = useId();
-  const components = {
-    b: <b className="font-medium text-text" />,
-    sep: (
-      <span className="mx-1">
-        <span aria-hidden="true">›</span>
-        <span className="sr-only">{t("investments.import.guide.then")}</span>
-      </span>
-    ),
-    ...extra,
-  };
+  const components = useGuideComponents(extra);
 
   return (
     <div className="flex flex-col gap-3">
