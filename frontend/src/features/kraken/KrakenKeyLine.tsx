@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { KeyRound, Unplug } from "lucide-react";
+import { KeyRound, Trash2, Unplug } from "lucide-react";
 import { useLocale } from "@/features/household/useLocale";
 import type { Account } from "@/features/accounts/useAccounts";
 import { formatDate, formatRelative } from "@/shared/format";
@@ -32,6 +32,7 @@ export function KrakenKeyLine({
   disabled,
   onPutKey,
   onDisconnect,
+  onDelete,
   children,
 }: {
   account: Account;
@@ -43,6 +44,8 @@ export function KrakenKeyLine({
   disabled: boolean;
   onPutKey: () => void;
   onDisconnect: () => void;
+  /** A disconnected line's Delete account: the account's own delete. */
+  onDelete: () => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -114,12 +117,18 @@ export function KrakenKeyLine({
         {!editing && (
           <div className="flex shrink-0 flex-wrap justify-end gap-2">
             {revoked ? (
-              // The inner slot stays, empty, so Connect again sits where Replace key does.
-              <span aria-hidden="true" className="invisible">
-                <Button variant="danger-outline" size="sm" tabIndex={-1}>
-                  {t("accounts.connection.disconnect")}
-                </Button>
-              </span>
+              // No key left to disconnect: the inner slot deletes the account instead, and
+              // Connect again stays where Replace key is.
+              <Button
+                variant="danger-outline"
+                size="sm"
+                icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
+                aria-label={t("accounts.kraken.deleteAccountNamed", { name })}
+                disabled={disabled}
+                onClick={onDelete}
+              >
+                {t("accounts.kraken.deleteAccount")}
+              </Button>
             ) : (
               <Button
                 variant="danger-outline"

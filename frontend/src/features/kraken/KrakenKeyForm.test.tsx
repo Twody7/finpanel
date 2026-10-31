@@ -484,13 +484,14 @@ test("a line says the key's state, with Disconnect inside and the key's button o
   expect(
     within(disconnected).getByText("Coins kept at last units"),
   ).toBeInTheDocument();
-  // The outer slot only; the inner one is kept, empty, so the column doesn't jump.
-  expect(within(disconnected).getAllByRole("button")).toHaveLength(1);
-  expect(
-    within(disconnected).getByRole("button", {
-      name: "Connect again: Kraken 4",
-    }),
-  ).toBeInTheDocument();
+  // Delete in the inner slot (no key left to disconnect), Connect again outside.
+  const revokedButtons = within(disconnected).getAllByRole("button");
+  expect(revokedButtons.map((b) => b.getAttribute("aria-label"))).toEqual([
+    "Delete Kraken 4",
+    "Connect again: Kraken 4",
+  ]);
+  expect(revokedButtons[0]).toHaveTextContent("Delete account");
+  expect(revokedButtons[0]).toHaveClass("text-danger");
 });
 
 test("a refused key's line names the fix, opens its form under it, and PUTs to the same account", async () => {
@@ -858,7 +859,7 @@ test("Connect again on a disconnected line puts the new key on that same account
   );
 });
 
-test("Disconnect asks first, forgets only the key, and focus lands on Connect again", async () => {
+test("Disconnect asks what happens to the account; Keep, the default, forgets only the key, and focus lands on Connect again", async () => {
   let removed: string | null = null;
   const { user, list } = show([kraken]);
   server.use(
@@ -877,11 +878,29 @@ test("Disconnect asks first, forgets only the key, and focus lands on Connect ag
     name: "Disconnect Kraken from Kraken?",
   });
   expect(dialog).toHaveTextContent(
-    "finpanel forgets the key. The account and its coins stay, at their last units. Delete the key on Kraken too: Settings › Connections & API.",
+    "finpanel forgets the key. Delete it on Kraken too: Settings › Connections & API.",
   );
-  // No Keep/Delete choice here: deleting the account is Accounts' ⚙ › Delete.
-  expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+  const group = within(dialog).getByRole("radiogroup", {
+    name: "What happens to the account?",
+  });
+  const keep = within(group).getByRole("radio", {
+    name: /^Keep the account and its coins/,
+  });
+  expect(keep).toBeChecked();
+  await waitFor(() => expect(keep).toHaveFocus());
+  expect(group).toHaveTextContent(
+    "Stops updating. Coins stay counted at their last units.",
+  );
+  expect(group).toHaveTextContent(
+    "Its coins, their history and its cash go too.",
+  );
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  const confirm = within(dialog).getByRole("button", { name: "Disconnect" });
+  expect(cancel.compareDocumentPosition(confirm)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(confirm).toHaveClass("bg-danger");
+  await user.click(confirm);
   expect(
     await screen.findByText(
       "Disconnected from Kraken. Kraken keeps its coins.",
@@ -1182,4 +1201,125 @@ test("the lines span their column; only the form's fields are capped, like other
   expect(
     screen.getByRole("button", { name: "Replace key" }).closest(".max-w-xl"),
   ).toBeNull();
+});
+
+/** What deleting the account takes with it, as the server counts it. */
+const deletionImpact = () =>
+  http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+    HttpResponse.json({
+      account_id: params.id,
+      display_name: "Kraken",
+      items: [
+        { key: "holdings", count: 2 },
+        { key: "investment_entries", count: 5 },
+      ],
+    }),
+  );
+
+test("Disconnect's Delete choice lists what goes, asks for the name, deletes the account, and focus goes to the next line", async () => {
+  let removed: string | null = null;
+  let forgotten = false;
+  const second = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, list } = show([kraken, second]);
+  server.use(
+    deletionImpact(),
+    http.delete("/api/v1/accounts/:id", ({ request, params }) => {
+      removed = `${params.id as string}${new URL(request.url).search}`;
+      list.current = [second];
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete("/api/v1/investments/kraken/:id", () => {
+      forgotten = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Disconnect Kraken from Kraken",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("radio", {
+      name: /^Delete the account and its coins/,
+    }),
+  );
+  const confirm = within(dialog).getByRole("button", {
+    name: "Disconnect and delete",
+  });
+  expect(confirm).toHaveClass("bg-danger");
+  expect(confirm).toBeDisabled();
+  await within(dialog).findByText(/Deleting it also removes/);
+  const field = within(dialog).getByRole("textbox");
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.type(field, "Kraken 2");
+  expect(confirm).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, "kraken");
+  await user.click(confirm);
+  expect(
+    await screen.findByText("Disconnected and deleted Kraken."),
+  ).toBeInTheDocument();
+  // The account's own delete, which takes its key with it: no separate disconnect.
+  expect(removed).toBe("k1?confirm_name=kraken");
+  expect(forgotten).toBe(false);
+  await waitFor(() =>
+    expect(screen.getByText("Kraken 2", { selector: "p" })).toHaveFocus(),
+  );
+  expect(within(await lines()).getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("a disconnected line's Delete account opens the account's delete; with no line after it, focus goes to Add another key", async () => {
+  let removed: string | null = null;
+  const gone = {
+    ...kraken,
+    id: "k2",
+    display_name: "Old Kraken",
+    connection_status: "revoked",
+  };
+  const { user, list } = show([kraken, gone]);
+  server.use(
+    deletionImpact(),
+    http.delete("/api/v1/accounts/:id", ({ params }) => {
+      removed = params.id as string;
+      list.current = [kraken];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Delete Old Kraken" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Delete Old Kraken?",
+  });
+  await within(dialog).findByText(/Deleting it also removes/);
+  await user.type(within(dialog).getByRole("textbox"), "Old Kraken");
+  await user.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+  await waitFor(() => expect(removed).toBe("k2"));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add another key" }),
+    ).toHaveFocus(),
+  );
+});
+
+test("deleting the last Kraken account leaves the first form, focused on its API key field", async () => {
+  const gone = { ...kraken, connection_status: "revoked" };
+  const { user, list } = show([gone]);
+  server.use(
+    deletionImpact(),
+    http.delete("/api/v1/accounts/:id", () => {
+      list.current = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Delete Kraken" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(/Deleting it also removes/);
+  await user.type(within(dialog).getByRole("textbox"), "Kraken");
+  await user.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+  await form();
+  await waitFor(() => expect(keyField()).toHaveFocus());
 });

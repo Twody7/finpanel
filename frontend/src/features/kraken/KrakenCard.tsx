@@ -2,23 +2,22 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Lock, Plus } from "lucide-react";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
+import { DeleteAccountDialog } from "@/features/accounts/DeleteAccountDialog";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { ProviderIcon } from "@/features/settings/ProviderIcon";
-import { errorMessage } from "@/shared/api/errorMessage";
 import { ShortGuideButton } from "@/shared/guide/ShortGuideButton";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import {
   isExchange,
   KRAKEN_CARD_ID,
-  useKrakenMutations,
   type JobRun,
   type KrakenConnected,
 } from "./kraken";
+import { KrakenDisconnectDialog } from "./KrakenDisconnectDialog";
 import { KrakenKeyForm, type Rekeyed } from "./KrakenKeyForm";
 import { KrakenKeyLine, keyLineNameId, keyLinePutId } from "./KrakenKeyLine";
 import {
@@ -39,13 +38,13 @@ type Open =
  * only when asked for); on the right the lines, then the form for a new key, or "Add another
  * key". With no key at all, the form stands alone. One form open at a time: the others'
  * buttons wait, so a mis-click can't drop a private key Kraken shows only once. Disconnect
- * forgets the key only; deleting the account and its coins is Accounts' ⚙ › Delete.
+ * forgets the key, or with its Delete choice deletes the account and its coins too; a
+ * disconnected line's Delete account deletes it directly, as Accounts' ⚙ › Delete does.
  */
 export function KrakenCard() {
   const { t } = useTranslation();
   const tracking = useSyncTrackingContext();
   const accounts = useAccounts(tracking.boostUntil);
-  const { disconnect } = useKrakenMutations();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const readOnlyId = useId();
   const [open, setOpen] = useState<Open | null>(null);
@@ -62,7 +61,8 @@ export function KrakenCard() {
   // An element to focus once it is there (after a refetch, or once a dialog has closed).
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState<Account | null>(null);
-  const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  // A disconnected line's Delete account: the account's own delete.
+  const [deleting, setDeleting] = useState<Account | null>(null);
 
   const lines = (accounts.data ?? []).filter(isExchange);
   // Keyed on data, not status: a background refetch that fails keeps the last list (and
@@ -163,18 +163,22 @@ export function KrakenCard() {
     );
   }
 
-  async function confirmDisconnect() {
-    if (!disconnecting) return;
-    const { id, display_name: name } = disconnecting;
-    setDisconnectError(null);
-    try {
-      await disconnect.mutateAsync({ id, name });
-    } catch (err) {
-      setDisconnectError(errorMessage(err, t));
-      return;
-    }
+  // Disconnect kept the account: its line now offers Connect again, in the same slot.
+  function disconnected(account: Account) {
     setDisconnecting(null);
-    setFocusAfter(keyLinePutId(id));
+    setFocusAfter(keyLinePutId(account.id));
+  }
+
+  // The account went (deleted, or archived instead), and its line with it: focus goes to the
+  // next line's name, else Add another key, else the first form's API key field.
+  function removed(account: Account) {
+    setDisconnecting(null);
+    setDeleting(null);
+    const at = lines.findIndex((a) => a.id === account.id);
+    const next = lines[at + 1];
+    if (next) setFocusAfter(keyLineNameId(next.id));
+    else if (lines.length > 1) setFocusAfter(ADD_ANOTHER_ID);
+    else revealTarget("first");
   }
 
   const formProps = {
@@ -233,10 +237,8 @@ export function KrakenCard() {
                     again: account.connection_status === "revoked",
                   })
                 }
-                onDisconnect={() => {
-                  setDisconnectError(null);
-                  setDisconnecting(account);
-                }}
+                onDisconnect={() => setDisconnecting(account)}
+                onDelete={() => setDeleting(account)}
               >
                 {editing && shownOpen.mode === "replace" && (
                   <KrakenKeyForm
@@ -327,19 +329,24 @@ export function KrakenCard() {
         </div>
       </div>
       {disconnecting && (
-        <ConfirmDialog
-          open
-          title={t("accounts.kraken.disconnect.title", {
-            name: disconnecting.display_name,
-          })}
-          body={t("accounts.kraken.disconnect.body")}
-          confirmLabel={t("accounts.kraken.disconnect.confirm")}
-          loading={disconnect.isPending}
-          error={disconnectError}
-          onConfirm={() => void confirmDisconnect()}
-          onCancel={() => {
-            if (!disconnect.isPending) setDisconnecting(null);
-          }}
+        <KrakenDisconnectDialog
+          key={disconnecting.id}
+          account={disconnecting}
+          onClose={() => setDisconnecting(null)}
+          onDone={(kind) =>
+            kind === "keep"
+              ? disconnected(disconnecting)
+              : removed(disconnecting)
+          }
+        />
+      )}
+      {deleting && (
+        <DeleteAccountDialog
+          key={deleting.id}
+          account={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => removed(deleting)}
+          onArchived={() => removed(deleting)}
         />
       )}
     </section>

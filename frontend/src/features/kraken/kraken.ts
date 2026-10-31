@@ -5,7 +5,10 @@ import type { components } from "@/shared/api/schema";
 import { useToast } from "@/shared/ui/Toast";
 import { useNavigateFn } from "@/app/navigate";
 import { investmentsKeys } from "@/features/investments/api";
-import type { Account } from "@/features/accounts/useAccounts";
+import {
+  invalidateEverything,
+  type Account,
+} from "@/features/accounts/useAccounts";
 
 export type KrakenConnected = components["schemas"]["KrakenConnectOut"];
 export type JobRun = components["schemas"]["JobRunOut"];
@@ -116,6 +119,35 @@ export function useKrakenMutations() {
           message: t("accounts.kraken.disconnect.doneKeep", { name }),
         });
         return refresh();
+      },
+    }),
+    // Disconnect's Delete choice: the account with its coins, their history, its cash and its
+    // key, through the account's own delete (`confirm_name` checked again by the server),
+    // which cascades to all of them.
+    remove: useMutation({
+      mutationFn: async ({
+        id,
+        confirmName,
+      }: {
+        id: string;
+        name: string;
+        confirmName: string;
+      }) => {
+        await api.DELETE("/accounts/{account_id}", {
+          params: {
+            path: { account_id: id },
+            query: { confirm_name: confirmName },
+          },
+        });
+      },
+      // Every page may show it (Home, Investments, the plan): refresh them all before the
+      // dialog's spinner stops.
+      onSuccess: (_data, { name }) => {
+        toast.push({
+          kind: "success",
+          message: t("accounts.kraken.disconnect.doneDelete", { name }),
+        });
+        return invalidateEverything(qc);
       },
     }),
   };
