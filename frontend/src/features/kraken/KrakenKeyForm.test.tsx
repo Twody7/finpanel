@@ -469,7 +469,7 @@ test("Cancel sits before the primary, on the left; it and Escape go back to the 
   );
 });
 
-test("a line says the key's state, with ⋯ inside and the key's button outside", async () => {
+test("a line says the key's state, with the key's button and then ⋯ outermost", async () => {
   const second = {
     ...kraken,
     id: "k2",
@@ -503,10 +503,10 @@ test("a line says the key's state, with ⋯ inside and the key's button outside"
   expect(within(active).getByText(/^Synced/)).toBeInTheDocument();
   const buttons = within(active).getAllByRole("button");
   expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
-    "More actions for Kraken",
     "Replace key for Kraken",
+    "More actions for Kraken",
   ]);
-  expect(buttons[0]).toHaveAttribute("aria-haspopup", "menu");
+  expect(buttons[1]).toHaveAttribute("aria-haspopup", "menu");
   expect(await menuOf(user, "Kraken")).toEqual([
     "Disconnect",
     "Archive",
@@ -522,11 +522,11 @@ test("a line says the key's state, with ⋯ inside and the key's button outside"
   expect(
     within(disconnected).getByText("Coins kept at last units"),
   ).toBeInTheDocument();
-  // No key left to disconnect: the menu archives or deletes; Connect again outside.
+  // No key left to disconnect: Connect again shown, and the menu archives or deletes.
   const revokedButtons = within(disconnected).getAllByRole("button");
   expect(revokedButtons.map((b) => b.getAttribute("aria-label"))).toEqual([
-    "More actions for Kraken 4",
     "Connect again: Kraken 4",
+    "More actions for Kraken 4",
   ]);
   expect(await menuOf(user, "Kraken 4")).toEqual(["Archive", "Delete"]);
 });
@@ -1451,12 +1451,12 @@ test("archived Kraken accounts sit in a collapsed Archived section at the bottom
   expect(within(old).getByText("Old Kraken")).toBeInTheDocument();
   expect(within(old).getByText("Archived")).toBeInTheDocument();
   expect(within(old).getByText("Not syncing")).toBeInTheDocument();
-  // ⋯ inside, Restore outside: the one action shown is the way back.
+  // Restore, the one action shown, is the way back; ⋯ sits outermost.
   expect(
     within(old)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label")),
-  ).toEqual(["More actions for Old Kraken", "Restore Old Kraken"]);
+  ).toEqual(["Restore Old Kraken", "More actions for Old Kraken"]);
   expect(
     within(old).getByRole("button", { name: "Restore Old Kraken" }),
   ).toHaveTextContent("Restore");

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Trash2, Unplug } from "lucide-react";
 import type { Account } from "@/features/accounts/useAccounts";
 import { ActionMenu, type ActionMenuItem } from "@/shared/ui/ActionMenu";
 import { Badge } from "@/shared/ui/Badge";
@@ -17,10 +17,10 @@ export const archivedLineInnerId = (accountId: string) =>
 /**
  * One archived Kraken account in the Kraken card's Archived section, built like a key's line
  * (`KrakenKeyLine`): its name, that it is archived and syncs no more, and the same two fixed
- * slots. Inside, a ⋯ menu: Disconnect while it still holds a key (archived before archiving
- * forgot keys, or a key put on it since), then Delete (the account's own delete); outside,
- * Restore, which brings it back among the keys. While a key form is open its buttons wait (`disabled`), as
- * the key lines' do, so a mis-click can't drop a pasted private key.
+ * slots: Restore, which brings it back among the keys, then the ⋯ menu outermost: Disconnect
+ * while it still holds a key (archived before archiving forgot keys, or a key put on it since),
+ * then Delete (the account's own delete). While a key form is open its buttons wait
+ * (`disabled`), as the key lines' do, so a mis-click can't drop a pasted private key.
  */
 export function KrakenArchivedLine({
   account,
@@ -61,29 +61,6 @@ export function KrakenArchivedLine({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-2">
-        <ActionMenu
-          triggerId={archivedLineInnerId(account.id)}
-          label={t("accounts.kraken.moreNamed", { name })}
-          disabled={disabled}
-          items={
-            [
-              ...(keyed
-                ? [
-                    {
-                      label: t("accounts.connection.disconnect"),
-                      onSelect: onDisconnect,
-                    },
-                  ]
-                : []),
-              {
-                label: t("accounts.kraken.deleteAccount"),
-                onSelect: onDelete,
-                danger: true,
-                separatorBefore: true,
-              },
-            ] satisfies ActionMenuItem[]
-          }
-        />
         <Button
           variant="secondary"
           size="sm"
@@ -95,6 +72,31 @@ export function KrakenArchivedLine({
         >
           {t("accounts.restore")}
         </Button>
+        <ActionMenu
+          triggerId={archivedLineInnerId(account.id)}
+          label={t("accounts.kraken.moreNamed", { name })}
+          disabled={disabled}
+          items={
+            [
+              ...(keyed
+                ? [
+                    {
+                      label: t("accounts.connection.disconnect"),
+                      icon: <Unplug aria-hidden="true" className="h-4 w-4" />,
+                      onSelect: onDisconnect,
+                    },
+                  ]
+                : []),
+              {
+                label: t("accounts.kraken.deleteAccount"),
+                icon: <Trash2 aria-hidden="true" className="h-4 w-4" />,
+                onSelect: onDelete,
+                danger: true,
+                separatorBefore: true,
+              },
+            ] satisfies ActionMenuItem[]
+          }
+        />
       </div>
     </li>
   );

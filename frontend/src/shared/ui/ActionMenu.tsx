@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { IconButton } from "./IconButton";
@@ -18,6 +19,8 @@ const GAP = 4;
 export type ActionMenuItem = {
   label: string;
   onSelect: () => void;
+  /** A lucide icon before the label (`aria-hidden`, h-4 w-4): it takes the item's colour. */
+  icon?: ReactNode;
   /** Destroys something (Delete): in the danger colour. */
   danger?: boolean;
   /** A rule above it, setting it apart from the items before (a danger item last). */
@@ -195,10 +198,11 @@ export function ActionMenu({
                 }}
                 // Focus moves item to item with the arrows: the ring sits inside, where the
                 // menu's padding cannot clip it, and the fill marks the item as well.
-                className={`flex min-h-9 w-full items-center rounded px-2.5 text-left text-sm transition-colors hover:bg-surface-subtle focus:bg-surface-subtle focus-visible:outline-offset-[-2px] ${
+                className={`flex min-h-9 w-full items-center gap-2 rounded px-2.5 text-left text-sm transition-colors hover:bg-surface-subtle focus:bg-surface-subtle focus-visible:outline-offset-[-2px] ${
                   i.danger ? "text-danger" : "text-text"
                 }`}
               >
+                {i.icon}
                 {i.label}
               </button>
             </li>,

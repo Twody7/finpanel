@@ -100,3 +100,24 @@ test("a disabled trigger opens nothing", async () => {
   await user.click(trigger);
   expect(screen.queryByRole("menu")).toBeNull();
 });
+
+test("an item's icon sits before its label, hidden from screen readers, and leaves its name alone", async () => {
+  render(
+    <ActionMenu
+      label="More actions for Kraken"
+      items={[
+        {
+          label: "Archive",
+          icon: <svg data-testid="icon" aria-hidden="true" />,
+          onSelect: () => {},
+        },
+      ]}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "More actions for Kraken" }),
+  );
+  const item = screen.getByRole("menuitem", { name: "Archive" });
+  expect(item.firstElementChild).toBe(within(item).getByTestId("icon"));
+});

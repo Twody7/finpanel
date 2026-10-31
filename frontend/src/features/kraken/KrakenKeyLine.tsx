@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { KeyRound } from "lucide-react";
+import { Archive, KeyRound, Trash2, Unplug } from "lucide-react";
 import { useLocale } from "@/features/household/useLocale";
 import type { Account } from "@/features/accounts/useAccounts";
 import { formatDate, formatRelative } from "@/shared/format";
@@ -12,7 +12,7 @@ import { InfoTip } from "@/shared/ui/InfoTip";
 /** The line's name: where focus lands once a first key has connected it. */
 export const keyLineNameId = (accountId: string) =>
   `kraken-key-${accountId}-name`;
-/** The line's outer button (Replace key, or Connect again): where focus goes back to. */
+/** The line's one shown action (Replace key, or Connect again): where focus goes back to. */
 export const keyLinePutId = (accountId: string) =>
   `kraken-key-${accountId}-put`;
 /** The line's ⋯ button (Disconnect, Archive, Delete): where a cancelled dialog returns. */
@@ -23,10 +23,10 @@ const STATUS_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 
 /**
  * One Kraken key on the Integrations card: the account it syncs, the key's state, and its two
- * fixed slots, a ⋯ menu inside (Disconnect while it holds a key, Archive, then Delete) and the
- * one action shown outside, which puts a key on the account (Replace key, or Connect again once
- * disconnected), so the column never jumps from line to line. At a
- * narrow container the buttons drop under the name, right-aligned. While this line's form is
+ * fixed slots: the one action shown, which puts a key on the account (Replace key, or Connect
+ * again once disconnected), then the ⋯ menu outermost (Disconnect while it holds a key,
+ * Archive, then Delete), which every line has, so the column never jumps from line to line.
+ * At a narrow container the buttons drop under the name, right-aligned. While this line's form is
  * open (`children`, under it) its buttons go, as a setting's Replace does; while another
  * form is open they wait (`disabled`), so a mis-click can't drop a pasted private key.
  */
@@ -123,30 +123,6 @@ export function KrakenKeyLine({
         </div>
         {!editing && (
           <div className="flex shrink-0 flex-wrap justify-end gap-2">
-            <ActionMenu
-              triggerId={keyLineInnerId(account.id)}
-              label={t("accounts.kraken.moreNamed", { name })}
-              disabled={disabled}
-              items={
-                [
-                  ...(revoked
-                    ? []
-                    : [
-                        {
-                          label: t("accounts.connection.disconnect"),
-                          onSelect: onDisconnect,
-                        },
-                      ]),
-                  { label: t("accounts.manage.archive"), onSelect: onArchive },
-                  {
-                    label: t("accounts.kraken.deleteAccount"),
-                    onSelect: onDelete,
-                    danger: true,
-                    separatorBefore: true,
-                  },
-                ] satisfies ActionMenuItem[]
-              }
-            />
             <Button
               id={keyLinePutId(account.id)}
               variant="secondary"
@@ -167,6 +143,38 @@ export function KrakenKeyLine({
                   : "accounts.kraken.replaceKey",
               )}
             </Button>
+            <ActionMenu
+              triggerId={keyLineInnerId(account.id)}
+              label={t("accounts.kraken.moreNamed", { name })}
+              disabled={disabled}
+              items={
+                [
+                  ...(revoked
+                    ? []
+                    : [
+                        {
+                          label: t("accounts.connection.disconnect"),
+                          icon: (
+                            <Unplug aria-hidden="true" className="h-4 w-4" />
+                          ),
+                          onSelect: onDisconnect,
+                        },
+                      ]),
+                  {
+                    label: t("accounts.manage.archive"),
+                    icon: <Archive aria-hidden="true" className="h-4 w-4" />,
+                    onSelect: onArchive,
+                  },
+                  {
+                    label: t("accounts.kraken.deleteAccount"),
+                    icon: <Trash2 aria-hidden="true" className="h-4 w-4" />,
+                    onSelect: onDelete,
+                    danger: true,
+                    separatorBefore: true,
+                  },
+                ] satisfies ActionMenuItem[]
+              }
+            />
           </div>
         )}
       </div>
