@@ -263,3 +263,14 @@ test("choosing an engine and saving PUTs it", async () => {
   await user.click(save);
   await waitFor(() => expect(put).toEqual({ value: "duckduckgo" }));
 });
+
+test("the Kraken card shows even without an Enable Banking group, first", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(searchItems)),
+  );
+  renderTab();
+  await screen.findByRole("region", { name: "Web search" });
+  expect(
+    screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+  ).toEqual(["Kraken", "Web search"]);
+});

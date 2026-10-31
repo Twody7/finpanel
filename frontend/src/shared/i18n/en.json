@@ -701,7 +701,7 @@
       "replaceKeyNamed": "Replace key for {{name}}",
       "disconnectNamed": "Disconnect {{name}} from Kraken",
       "connectAgain": "Connect again",
-      "connectAgainNamed": "Connect {{name}} to Kraken again",
+      "connectAgainNamed": "Connect again: {{name}}",
       "disconnect": {
         "title": "Disconnect {{name}} from Kraken?",
         "body": "finpanel forgets the key. The account and its coins stay, at their last units. Delete the key on Kraken too: Settings › Connections & API.",
@@ -717,12 +717,14 @@
         "addAnother": "Add another key",
         "disconnectedHint": "Coins kept at last units",
         "loadError": "Couldn't load the Kraken keys. Reload the page to try again.",
-        "openAccount": "Open in Accounts"
+        "openAccount": "Open in Accounts",
+        "linkMissing": "That Kraken key is no longer here: its account may be archived or deleted.",
+        "refreshError": "Couldn't refresh the Kraken keys: showing them as last loaded."
       },
       "group": {
         "readOnly": "Read-only",
         "manageKeys": "Manage keys",
-        "manageKeysLabel": "Manage Kraken keys in Integrations",
+        "manageKeysLabel": "Manage keys in Integrations",
         "refused": "Kraken refused the key for {{name}}."
       }
     }

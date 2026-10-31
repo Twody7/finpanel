@@ -446,7 +446,7 @@ test("a line says the key's state, with Disconnect inside and the key's button o
   expect(within(disconnected).getAllByRole("button")).toHaveLength(1);
   expect(
     within(disconnected).getByRole("button", {
-      name: "Connect Kraken 4 to Kraken again",
+      name: "Connect again: Kraken 4",
     }),
   ).toBeInTheDocument();
 });
@@ -527,7 +527,9 @@ test("?replaceKey= on a disconnected line opens its Connect again form", async (
 test("?replaceKey= for an account that isn't there opens nothing and says so", async () => {
   show([kraken], "/?replaceKey=gone");
   expect(
-    await screen.findByText(/That account isn’t in the list/),
+    await screen.findByText(
+      "That Kraken key is no longer here: its account may be archived or deleted.",
+    ),
   ).toBeInTheDocument();
   expect(screen.queryByRole("form")).not.toBeInTheDocument();
 });
@@ -802,7 +804,7 @@ test("Connect again on a disconnected line puts the new key on that same account
   );
   await user.click(
     await screen.findByRole("button", {
-      name: "Connect Kraken to Kraken again",
+      name: "Connect again: Kraken",
     }),
   );
   const f = await form("Connect Kraken again");
@@ -846,7 +848,7 @@ test("Disconnect asks first, forgets only the key, and focus lands on Connect ag
   expect(removed).toBe("k1");
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Connect Kraken to Kraken again" }),
+      screen.getByRole("button", { name: "Connect again: Kraken" }),
     ).toHaveFocus(),
   );
 });
@@ -925,3 +927,151 @@ test("the new account's name waits for the accounts list: Connect stays off unti
   await user.click(connect);
   await waitFor(() => expect(sent.display_name).toBe("Kraken 2"));
 });
+
+test("a refetch that fails keeps the lines and an open form with what was pasted, and says so", async () => {
+  const other = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, queryClient } = show([kraken, other]);
+  await user.click(
+    await screen.findByRole("button", { name: "Replace key for Kraken 2" }),
+  );
+  await form("Replace key for Kraken 2");
+  await fill(user);
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json(
+        { title: "Boom", status: 500, detail: "Boom" },
+        { status: 500 },
+      ),
+    ),
+  );
+  await queryClient.refetchQueries({ queryKey: ["accounts"] });
+  const text = await screen.findByText(
+    "Couldn't refresh the Kraken keys: showing them as last loaded.",
+  );
+  expect(text.closest('[role="status"]')).not.toBeNull();
+  // Nothing torn down: Kraken shows the private key once.
+  expect(screen.getByRole("list", { name: "Kraken keys" })).toBeInTheDocument();
+  expect(keyField()).toHaveValue(KEY);
+  expect(secretField()).toHaveValue(SECRET);
+  expect(
+    screen.queryByText(
+      "Couldn't load the Kraken keys. Reload the page to try again.",
+    ),
+  ).not.toBeInTheDocument();
+});
+
+test("a first connect empties the form at once, before the new line has loaded", async () => {
+  const { user } = show([]);
+  server.use(
+    http.post("/api/v1/investments/kraken", () => {
+      // The list's refetch hangs: the form is still the one shown.
+      server.use(
+        http.get("/api/v1/accounts", async () => {
+          await delay("infinite");
+          return HttpResponse.json([]);
+        }),
+      );
+      return HttpResponse.json(
+        { account: kraken, sync_run: queuedRun("k1") },
+        { status: 201 },
+      );
+    }),
+  );
+  await form();
+  await fill(user);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
+  await waitFor(() => expect(keyField()).toHaveValue(""));
+  expect(secretField()).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+});
+
+test("a key put on an archived account from the first form empties it, and focus goes to the card", async () => {
+  let put: string | null = null;
+  const { user } = show([]);
+  server.use(
+    http.post("/api/v1/investments/kraken", () =>
+      conflict(MAYBE, {
+        reason: "maybe_same",
+        accounts: [
+          { account_id: "k-old", account_name: "Old Kraken", connected: true },
+        ],
+      }),
+    ),
+    http.put("/api/v1/investments/kraken/:id", ({ params }) => {
+      put = params.id as string;
+      return HttpResponse.json(queuedRun("k-old"), { status: 202 });
+    }),
+  );
+  const f = await form();
+  await fill(user);
+  await user.click(within(f).getByRole("button", { name: "Connect" }));
+  const alert = await within(f).findByRole("alert");
+  await user.click(
+    within(alert).getByRole("button", { name: "Replace key on Old Kraken" }),
+  );
+  expect(await screen.findByText("Key replaced")).toBeInTheDocument();
+  expect(put).toBe("k-old");
+  // Archived, the account has no line here: the form is fresh, and focus isn't lost.
+  await waitFor(() => expect(keyField()).toHaveValue(""));
+  expect(secretField()).toHaveValue("");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Kraken", level: 2 }),
+    ).toHaveFocus(),
+  );
+});
+
+test("a link to another line leaves an open form and its pasted key alone, and brings it back into focus", async () => {
+  const other = { ...kraken, id: "k2", display_name: "Kraken 2" };
+  const { user, router } = show([kraken, other]);
+  await user.click(
+    await screen.findByRole("button", { name: "Replace key for Kraken 2" }),
+  );
+  await form("Replace key for Kraken 2");
+  await fill(user);
+  await user.click(document.body);
+  await router.navigate({ to: "/", search: { replaceKey: "k1" } as never });
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty("replaceKey"),
+  );
+  expect(
+    screen.queryByRole("form", { name: "Replace key for Kraken" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("form", { name: "Replace key for Kraken 2" }));
+  expect(keyField()).toHaveValue(KEY);
+  expect(secretField()).toHaveValue(SECRET);
+  await waitFor(() => expect(keyField()).toHaveFocus());
+});
+
+test.each(["Cancel", "Escape"])(
+  "a kept key closed with %s leaves nothing of it in the app's caches",
+  async (how) => {
+    const { user, queryClient } = show([kraken]);
+    server.use(
+      http.post("/api/v1/investments/kraken", () =>
+        conflict(NO_QUERY_FUNDS, { reason: "no_query_funds" }),
+      ),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Add another key" }),
+    );
+    const f = await form();
+    await fill(user);
+    await user.click(within(f).getByRole("button", { name: "Connect" }));
+    await within(f).findByRole("alert");
+    expect(secretField()).toHaveValue(SECRET);
+    if (how === "Cancel")
+      await user.click(within(f).getByRole("button", { name: "Cancel" }));
+    else {
+      await user.click(keyField());
+      await user.keyboard("{Escape}");
+    }
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(cached(queryClient)).not.toContain(SECRET);
+      expect(cached(queryClient)).not.toContain(KEY);
+    });
+  },
+);

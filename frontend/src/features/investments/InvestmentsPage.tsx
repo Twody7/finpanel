@@ -57,15 +57,12 @@ const RAIL = `${ROW} 3xl:flex 3xl:flex-col`;
 /** Recent activity alone (nothing to split): full width below 3xl. */
 const RAIL_ALONE = "grid grid-cols-1 gap-6 3xl:flex 3xl:flex-col";
 
-const TITLE_ID = "investments-title";
-
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
  * splits by kind and by holding, and every holding grouped by kind with the accounts it is
  * held in. The cash at brokers and exchanges is edited on Admin → Accounts. Children's
  * holdings never appear here.
  */
-
 export function InvestmentsPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("investments.title"));
@@ -88,7 +85,6 @@ export function InvestmentsPage() {
     <section className={PAGE}>
       <PageHeader
         title={t("investments.title")}
-        titleId={TITLE_ID}
         description={
           data ? (
             <UpdatedLine overview={data} />

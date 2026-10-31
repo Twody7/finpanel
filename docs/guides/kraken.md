@@ -64,7 +64,7 @@ If Kraken refuses the key, the form says why and what to do:
 
 To delete the account too, with its coins, their history and its cash, use ⚙ on its row in **Admin → Accounts**, then **Delete**.
 
-Either way, delete the key on Kraken as well: **Settings → Connections & API**.
+Delete the key on Kraken as well: **Settings → Connections & API**.
 
 ## What's sent
 

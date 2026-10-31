@@ -1179,8 +1179,9 @@ test("every Kraken account sits in one card after the banks, which links to thei
   expect(screen.getByText("Read-only")).toBeInTheDocument();
   expect(screen.getByTestId("provider-icon-kraken")).toBeInTheDocument();
   // The keys live on Integrations: a link there, never a primary, and no key actions here.
+  // Its name starts with the words it shows (label in name).
   const manage = screen.getByRole("link", {
-    name: "Manage Kraken keys in Integrations",
+    name: "Manage keys in Integrations",
   });
   expect(manage).toHaveTextContent("Manage keys");
   expect(manage).toHaveAttribute("href", "/admin/integrations#kraken");

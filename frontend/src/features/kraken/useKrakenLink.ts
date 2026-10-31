@@ -54,7 +54,11 @@ export function useKrakenLink(
         (a) => a.id === replaceKey && !a.archived_at && isExchange(a),
       );
       if (target) openRef.current.replace(target);
-      else toast.push({ kind: "info", message: t("accounts.deepLinkMissing") });
+      else
+        toast.push({
+          kind: "info",
+          message: t("accounts.kraken.card.linkMissing"),
+        });
     } else openRef.current.connect();
     void navigate({
       to: ".",
