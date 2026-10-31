@@ -24,6 +24,14 @@ export type AccountPatch = components["schemas"]["AccountPatch"];
 export type AuthorizationIn = components["schemas"]["AuthorizationIn"];
 export type SyncAllOut = components["schemas"]["SyncAllOut"];
 
+/**
+ * Whether archiving the account makes finpanel forget a key: a Kraken account that still
+ * holds one (the server deletes it as it archives), so the confirmation says so.
+ */
+export const forgetsKrakenKey = (
+  a: Pick<Account, "kind" | "connection_status">,
+) => a.kind === "exchange" && a.connection_status !== "revoked";
+
 const IDLE_POLL_MS = 60000;
 const BUSY_POLL_MS = 5000;
 

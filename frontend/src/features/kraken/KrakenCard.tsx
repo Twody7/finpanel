@@ -3,20 +3,40 @@ import { useTranslation } from "react-i18next";
 import { Lock, Plus } from "lucide-react";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
 import { DeleteAccountDialog } from "@/features/accounts/DeleteAccountDialog";
-import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import {
+  useAccountMutations,
+  useAccounts,
+  useArchivedAccounts,
+  type Account,
+} from "@/features/accounts/useAccounts";
 import { ProviderIcon } from "@/features/settings/ProviderIcon";
+import {
+  DISCLOSURE,
+  DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
+  DisclosureChevron,
+} from "@/features/settings/SettingGuide";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { ShortGuideButton } from "@/shared/guide/ShortGuideButton";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import {
   isExchange,
   KRAKEN_CARD_ID,
+  useKrakenMutations,
   type JobRun,
   type KrakenConnected,
 } from "./kraken";
+import {
+  archivedLineInnerId,
+  archivedLineNameId,
+  KRAKEN_ARCHIVED_ID,
+  KrakenArchivedLine,
+} from "./KrakenArchivedLine";
 import { KrakenDisconnectDialog } from "./KrakenDisconnectDialog";
 import { KrakenKeyForm, type Rekeyed } from "./KrakenKeyForm";
 import {
@@ -45,11 +65,16 @@ type Open =
  * buttons wait, so a mis-click can't drop a private key Kraken shows only once. Disconnect
  * forgets the key, or with its Delete choice deletes the account and its coins too; a
  * disconnected line's Delete account deletes it directly, as Accounts' ⚙ › Delete does.
+ * Archived Kraken accounts (archiving forgets the key) wait in a collapsed Archived section at
+ * the bottom, each to restore or delete, or to disconnect while it still holds a key.
  */
 export function KrakenCard() {
   const { t } = useTranslation();
   const tracking = useSyncTrackingContext();
   const accounts = useAccounts(tracking.boostUntil);
+  const archivedQuery = useArchivedAccounts();
+  const { restore } = useAccountMutations();
+  const { disconnect } = useKrakenMutations();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const readOnlyId = useId();
   const [open, setOpen] = useState<Open | null>(null);
@@ -68,8 +93,15 @@ export function KrakenCard() {
   const [disconnecting, setDisconnecting] = useState<Account | null>(null);
   // A disconnected line's Delete account: the account's own delete.
   const [deleting, setDeleting] = useState<Account | null>(null);
+  // An archived line's Disconnect: only the key, asked plainly (it is archived already).
+  const [forgetting, setForgetting] = useState<Account | null>(null);
+  const [forgetError, setForgetError] = useState<string | null>(null);
 
   const lines = (accounts.data ?? []).filter(isExchange);
+  // `include_archived` lists every account: the archived Kraken ones only.
+  const archived = (archivedQuery.data ?? []).filter(
+    (a) => isExchange(a) && a.archived_at !== null,
+  );
   // Keyed on data, not status: a background refetch that fails keeps the last list (and
   // any open form with what was pasted in it).
   const loaded = accounts.data !== undefined;
@@ -150,7 +182,8 @@ export function KrakenCard() {
     follow(account, run);
     setOpen(null);
     setFormGen((n) => n + 1);
-    // An archived account (a twin the question named) has no line here: the card's heading.
+    // An archived account (a twin the question named) has no key line, only one in the
+    // collapsed Archived section: the card's heading.
     setFocusAfter(
       lines.some((a) => a.id === account.id)
         ? keyLinePutId(account.id)
@@ -173,7 +206,13 @@ export function KrakenCard() {
   function dismissed(account: Account) {
     setDisconnecting(null);
     setDeleting(null);
-    setFocusAfter(keyLineInnerId(account.id));
+    setForgetting(null);
+    setForgetError(null);
+    setFocusAfter(
+      account.archived_at !== null
+        ? archivedLineInnerId(account.id)
+        : keyLineInnerId(account.id),
+    );
   }
 
   // Disconnect kept the account: its line now offers Connect again, in the same slot.
@@ -192,6 +231,44 @@ export function KrakenCard() {
     if (next) setFocusAfter(keyLineNameId(next.id));
     else if (lines.length > 1) setFocusAfter(ADD_ANOTHER_ID);
     else revealTarget("first");
+  }
+
+  // Restored, the account is back among the keys (disconnected, archiving forgot its key):
+  // focus goes to its line's Connect again once it is there.
+  async function restored(account: Account) {
+    try {
+      await restore.mutateAsync(account.id);
+    } catch {
+      return; // the mutation's own toast says what went wrong
+    }
+    setFocusAfter(keyLinePutId(account.id));
+  }
+
+  // An archived line deleted: focus goes to the next archived line's name, else the section's
+  // summary while lines are left, else (the section gone with it) the card's heading.
+  function removedArchived(account: Account) {
+    setDeleting(null);
+    const at = archived.findIndex((a) => a.id === account.id);
+    const next = archived[at + 1];
+    if (next) setFocusAfter(archivedLineNameId(next.id));
+    else if (archived.length > 1) setFocusAfter(KRAKEN_ARCHIVED_ID);
+    else setFocusAfter(KRAKEN_CARD_ID);
+  }
+
+  // An archived line's key forgotten: the line stays, now offering Delete in the same slot.
+  async function forget(account: Account) {
+    setForgetError(null);
+    try {
+      await disconnect.mutateAsync({
+        id: account.id,
+        name: account.display_name,
+      });
+    } catch (err) {
+      setForgetError(errorMessage(err, t));
+      return;
+    }
+    setForgetting(null);
+    setFocusAfter(archivedLineInnerId(account.id));
   }
 
   const formProps = {
@@ -339,6 +416,39 @@ export function KrakenCard() {
               {t("accounts.kraken.card.refreshError")}
             </Alert>
           )}
+          {archived.length > 0 && (
+            // Last, and closed until asked for: housekeeping, below everything above.
+            <details className={DISCLOSURE}>
+              <summary id={KRAKEN_ARCHIVED_ID} className={DISCLOSURE_SUMMARY}>
+                <DisclosureChevron />
+                <span>
+                  {t("accounts.kraken.card.archived", {
+                    count: archived.length,
+                  })}
+                </span>
+              </summary>
+              <div className={DISCLOSURE_BODY}>
+                <ul
+                  aria-label={t("accounts.kraken.card.archivedList")}
+                  className="flex flex-col divide-y divide-border [container-type:inline-size]"
+                >
+                  {archived.map((account) => (
+                    <KrakenArchivedLine
+                      key={account.id}
+                      account={account}
+                      disabled={!!shownOpen}
+                      restoring={
+                        restore.isPending && restore.variables === account.id
+                      }
+                      onDelete={() => setDeleting(account)}
+                      onDisconnect={() => setForgetting(account)}
+                      onRestore={() => void restored(account)}
+                    />
+                  ))}
+                </ul>
+              </div>
+            </details>
+          )}
         </div>
       </div>
       {disconnecting && (
@@ -358,8 +468,26 @@ export function KrakenCard() {
           key={deleting.id}
           account={deleting}
           onClose={() => dismissed(deleting)}
-          onDeleted={() => removed(deleting)}
+          onDeleted={() =>
+            deleting.archived_at !== null
+              ? removedArchived(deleting)
+              : removed(deleting)
+          }
           onArchived={() => removed(deleting)}
+        />
+      )}
+      {forgetting && (
+        <ConfirmDialog
+          open
+          title={t("accounts.kraken.disconnect.title", {
+            name: forgetting.display_name,
+          })}
+          body={t("accounts.kraken.disconnect.body")}
+          confirmLabel={t("accounts.kraken.disconnect.confirm")}
+          loading={disconnect.isPending}
+          error={forgetError}
+          onConfirm={() => void forget(forgetting)}
+          onCancel={() => dismissed(forgetting)}
         />
       )}
     </section>

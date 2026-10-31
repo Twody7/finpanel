@@ -1225,3 +1225,38 @@ test("a Kraken account's settings hold its name, role, Archive and Delete, and n
   expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
 });
+
+test("archiving a Kraken account with a key says finpanel forgets the key; other accounts keep the plain warning", async () => {
+  const KRAKEN_WARNING =
+    "Its history is kept, and you can restore it later. finpanel forgets its Kraken key: delete it on Kraken too.";
+  const PLAIN = "Its history is kept, and you can restore it later.";
+  const kraken = {
+    ...bank,
+    id: "k1",
+    kind: "exchange",
+    connection_id: null,
+    aspsp_name: null,
+    display_name: "Kraken",
+    iban_tail: null,
+    transaction_count: 0,
+  };
+  const user = userEvent.setup();
+  for (const [account, body] of [
+    [kraken, KRAKEN_WARNING],
+    // Disconnected already: there is no key left to forget.
+    [{ ...kraken, connection_status: "revoked" }, PLAIN],
+    [bank, PLAIN],
+    [manual, PLAIN],
+  ] as const) {
+    const { unmount } = render(
+      <ManageAccountDialog account={account} onClose={() => {}} />,
+      { wrapper: TestProviders },
+    );
+    await user.click(screen.getByRole("button", { name: /^archive$/i }));
+    const confirm = await screen.findByRole("dialog", {
+      name: `Archive ${account.display_name}?`,
+    });
+    expect(within(confirm).getByText(body)).toBeInTheDocument();
+    unmount();
+  }
+});

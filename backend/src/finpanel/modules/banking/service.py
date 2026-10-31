@@ -17,6 +17,7 @@ from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.core.registry import (
+    account_archiving,
     account_deleting,
     account_dependents,
     account_owner_changing,
@@ -1199,7 +1200,14 @@ async def adjust_manual_balance(
 async def archive_account(
     session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, household_id: uuid.UUID
 ) -> None:
+    """Archive the account: kept with its history, synced no more, restored on request.
+
+    The modules' own work first (`account_archiving`: investments forgets a Kraken key),
+    before the row is locked, so each takes its locks in its writers' order; a hook that
+    raises fails the archive."""
     account = await get_account(session, account_id, household_id)
+    await account_archiving.run(session, household_id, account.id, actor_id)
+    await lock_account_row(session, account.id)
     account.archived_at = datetime.now(UTC)
     await audit(
         session,

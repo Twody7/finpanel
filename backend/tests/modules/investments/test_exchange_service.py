@@ -1670,3 +1670,138 @@ async def test_a_sync_whose_account_was_deleted_meanwhile_reports_no_failure(
     ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
     out = await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
     assert out["failures"] == [] and out["by_status"] == {} and out["synced"] == 0
+
+
+# Archiving a Kraken account forgets its key
+
+
+async def _archive(client: httpx.AsyncClient, account_id: str) -> httpx.Response:
+    return await client.post(f"/api/v1/accounts/{account_id}/archive", headers=await _csrf(client))
+
+
+async def test_archiving_a_kraken_account_forgets_its_key_and_it_comes_back_disconnected(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    fake_exchange.balances = balances(ZEUR="10", XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+
+    assert (await _archive(logged_in, account_id)).status_code == 204
+    async with _committed(app) as s:
+        count = (await s.execute(select(func.count()).select_from(ExchangeConnection))).scalar_one()
+        assert count == 0
+        # The account and its coins stay: archiving keeps its history.
+        assert (await s.execute(select(func.count()).select_from(LedgerEntry))).scalar_one() == 1
+        audits = [
+            (a.action, a.actor_user_id is not None, a.metadata_)
+            for a in (
+                await s.execute(
+                    select(AuditLog)
+                    .where(AuditLog.target_id == account_id)
+                    .order_by(AuditLog.created_at, AuditLog.id)
+                )
+            ).scalars()
+        ]
+    # Said as Disconnect says it, with why, before the archive itself.
+    assert audits[-2:] == [
+        (
+            "investments.exchange_disconnected",
+            True,
+            {"provider": "kraken", "reason": "account_archived"},
+        ),
+        ("account.archived", True, {}),
+    ]
+    (archived,) = (
+        await logged_in.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert archived["archived_at"] is not None and archived["connection_status"] == "revoked"
+
+    r = await logged_in.post(
+        f"/api/v1/accounts/{account_id}/restore", headers=await _csrf(logged_in)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["archived_at"] is None and r.json()["connection_status"] == "revoked"
+    # Restored disconnected: nothing to sync until a key is put on it again.
+    synced = await logged_in.post("/api/v1/accounts/sync", headers=await _csrf(logged_in))
+    assert synced.json()["runs"] == []
+    assert (await _put_key(logged_in, account_id, key=KEY)).status_code == 202
+    (listed,) = (await logged_in.get("/api/v1/accounts")).json()
+    assert listed["connection_status"] == "active"
+
+
+async def test_a_key_put_on_an_archived_kraken_account_stays_until_it_is_archived_again(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """Ruling 111: a key put on an archived account (the question's Connect again) keeps it
+    archived, with its key; archiving it again forgets that key too."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    await _archive(logged_in, account_id)
+
+    assert (await _put_key(logged_in, account_id, key=KEY)).status_code == 202
+    (archived,) = (
+        await logged_in.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert archived["archived_at"] is not None and archived["connection_status"] == "active"
+
+    assert (await _archive(logged_in, account_id)).status_code == 204
+    async with _committed(app) as s:
+        count = (await s.execute(select(func.count()).select_from(ExchangeConnection))).scalar_one()
+        assert count == 0
+
+
+async def test_archiving_another_account_leaves_the_kraken_key_alone(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    fake_exchange.balances = balances(XXBT="0.25")
+    await _connected(app, logged_in)
+    r = await logged_in.post(
+        "/api/v1/accounts",
+        headers=await _csrf(logged_in),
+        json={
+            "display_name": "Cash",
+            "manual_kind": "cash",
+            "currency": "EUR",
+            "amount": "0",
+        },
+    )
+    assert r.status_code == 201, r.text
+
+    assert (await _archive(logged_in, r.json()["id"])).status_code == 204
+    async with _committed(app) as s:
+        count = (await s.execute(select(func.count()).select_from(ExchangeConnection))).scalar_one()
+        assert count == 1
+        disconnects = (
+            await s.execute(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "investments.exchange_disconnected")
+            )
+        ).scalar_one()
+        assert disconnects == 0
+
+
+async def test_archiving_a_kraken_account_waits_for_a_sync_in_flight(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """The archive forgets the key under the account's sync lock, taken before its row's (the
+    order a sync and a key replacement take them): a sync in flight finishes first, and none
+    starts with the key after."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+    async with app.state.session_factory() as holder:
+        await exchange._lock_account(holder, uuid.UUID(account_id))
+        archive = asyncio.create_task(_archive(logged_in, account_id))
+        await asyncio.sleep(0.5)
+        assert not archive.done()
+        # The sync in flight writes to the account's row, which the archive hasn't locked.
+        await banking.record_sync_result(
+            holder, uuid.UUID(account_id), status="ok", error=None, synced_at=None
+        )
+        await holder.commit()
+    r = await asyncio.wait_for(archive, 10)
+    assert r.status_code == 204, r.text
+    assert await _blobs(app) == []
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    calls = fake_exchange.calls
+    assert (await exchange_jobs.kraken_sync(ctx, {"account_id": account_id}))["synced"] == 0
+    assert fake_exchange.calls == calls

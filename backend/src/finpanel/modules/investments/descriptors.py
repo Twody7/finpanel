@@ -1,12 +1,14 @@
 """Registrations for the investments module: its settings, its jobs, the Kraken accounts
-Sync all queues, what an account's deletion takes from it, and what it does before one; what a
-child holds, and what it does before an account changes hands or a child is removed."""
+Sync all queues, what an account's deletion takes from it, and what it does before one or an
+archive; what a child holds, and what it does before an account changes hands or a child is
+removed."""
 
 from __future__ import annotations
 
 from finpanel.core.registry import (
     SettingDescriptor,
     SettingsRegistry,
+    account_archiving,
     account_deleting,
     account_dependents,
     account_owner_changing,
@@ -52,6 +54,8 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
     )
     account_dependents.register("investments", service.deletion_counts)
     account_deleting.register("investments", service.before_account_deleted)
+    # Archiving a Kraken account forgets its key.
+    account_archiving.register("investments", exchange.before_account_archived)
     child_dependents.register("investments", service.child_counts)
     account_owner_changing.register("investments", service.before_owner_changed)
     child_deleting.register("investments", service.before_child_removed)

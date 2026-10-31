@@ -69,6 +69,10 @@ A line already disconnected offers **Delete** instead, with the same check. **Ad
 
 Either way, delete the key on Kraken as well: **Settings → Connections & API**.
 
+## Archive
+
+**Admin → Accounts**, ⚙ on the Kraken account's row, then **Archive**, keeps the account, its coins and their history, and finpanel forgets its key: delete it on Kraken too. Archived Kraken accounts are listed under **Archived**, at the bottom of the Kraken card on **Admin → Integrations**, each with **Restore** and **Delete** (or **Disconnect**, if it still holds a key). A restored account comes back disconnected: **Connect again** on its line puts a key on it.
+
 ## What's sent
 
 - **To Kraken**: one request for your balances at each sync, signed with your key. finpanel stores the balances Kraken sends back. Nothing else; the key can't do more.

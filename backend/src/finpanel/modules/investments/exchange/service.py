@@ -757,6 +757,31 @@ async def disconnect(
     and can be kept, archived, deleted, or connected again (`replace_key`). Flushes; the caller
     commits."""
     await _kraken_account(session, household_id, account_id)
+    await _forget_key(session, actor_id, account_id)
+
+
+async def before_account_archived(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    actor_id: uuid.UUID,
+) -> None:
+    """Archiving a Kraken account forgets its key (`account_archiving`): it syncs no more, and
+    comes back disconnected when restored (Connect again puts a key on it). The account's sync
+    lock first, then its row, as a sync and a key replacement take them: a sync in flight
+    finishes before the key goes, and none starts with it after. Another account: nothing."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.kind != "exchange":
+        return
+    await _lock_account(session, account_id)
+    await banking.lock_account_row(session, account_id)
+    await _forget_key(session, actor_id, account_id, reason="account_archived")
+
+
+async def _forget_key(
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, **why: str
+) -> None:
+    """Delete the account's connection row, audited when there was one. Flushes."""
     removed = await session.execute(
         delete(ExchangeConnection)
         .where(ExchangeConnection.account_id == account_id)
@@ -769,7 +794,7 @@ async def disconnect(
             actor_user_id=actor_id,
             target_type="account",
             target_id=str(account_id),
-            metadata={"provider": PROVIDER},
+            metadata={"provider": PROVIDER, **why},
         )
     await session.flush()
 

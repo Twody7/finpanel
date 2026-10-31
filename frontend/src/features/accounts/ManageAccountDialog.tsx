@@ -18,7 +18,12 @@ import {
   ManualBalanceField,
   useBalanceInput,
 } from "./ManualBalanceField";
-import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
+import {
+  forgetsKrakenKey,
+  useAccountMutations,
+  useAccounts,
+  type Account,
+} from "./useAccounts";
 
 type Props = {
   account: Account;
@@ -234,7 +239,11 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
         title={t("accounts.manage.archiveTitle", {
           name: account.display_name,
         })}
-        body={t("accounts.manage.archiveWarning")}
+        body={t(
+          forgetsKrakenKey(account)
+            ? "accounts.manage.archiveWarningKraken"
+            : "accounts.manage.archiveWarning",
+        )}
         confirmLabel={t("accounts.manage.archiveConfirm")}
         loading={archive.isPending}
         onConfirm={confirmArchive}

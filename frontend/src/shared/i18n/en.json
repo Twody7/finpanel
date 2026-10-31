@@ -502,6 +502,7 @@
       "archive": "Archive",
       "archiveTitle": "Archive {{name}}?",
       "archiveWarning": "Its history is kept, and you can restore it later.",
+      "archiveWarningKraken": "Its history is kept, and you can restore it later. finpanel forgets its Kraken key: delete it on Kraken too.",
       "archiveConfirm": "Archive account",
       "delete": "Delete",
       "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again.",
@@ -555,6 +556,7 @@
     "delete": {
       "title": "Delete {{name}}?",
       "archiveInstead": "Only want it out of the way? Archive it instead: it keeps its history and you can restore it.",
+      "archiveInsteadKraken": "Only want it out of the way? Archive it instead: it keeps its history and you can restore it. finpanel forgets its Kraken key.",
       "archiveInsteadButton": "Archive instead",
       "intro": "Deleting it also removes:",
       "nothingElse": "Nothing else is recorded for this account.",
@@ -731,7 +733,11 @@
         "loadError": "Couldn't load the Kraken keys. Reload the page to try again.",
         "openAccount": "Open in Accounts",
         "linkMissing": "That Kraken key is no longer here: its account may be archived or deleted.",
-        "refreshError": "Couldn't refresh the Kraken keys: showing them as last loaded."
+        "refreshError": "Couldn't refresh the Kraken keys: showing them as last loaded.",
+        "archived": "Archived · {{count}}",
+        "archivedList": "Archived Kraken accounts",
+        "archivedBadge": "Archived",
+        "notSyncing": "Not syncing"
       },
       "group": {
         "readOnly": "Read-only",

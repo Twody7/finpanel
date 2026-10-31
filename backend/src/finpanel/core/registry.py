@@ -274,6 +274,44 @@ class AccountDeletingRegistry:
 account_deleting = AccountDeletingRegistry()
 
 
+AccountArchiving = Callable[["AsyncSession", uuid.UUID, uuid.UUID, uuid.UUID], Awaitable[None]]
+
+
+class AccountArchivingRegistry:
+    """What a module does as banking archives an account (investments forgets a Kraken
+    account's key: an archived account never syncs, and is restored disconnected).
+
+    Each hook gets (session, household_id, account_id, actor_id) and runs in the archive's
+    transaction, before banking locks the account's row and stamps `archived_at`, so a module
+    can take its own locks first, in the order its writers take them (investments: the Kraken
+    sync lock, then the row through `banking.lock_account_row`). A hook that raises fails the
+    archive, closed. Re-registering a name replaces it, so the API and the worker can both
+    register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, AccountArchiving] = {}
+
+    def register(self, name: str, hook: AccountArchiving) -> None:
+        self._items[name] = hook
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def run(
+        self,
+        session: AsyncSession,
+        household_id: uuid.UUID,
+        account_id: uuid.UUID,
+        actor_id: uuid.UUID,
+    ) -> None:
+        for hook in self._items.values():
+            await hook(session, household_id, account_id, actor_id)
+
+
+account_archiving = AccountArchivingRegistry()
+
+
 ChildDependents = Callable[["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[list[tuple[str, int]]]]
 
 
