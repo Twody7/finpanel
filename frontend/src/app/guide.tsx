@@ -116,8 +116,6 @@ export type GuideApi = GuideState & {
    */
   closeGuide: (opts?: { returnFocus?: boolean; then?: () => void }) => void;
   setStep: (step: string) => void;
-  /** Moves focus into the open panel. */
-  focusGuide: () => void;
 };
 
 type Internal = GuideApi & {
@@ -309,7 +307,6 @@ export function GuideProvider({ children }: { children: ReactNode }) {
     (step: string) => setState((prev) => ({ ...prev, stepId: step })),
     [],
   );
-  const focusGuide = useCallback(() => panelRef.current?.focus(), []);
 
   const value = useMemo<Internal>(
     () => ({
@@ -318,7 +315,6 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       openGuide,
       closeGuide,
       setStep,
-      focusGuide,
       panelRef,
       returnFocus,
       afterClose,
@@ -326,7 +322,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       setPathname,
       here,
     }),
-    [state, docked, openGuide, closeGuide, setStep, focusGuide, here],
+    [state, docked, openGuide, closeGuide, setStep, here],
   );
   return (
     <GuideContext.Provider value={value}>{children}</GuideContext.Provider>

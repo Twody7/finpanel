@@ -62,9 +62,11 @@ export function EnableBankingCard({
             data-guide-entry="enable-banking"
             aria-describedby={progressId}
             icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+            // Docked beside the card, the same button hides the guide again.
+            aria-expanded={guideBeside}
             onClick={() =>
               guideBeside
-                ? guide.focusGuide()
+                ? guide.closeGuide()
                 : guide.openGuide("enable-banking")
             }
           >

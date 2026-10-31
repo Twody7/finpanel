@@ -154,6 +154,23 @@ describe("docked, from 1024px", () => {
     expect(opener).toHaveFocus();
   });
 
+  test("opening from far down the page doesn't scroll the page to the panel", async () => {
+    // The docked panel is sticky at the top of the page's flow: a plain focus() on its close
+    // button makes the browser scroll the page up to it, away from the card that opened it.
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    const close = screen.getByRole("button", { name: "Close the guide" });
+    const calls = focus.mock.contexts
+      .map((el, i) => [el, focus.mock.calls[i]?.[0]] as const)
+      .filter(([el]) => el === close);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [, options] of calls)
+      expect(options).toEqual({ preventScroll: true });
+    focus.mockRestore();
+  });
+
   test("the close button closes it and focus goes back to the opener", async () => {
     const user = userEvent.setup();
     renderPage();

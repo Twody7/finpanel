@@ -108,7 +108,7 @@ describe("the setup guide panel", () => {
     );
   }
 
-  test("the entry button opens it; while open it moves focus into it; closing comes back", async () => {
+  test("the entry button opens it, and clicked again it hides it", async () => {
     renderWithPanel();
     const user = userEvent.setup();
     const entry = screen.getByRole("button", {
@@ -121,16 +121,20 @@ describe("the setup guide panel", () => {
     ).toContainElement(close);
     expect(close).toHaveFocus();
 
-    // Docked beside the card, the button says where the guide is and goes there.
-    expect(entry).toHaveAccessibleName("Guide open on the right");
-    entry.focus();
+    // Docked beside the card, the same button hides it again.
+    expect(entry).toHaveAccessibleName("Hide guide");
+    expect(entry).toHaveAttribute("aria-expanded", "true");
     await user.click(entry);
-    expect(close).toHaveFocus();
-
-    await user.click(close);
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
     expect(entry).toHaveFocus();
     expect(entry).toHaveAccessibleName("Set up Enable Banking: step by step");
+    expect(entry).toHaveAttribute("aria-expanded", "false");
+
+    // The panel's own close button does the same.
+    await user.click(entry);
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(entry).toHaveFocus();
   });
 });
 

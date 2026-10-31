@@ -305,9 +305,11 @@ export function GoogleDriveCard({
           // Where focus lands when the guide closes and whatever opened it is gone.
           data-guide-entry="google-drive"
           icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+          // Docked beside the card, the same button hides the guide again.
+          aria-expanded={guideBeside}
           onClick={() =>
             guideBeside
-              ? guide.focusGuide()
+              ? guide.closeGuide()
               : // Reopened, it is at the step it was closed on (the guide picks the first
                 // time only): Go to the Client ID field closes the sheet mid-guide.
                 guide.openGuide(

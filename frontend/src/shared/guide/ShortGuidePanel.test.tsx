@@ -161,6 +161,20 @@ test("with no field on the page, Go to the key field closes back to the guide's 
   ).toHaveFocus();
 });
 
+test("docked, the guide's button clicked again hides the guide", async () => {
+  const { user } = await open(
+    "coingecko",
+    "Set up CoinGecko: step by step",
+    "Set up CoinGecko",
+  );
+  const entry = screen.getByRole("button", { name: "Hide guide" });
+  await user.click(entry);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(entry).toHaveFocus();
+  expect(entry).toHaveAccessibleName("Set up CoinGecko: step by step");
+  expect(entry).toHaveAttribute("aria-expanded", "false");
+});
+
 test("Esc in the docked panel closes it and puts focus back on the guide's button", async () => {
   const { user, panel } = await open(
     "alpha-vantage",
@@ -170,10 +184,11 @@ test("Esc in the docked panel closes it and puts focus back on the guide's butto
   expect(
     within(panel).getByRole("button", { name: "Close the guide" }),
   ).toHaveFocus();
-  // Docked beside the card, its button says where the guide is.
-  expect(
-    screen.getByRole("button", { name: "Guide open on the right" }),
-  ).toBeInTheDocument();
+  // Docked beside the card, its button now hides the guide.
+  expect(screen.getByRole("button", { name: "Hide guide" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(

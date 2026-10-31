@@ -169,10 +169,11 @@ test("the guide opens beside the card, links to Kraken and the full guide, and G
     "href",
     expect.stringMatching(/docs\/guides\/kraken\.md#create-a-read-only-key$/),
   );
-  // Docked beside the card, the button says where the guide is.
-  expect(
-    screen.getByRole("button", { name: "Guide open on the right" }),
-  ).toBeInTheDocument();
+  // Docked beside the card, the card's button now hides the guide.
+  expect(screen.getByRole("button", { name: "Hide guide" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 
   await user.click(
     within(panel).getByRole("button", { name: "Go to the key field" }),

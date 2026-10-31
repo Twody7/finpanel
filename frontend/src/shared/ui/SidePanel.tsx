@@ -80,7 +80,11 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
   const docked = useMediaQuery(SIDE_PANEL_DOCKED);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  useImperativeHandle(ref, () => ({ focus: () => closeRef.current?.focus() }));
+  // Docked, the panel is sticky at the top of the page's flow: a plain focus() would scroll
+  // the page up to it, away from the card that opened it.
+  useImperativeHandle(ref, () => ({
+    focus: () => closeRef.current?.focus({ preventScroll: true }),
+  }));
 
   // The contents render once, into this element, which moves between the docked <aside> and
   // the sheet's <dialog>. Rendering them inside either would remount them when the window
@@ -142,7 +146,7 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
         active instanceof HTMLElement && active !== document.body
           ? active
           : null;
-      closeRef.current?.focus();
+      closeRef.current?.focus({ preventScroll: true });
     }
     if (!open && wasOpen.current) {
       const active = document.activeElement;
