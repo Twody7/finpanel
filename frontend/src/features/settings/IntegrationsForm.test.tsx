@@ -757,7 +757,9 @@ test('fieldLayout="grid" puts a switch after the keys, across both columns', () 
   const control = screen.getByRole("switch", {
     name: "Fetch logos for your holdings",
   });
-  const cell = control.closest(".xl\\:col-span-2")!;
+  const cell = control.closest(
+    '[class*="[@container(min-width:48rem)]:col-span-2"]',
+  )!;
   expect(cell).not.toBe(null);
   // Last in the grid, after both provider keys.
   expect(cell.parentElement!.lastElementChild).toBe(cell);
@@ -793,4 +795,55 @@ test("a host card shown before its group arrives keeps what was typed in it when
   expect(
     region.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+});
+
+test("each price provider has its own guide's button, which opens that guide beside the page", async () => {
+  const pricing = ["alpha_vantage", "coingecko"].map((provider) => ({
+    key: `pricing.${provider}.api_key`,
+    type: "string",
+    is_secret: true,
+    group: "pricing",
+    label_key: `settings.pricing.${provider}`,
+    is_set: false,
+    hint: null,
+    value: null,
+  }));
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={pricing}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+        fieldLayout="grid"
+      />
+      <GuidePanelHost />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  // Nothing unfolds inside the card any more.
+  expect(document.querySelector("details")).toBeNull();
+  for (const [button, title, field] of [
+    [
+      "Set up Alpha Vantage: step by step",
+      "Set up Alpha Vantage",
+      "Alpha Vantage API key (optional)",
+    ],
+    [
+      "Set up CoinGecko: step by step",
+      "Set up CoinGecko",
+      "CoinGecko API key (optional)",
+    ],
+  ] as const) {
+    const entry = screen.getByRole("button", { name: button });
+    expect(entry).toHaveAttribute("data-guide-entry");
+    await user.click(entry);
+    const panel = screen.getByRole("complementary", { name: title });
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
+    await user.click(
+      within(panel).getByRole("button", { name: "Go to the key field" }),
+    );
+    expect(screen.queryByRole("complementary")).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText(field)).toHaveFocus());
+  }
 });

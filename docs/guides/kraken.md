@@ -22,7 +22,7 @@ On Kraken's website ([pro.kraken.com](https://pro.kraken.com)), signed in to you
 
 4. Kraken shows the key in two parts: the **API Key** and the **Private Key**. Copy both into finpanel straight away (next section). Kraken shows the private key **once**: if you close the page before copying it, delete that key and create a new one.
 
-finpanel shows the same steps on its **Kraken** card (**Admin → Integrations**), under **How to create a key**.
+finpanel shows the same steps on its **Kraken** card (**Admin → Integrations**), under **Set up Kraken: step by step**, which opens beside the page.
 
 ## Connect it in finpanel
 

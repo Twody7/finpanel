@@ -24,6 +24,7 @@ import {
   type JobRun,
   type KrakenConnected,
 } from "./kraken";
+import { KRAKEN_KEY_TARGET } from "./krakenGuide/steps";
 
 /** The Kraken account a key was put on, and its sync, queued. */
 export type Rekeyed = Pick<Account, "id" | "display_name">;
@@ -328,6 +329,8 @@ export function KrakenKeyForm(props: Props) {
       <div className="flex w-full max-w-xl flex-col gap-4">
         <SecretField
           ref={keyRef}
+          // Where the guide's "Go to the key field" lands.
+          guideTarget={KRAKEN_KEY_TARGET}
           label={t("accounts.kraken.dialog.key")}
           eyeLabels={{
             show: t("accounts.kraken.dialog.showKey"),
@@ -446,6 +449,8 @@ const SecretField = forwardRef<
   HTMLInputElement,
   {
     label: string;
+    /** `data-guide-target` on the input. */
+    guideTarget?: string;
     eyeLabels: { show: string; hide: string };
     value: string;
     error?: string;
@@ -454,12 +459,13 @@ const SecretField = forwardRef<
     onBlur: () => void;
   }
 >(function SecretField(
-  { label, eyeLabels, value, error, disabled, onChange, onBlur },
+  { label, guideTarget, eyeLabels, value, error, disabled, onChange, onBlur },
   ref,
 ) {
   return (
     <PasswordInput
       ref={ref}
+      data-guide-target={guideTarget}
       textMasked
       eyeLabels={eyeLabels}
       label={label}

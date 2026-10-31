@@ -60,7 +60,7 @@ export function SigningKeySection({
     <details
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
-      className={`${DISCLOSURE} xl:col-span-2`}
+      className={`${DISCLOSURE} [@container(min-width:48rem)]:col-span-2`}
     >
       <summary className={DISCLOSURE_SUMMARY}>
         <DisclosureChevron />

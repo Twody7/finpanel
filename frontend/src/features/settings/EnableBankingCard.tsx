@@ -50,7 +50,7 @@ export function EnableBankingCard({
     guide.open && guide.guideId === "enable-banking" && guide.docked;
 
   return (
-    <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
+    <div className="grid gap-x-8 gap-y-5 text-sm [@container(min-width:48rem)]:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">
           {t("settings.ebGuide.card.intro")}

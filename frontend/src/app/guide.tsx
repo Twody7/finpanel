@@ -17,10 +17,15 @@ import { SIDE_PANEL_DOCKED, type SidePanelHandle } from "@/shared/ui/SidePanel";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { GdriveGuidePanel } from "@/features/gdrive/guide/GdriveGuidePanel";
 import { EbGuidePanel } from "@/features/settings/ebGuide/EbGuidePanel";
+import { SHORT_GUIDES } from "@/features/settings/shortGuides";
+import { ShortGuidePanel } from "@/shared/guide/ShortGuidePanel";
 import { GUIDE_SIGN_OUT_EVENT } from "./guideSignOut";
 
+/** The short guides, shown whole in the panel (`ShortGuidePanel`, `SHORT_GUIDES`). */
+export type ShortGuideId = "kraken" | "alpha-vantage" | "coingecko" | "brave";
+
 /** The guides that open in the side panel. */
-export type GuideId = "enable-banking" | "google-drive";
+export type GuideId = "enable-banking" | "google-drive" | ShortGuideId;
 
 /** What a guide's own component gets from the host. */
 export type GuideContentProps = {
@@ -37,9 +42,19 @@ export type GuideContentProps = {
   setStep: (step: string) => void;
 };
 
+/** A short guide's panel: one component per guide, so swapping guides opens a new panel. */
+const shortGuide = (id: ShortGuideId): ComponentType<GuideContentProps> =>
+  function ShortGuide(props: GuideContentProps) {
+    return <ShortGuidePanel {...props} guide={SHORT_GUIDES[id]} />;
+  };
+
 const GUIDES: Record<GuideId, ComponentType<GuideContentProps>> = {
   "enable-banking": EbGuidePanel,
   "google-drive": GdriveGuidePanel,
+  kraken: shortGuide("kraken"),
+  "alpha-vantage": shortGuide("alpha-vantage"),
+  coingecko: shortGuide("coingecko"),
+  brave: shortGuide("brave"),
 };
 
 const isGuideId = (v: unknown): v is GuideId =>
@@ -48,7 +63,8 @@ const isGuideId = (v: unknown): v is GuideId =>
 /**
  * The pages each guide may be open on; leaving them closes it. `home` is where an entry point
  * anywhere else takes the person to open it. The setup wizard hosts the Enable Banking card on
- * one of its steps, and closes the guide on the others (`GuidePanelHost`'s `allowed`).
+ * one of its steps, and closes the guide on the others (`GuidePanelHost`'s `allowed`); that
+ * step shows the price providers too, so their guides belong there as well.
  */
 const GUIDE_PAGES: Record<GuideId, { home: string; pages: readonly string[] }> =
   {
@@ -61,6 +77,16 @@ const GUIDE_PAGES: Record<GuideId, { home: string; pages: readonly string[] }> =
       home: "/admin/integrations",
       pages: ["/admin/integrations"],
     },
+    kraken: { home: "/admin/integrations", pages: ["/admin/integrations"] },
+    "alpha-vantage": {
+      home: "/admin/integrations",
+      pages: ["/admin/integrations", "/setup"],
+    },
+    coingecko: {
+      home: "/admin/integrations",
+      pages: ["/admin/integrations", "/setup"],
+    },
+    brave: { home: "/admin/integrations", pages: ["/admin/integrations"] },
   };
 
 const trimSlash = (path: string) =>
@@ -324,6 +350,9 @@ export function GuidePanelHost({ allowed = true }: { allowed?: boolean }) {
   const Guide = GUIDES[guideId];
   return (
     <Guide
+      // Another guide is another panel: it takes the focus as it opens, and its close
+      // returns it to the button that opened it.
+      key={guideId}
       panel={{
         ref: panelRef,
         open,

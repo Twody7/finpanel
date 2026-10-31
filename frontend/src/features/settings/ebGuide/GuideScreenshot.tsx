@@ -12,7 +12,9 @@ import { SHOTS_BASE, altKey } from "./steps";
  *
  * Enable Banking's guide passes only `shot`. Another guide passes where its images are, their
  * alt text and its placeholder's words; `pending` (a screenshot not taken yet) shows a compact
- * placeholder at once, without asking for the file.
+ * placeholder at once, without asking for the file. `caption={false}` leaves out the line
+ * under the image, for a guide whose step words already say what the image shows (the alt
+ * text stays the enlarge button's name).
  */
 export function GuideScreenshot({
   shot,
@@ -20,6 +22,7 @@ export function GuideScreenshot({
   alt: altText,
   missingText,
   pending = false,
+  caption = true,
 }: {
   shot: { file: string; width: number; height: number };
   /** Where the guide's images are served from; Enable Banking's by default. */
@@ -30,6 +33,8 @@ export function GuideScreenshot({
   missingText?: string;
   /** Not captured yet: the compact placeholder, and no request for the file. */
   pending?: boolean;
+  /** The alt text again under the image, for the eye; true by default. */
+  caption?: boolean;
 }) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
@@ -79,9 +84,11 @@ export function GuideScreenshot({
       )}
       {/* For the eye: a screen reader already has the alt text, as the enlarge button's
           name (or the placeholder's), and would otherwise read it twice. */}
-      <figcaption aria-hidden="true" className="text-xs text-text-muted">
-        {alt}
-      </figcaption>
+      {caption && (
+        <figcaption aria-hidden="true" className="text-xs text-text-muted">
+          {alt}
+        </figcaption>
+      )}
       {/* Mounted only while open, so the panel holds one copy of each image. */}
       {enlarged && (
         <Dialog

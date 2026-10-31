@@ -1,12 +1,15 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, ExternalLink } from "lucide-react";
+import type { ShortGuideId } from "@/app/guide";
+import { ShortGuideButton } from "@/shared/guide/ShortGuideButton";
 import { ProviderHeader, type ProviderId } from "./ProviderIcon";
+import { SHORT_GUIDES } from "./shortGuides";
 
 /**
- * The one disclosure look in the integration settings (step-by-step guides, the advanced
- * private key section, manual key entry): a quiet outlined panel whose summary is a full
- * row with a turning chevron, and whose body sits under a rule.
+ * The one disclosure look in the integration settings (the long guides' troubleshooting, the
+ * advanced private key section, manual key entry): a quiet outlined panel whose summary is a
+ * full row with a turning chevron, and whose body sits under a rule.
  */
 export const DISCLOSURE = "group rounded-md border border-border";
 export const DISCLOSURE_SUMMARY =
@@ -60,23 +63,24 @@ export function ExternalGuideLink({
 }
 
 type Props = {
-  /** i18n key prefix holding `${prefix}.intro`, `.link.text`, `.link.href` and `.steps` (a string array). */
+  /** i18n key prefix holding `${prefix}.intro` and `.link.text`, `.link.href`. */
   i18nKey: string;
+  /** The short guide the card's button opens in the side panel. */
+  guide: ShortGuideId;
   /** When set, an icon + provider name header is rendered above the intro. */
   provider?: ProviderId;
 };
 
 /**
  * Per-integration guidance: a one-paragraph explanation, an external link to the
- * provider's site, and a collapsed "Set up step by step" list of numbered steps.
+ * provider's site, and the button that opens its steps in the side panel.
  */
-export function SettingGuide({ i18nKey, provider }: Props) {
+export function SettingGuide({ i18nKey, guide, provider }: Props) {
   const { t } = useTranslation();
-  const steps = t(`${i18nKey}.steps`, { returnObjects: true }) as string[];
 
   return (
-    // h-full so this cell can stretch to match its sibling provider column; the <details>
-    // below carries mt-auto so the two providers' step lists bottom-align regardless of how
+    // h-full so this cell can stretch to match its sibling provider column; the button
+    // below carries mt-auto so the two providers' buttons share a row regardless of how
     // many lines the intro prose above wraps to.
     <div className="flex h-full flex-col gap-2 text-sm">
       {provider && <ProviderHeader provider={provider} />}
@@ -84,19 +88,7 @@ export function SettingGuide({ i18nKey, provider }: Props) {
       <ExternalGuideLink href={t(`${i18nKey}.link.href`)}>
         {t(`${i18nKey}.link.text`)}
       </ExternalGuideLink>
-      <details className={`mt-auto ${DISCLOSURE}`}>
-        <summary className={DISCLOSURE_SUMMARY}>
-          <DisclosureChevron />
-          {t("settings.guide.title")}
-        </summary>
-        <ol role="list" className={`${DISCLOSURE_BODY} flex flex-col gap-3`}>
-          {steps.map((step, i) => (
-            <Step key={i} n={i + 1}>
-              {step}
-            </Step>
-          ))}
-        </ol>
-      </details>
+      <ShortGuideButton guide={SHORT_GUIDES[guide]} className="mt-auto" />
     </div>
   );
 }

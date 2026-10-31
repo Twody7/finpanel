@@ -680,12 +680,16 @@
         "connectAgainTitle": "Connect {{name}} again"
       },
       "guide": {
-        "toggle": "How to create a key",
+        "title": "Set up Kraken",
+        "open": "Set up Kraken: step by step",
         "1": "Kraken<sep/><b>Settings</b><sep/><b>Connections & API</b><sep/><b>Create API key</b>",
         "2": "Funds permissions: tick only <b>Query</b>",
         "3": "<b>Generate key</b>",
         "4": "Copy <b>API Key</b> and <b>Private Key</b> here · the private key shows once",
-        "full": "Full guide",
+        "link": {
+          "text": "pro.kraken.com",
+          "href": "https://pro.kraken.com"
+        },
         "alt": {
           "kraken-01-connections-api": "Kraken: Settings, Connections & API, Create API key",
           "kraken-02-add-api-key": "Kraken: Add API key, Funds permissions, Query",
@@ -849,7 +853,6 @@
       "json": "Enter valid JSON."
     },
     "guide": {
-      "title": "Set up step by step",
       "enable_banking": {
         "policies": {
           "privacy": {
@@ -864,44 +867,52 @@
       },
       "pricing": {
         "alpha_vantage": {
+          "title": "Set up Alpha Vantage",
+          "open": "Set up Alpha Vantage: step by step",
           "intro": "Alpha Vantage provides stock and ETF prices. A free key allows a limited number of requests per day, which is enough for month-end valuations. Optional: without it, finpanel falls back to Yahoo Finance data.",
           "link": {
             "text": "Get a free Alpha Vantage key",
             "href": "https://www.alphavantage.co/support/#api-key"
           },
-          "steps": [
-            "Open the link and fill in the short form (name and email).",
-            "Copy the key shown on the page.",
-            "Paste it into Alpha Vantage API key here and Save."
-          ]
+          "1": "Fill in the short form: name and email",
+          "2": "Copy the key shown",
+          "3": "Paste it in <b>Alpha Vantage API key</b>, then <b>Save</b>"
         },
         "coingecko": {
+          "title": "Set up CoinGecko",
+          "open": "Set up CoinGecko: step by step",
           "intro": "CoinGecko provides crypto prices. finpanel works without a key on CoinGecko's public rate limits; a free Demo key raises the limits. Optional.",
           "link": {
             "text": "Create a free CoinGecko Demo key",
             "href": "https://www.coingecko.com/en/api/pricing"
           },
-          "steps": [
-            "Open the link, choose the free Demo plan and create an account.",
-            "In the developer dashboard, add a key and copy it.",
-            "Paste it into CoinGecko API key here and Save."
-          ]
+          "1": "Choose the free <b>Demo</b> plan and create an account",
+          "2": "Developer dashboard<sep/><b>Add New Key</b><sep/>copy it",
+          "3": "Paste it in <b>CoinGecko API key</b>, then <b>Save</b>"
         }
       },
       "search": {
         "brave": {
+          "title": "Set up Brave Search",
+          "open": "Set up Brave Search: step by step",
           "intro": "Optional. Shows results inside finpanel instead of a new tab: finpanel sends Brave the cleaned-up description, and each search counts against your Brave plan.",
           "link": {
             "text": "Get a Brave Search API key",
             "href": "https://brave.com/search/api/"
           },
-          "steps": [
-            "Open the link, choose a plan and create an account.",
-            "In the API dashboard, create a key and copy it.",
-            "Paste it into Brave Search API key here and Save."
-          ]
+          "1": "Choose a plan and create an account",
+          "2": "API dashboard<sep/><b>API Keys</b><sep/><b>Add API Key</b><sep/>copy it",
+          "3": "Paste it in <b>Brave Search API key</b>, then <b>Save</b>"
         }
       }
+    },
+    "shortGuide": {
+      "openActive": "Guide open on the right",
+      "close": "Close the guide",
+      "goToField": "Go to the key field",
+      "full": "Full guide",
+      "shotMissing": "Screenshot not available",
+      "then": ", then"
     },
     "ebGuide": {
       "card": {

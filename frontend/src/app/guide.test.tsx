@@ -1,5 +1,5 @@
 import { StrictMode, useLayoutEffect, type ReactNode } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -69,6 +69,15 @@ function Page({
           onClick={() => guide.openGuide("enable-banking")}
         >
           Set up step by step
+        </button>
+      )}
+      {entry && (
+        <button
+          type="button"
+          data-guide-entry="coingecko"
+          onClick={() => guide.openGuide("coingecko")}
+        >
+          Set up CoinGecko
         </button>
       )}
       {children}
@@ -173,8 +182,43 @@ test("Integrations with a trailing slash is still the guide's page", () => {
   expect(guideAllowedOn("enable-banking", "/")).toBe(false);
 });
 
+test("the short guides open only on their pages: the wizard hosts the price providers' only", () => {
+  for (const id of ["kraken", "alpha-vantage", "coingecko", "brave"] as const) {
+    expect(guideAllowedOn(id, INTEGRATIONS)).toBe(true);
+    expect(guideAllowedOn(id, "/admin/accounts")).toBe(false);
+    expect(guideAllowedOn(id, "/")).toBe(false);
+  }
+  expect(guideAllowedOn("alpha-vantage", "/setup")).toBe(true);
+  expect(guideAllowedOn("coingecko", "/setup")).toBe(true);
+  expect(guideAllowedOn("kraken", "/setup")).toBe(false);
+  expect(guideAllowedOn("brave", "/setup")).toBe(false);
+});
+
 describe("docked", () => {
   beforeEach(() => viewport(true));
+
+  test("opening another guide swaps the panel's contents: one panel, focus on its close, and back to that guide's button", async () => {
+    const user = userEvent.setup();
+    setup(INTEGRATIONS);
+    await user.click(
+      await screen.findByRole("button", { name: "Set up step by step" }),
+    );
+    expect(panel()).toBeInTheDocument();
+    const second = screen.getByRole("button", { name: "Set up CoinGecko" });
+    await user.click(second);
+    expect(screen.getAllByRole("complementary")).toHaveLength(1);
+    const coingecko = screen.getByRole("complementary", {
+      name: "Set up CoinGecko",
+    });
+    expect(panel()).not.toBeInTheDocument();
+    const close = within(coingecko).getByRole("button", {
+      name: "Close the guide",
+    });
+    expect(close).toHaveFocus();
+    await user.click(close);
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(second).toHaveFocus();
+  });
 
   test("the panel is already gone when the next page first renders", async () => {
     panelOnArrival = null;

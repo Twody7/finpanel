@@ -1,5 +1,10 @@
 import en from "@/shared/i18n/en.json";
-import { ALL_KRAKEN_SHOTS, KRAKEN_GUIDE, krakenAltKey } from "./steps";
+import {
+  ALL_KRAKEN_SHOTS,
+  KRAKEN_GUIDE,
+  KRAKEN_SHORT_GUIDE,
+  krakenAltKey,
+} from "./steps";
 
 type Tree = { [k: string]: string | Tree };
 const guide = (en as unknown as { accounts: { kraken: { guide: Tree } } })
@@ -27,4 +32,13 @@ const files = import.meta.glob<string>("/public/guide/kraken/*.webp", {
 test("every screenshot exists and none is unused", () => {
   const present = Object.keys(files).map((path) => path.split("/").at(-1)!);
   expect(present.sort()).toEqual(ALL_KRAKEN_SHOTS.map((s) => s.file).sort());
+});
+
+test("the side panel has its title, the card's button its label, and step 1 Kraken's site", () => {
+  expect(guide.title).toBe("Set up Kraken");
+  expect(guide.open).toBe("Set up Kraken: step by step");
+  const link = guide.link as Tree;
+  expect(link.text).toBe("pro.kraken.com");
+  expect(link.href).toBe("https://pro.kraken.com");
+  expect(KRAKEN_SHORT_GUIDE.steps).toBe(KRAKEN_GUIDE.steps);
 });

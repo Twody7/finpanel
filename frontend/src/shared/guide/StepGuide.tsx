@@ -11,7 +11,8 @@ import type { GuideShot, GuideStep } from "./types";
  * link to the full guide. It sits inside the dialog it helps with: a modal dialog makes the
  * page inert, and closing it to read would lose what was typed. The steps' words are
  * `<prefix>.<n>`; `components` are the tags they may use beyond `b` and `sep` (a "›" between
- * menu names, read as "then").
+ * menu names, read as "then"). The broker import's "How to export" is one; a guide outside a
+ * dialog opens in the side panel instead (`ShortGuidePanel`).
  */
 export function StepGuide({
   toggle,

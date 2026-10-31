@@ -5,6 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { GuidePanelHost } from "@/app/guide";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -52,16 +53,20 @@ const schema = [
   },
 ];
 
-/** The tab inside a router: the Kraken card reads its links (`?replaceKey=`) from the URL. */
+/**
+ * The tab inside a router, on its page: the Kraken card reads its links (`?replaceKey=`) from
+ * the URL, and the guides open beside it.
+ */
 function renderTab() {
   const rootRoute = createRootRoute({
     component: () => (
       <TestProviders>
         <IntegrationsTab />
+        <GuidePanelHost />
       </TestProviders>
     ),
   });
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/admin/integrations");
   render(<RouterProvider router={createRouter({ routeTree: rootRoute })} />);
 }
 
@@ -76,8 +81,8 @@ function setUp() {
 // observable here. What the old layout did was stack every group in a `flex flex-col`
 // column with each group's fields queuing `flex-col`: this asserts the structural
 // replacement instead - the tab body is a grid of full-width group cards, and within the
-// "Price providers" card the two providers' fields sit in an `xl:grid-cols-2` container
-// rather than one under another.
+// "Price providers" card the two providers' fields sit in a two-column container rather than
+// one under another.
 test("tab body is an xl:grid-cols-2 grid with each group card spanning both columns", async () => {
   setUp();
   const ebCard = await screen.findByRole("region", {
@@ -105,16 +110,25 @@ test("tab body is an xl:grid-cols-2 grid with each group card spanning both colu
   expect(krakenCard.parentElement).toBe(root);
 });
 
+/**
+ * A card's two columns, set by the card's own width (a container query on the card), not
+ * the window's: a docked guide narrows the page, and the columns must follow.
+ */
+const TWO_COLUMNS = '[class*="[@container(min-width:48rem)]:grid-cols-2"]';
+const isContainer = (el: Element) =>
+  expect(el.className).toContain("[container-type:inline-size]");
+
 test("the two price providers' fields sit in a grid container, not a stacked flex-col", async () => {
   setUp();
   const alphaInput = await screen.findByLabelText(/alpha vantage api key/i);
-  const fieldsContainer = alphaInput.closest(".xl\\:grid-cols-2")!;
+  const fieldsContainer = alphaInput.closest(TWO_COLUMNS)!;
   expect(fieldsContainer.className).toContain("grid");
-  expect(fieldsContainer.className).toContain("xl:grid-cols-2");
   expect(fieldsContainer.className).not.toContain("flex-col");
+  expect(fieldsContainer.className).not.toContain("xl:grid-cols-2");
+  isContainer(screen.getByRole("region", { name: /price providers/i }));
   // Both providers' fields share the same grid container.
   const coingeckoInput = screen.getByLabelText(/coingecko api key/i);
-  expect(coingeckoInput.closest(".xl\\:grid-cols-2")).toBe(fieldsContainer);
+  expect(coingeckoInput.closest(TWO_COLUMNS)).toBe(fieldsContainer);
 });
 
 // The Enable Banking card is prose and the guide's button left, App ID and actions right, with
@@ -122,14 +136,19 @@ test("the two price providers' fields sit in a grid container, not a stacked fle
 test("Enable Banking card is a two-column grid with Signing key spanning both columns below the fields", async () => {
   setUp();
   const appIdInput = await screen.findByLabelText(/application id/i);
-  const ebGrid = appIdInput.closest(".xl\\:grid-cols-2") as HTMLElement;
+  const ebGrid = appIdInput.closest(TWO_COLUMNS) as HTMLElement;
   expect(ebGrid.className).toContain("grid");
-  expect(ebGrid.className).toContain("xl:grid-cols-2");
+  expect(ebGrid.className).not.toContain("xl:grid-cols-2");
+  isContainer(screen.getByRole("region", { name: /enable banking/i }));
 
   const signingKey = within(ebGrid)
     .getByText("Signing key")
     .closest("details")!;
-  expect(signingKey.className).toContain("xl:col-span-2");
+  // Spanning only beside a second column: in one, a span of 2 would add a column.
+  expect(signingKey.className).toContain(
+    "[@container(min-width:48rem)]:col-span-2",
+  );
+  expect(signingKey.className).not.toContain("xl:col-span-2");
   // A direct child of the same grid as the App ID field, not nested elsewhere.
   expect(signingKey.parentElement).toBe(ebGrid);
 });
@@ -194,7 +213,19 @@ test("the Web search card says what is sent and guides to a Brave key", async ()
   });
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("href", "https://brave.com/search/api/");
-  expect(within(card).getByText("Set up step by step")).toBeInTheDocument();
+  // Its steps open beside the page, so the card keeps its height: nothing unfolds in it.
+  expect(card.querySelector("details")).toBeNull();
+  const user = userEvent.setup();
+  await user.click(
+    within(card).getByRole("button", {
+      name: "Set up Brave Search: step by step",
+    }),
+  );
+  const panel = screen.getByRole("complementary", {
+    name: "Set up Brave Search",
+  });
+  expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
+  expect(card.querySelector("details")).toBeNull();
   expect(
     within(card).getByLabelText("Brave Search API key (optional)"),
   ).toHaveAttribute("type", "password");
@@ -205,8 +236,8 @@ test("the note sits in the engine's column and the guide in the key's", async ()
   const card = await screen.findByRole("region", { name: "Web search" });
   const select = within(card).getByLabelText("Search engine");
   const key = within(card).getByLabelText("Brave Search API key (optional)");
-  const columns = select.closest(".xl\\:grid-cols-2")!;
-  expect(key.closest(".xl\\:grid-cols-2")).toBe(columns);
+  const columns = select.closest(TWO_COLUMNS)!;
+  expect(key.closest(TWO_COLUMNS)).toBe(columns);
   const [engineColumn, keyColumn] = [...columns.children] as [
     HTMLElement,
     HTMLElement,

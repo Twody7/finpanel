@@ -3,10 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Lock, Plus } from "lucide-react";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
-import { DOCS_BASE } from "@/features/settings/ebGuide/steps";
 import { ProviderIcon } from "@/features/settings/ProviderIcon";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { StepGuide } from "@/shared/guide/StepGuide";
+import { ShortGuideButton } from "@/shared/guide/ShortGuideButton";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
@@ -23,13 +22,10 @@ import {
 import { KrakenKeyForm, type Rekeyed } from "./KrakenKeyForm";
 import { KrakenKeyLine, keyLineNameId, keyLinePutId } from "./KrakenKeyLine";
 import {
-  KRAKEN_GUIDE,
-  KRAKEN_SHOTS_BASE,
-  krakenAltKey,
+  KRAKEN_ADD_ANOTHER_ID as ADD_ANOTHER_ID,
+  KRAKEN_SHORT_GUIDE,
 } from "./krakenGuide/steps";
 import { useKrakenLink } from "./useKrakenLink";
-
-const ADD_ANOTHER_ID = "kraken-add-another";
 
 /** The open form, opened by a click or a link (so it takes focus): a new key, or a key put on
  *  one line (`again` once that line is disconnected). */
@@ -39,11 +35,11 @@ type Open =
 /**
  * Kraken on Admin → Integrations: its keys, one line per Kraken account, as Enable Banking's
  * credentials are kept here (the accounts themselves stay on Accounts, like a bank's). On the
- * left what it is, that the key is read-only and how to make one; on the right the lines, then
- * the form for a new key, or "Add another key". With no key at all, the form stands alone and
- * the guide is open. One form open at a time: the others' buttons wait, so a mis-click can't
- * drop a private key Kraken shows only once. Disconnect forgets the key only; deleting the
- * account and its coins is Accounts' ⚙ › Delete.
+ * left what it is, that the key is read-only and the button to the guide (in the side panel,
+ * only when asked for); on the right the lines, then the form for a new key, or "Add another
+ * key". With no key at all, the form stands alone. One form open at a time: the others'
+ * buttons wait, so a mis-click can't drop a private key Kraken shows only once. Disconnect
+ * forgets the key only; deleting the account and its coins is Accounts' ⚙ › Delete.
  */
 export function KrakenCard() {
   const { t } = useTranslation();
@@ -291,7 +287,8 @@ export function KrakenCard() {
   return (
     <section
       aria-labelledby={KRAKEN_CARD_ID}
-      className={`flex flex-col gap-4 ${CARD} ${CARD_PADDING} xl:col-span-2`}
+      // Two columns by the card's own width: a docked guide narrows the page, not the window.
+      className={`flex flex-col gap-4 [container-type:inline-size] ${CARD} ${CARD_PADDING} xl:col-span-2`}
     >
       <h2
         ref={headingRef}
@@ -302,7 +299,7 @@ export function KrakenCard() {
         <ProviderIcon provider="kraken" />
         {t("settings.providers.kraken")}
       </h2>
-      <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-5 text-sm [@container(min-width:48rem)]:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">
           <p className="max-w-prose text-text-muted">
             {t("accounts.kraken.card.intro")}
@@ -314,19 +311,7 @@ export function KrakenCard() {
             <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             {t("accounts.kraken.card.readOnly")}
           </p>
-          {/* Open while there is no key (one is usually still to make), closed once there
-              is: keyed so it opens or closes as that changes. */}
-          <StepGuide
-            key={noKey ? "open" : "closed"}
-            toggle={t("accounts.kraken.guide.toggle")}
-            full={t("accounts.kraken.guide.full")}
-            href={`${DOCS_BASE}kraken.md#${KRAKEN_GUIDE.anchor}`}
-            prefix="accounts.kraken.guide"
-            steps={KRAKEN_GUIDE.steps}
-            shotsBase={KRAKEN_SHOTS_BASE}
-            altKey={krakenAltKey}
-            defaultOpen={noKey}
-          />
+          <ShortGuideButton guide={KRAKEN_SHORT_GUIDE} />
         </div>
         {/* The lines and their buttons span the column, so the action slots end at the
             card's edge like the other cards' buttons; the form caps only its fields. */}

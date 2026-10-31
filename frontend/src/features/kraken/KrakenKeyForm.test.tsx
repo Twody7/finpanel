@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { delay } from "msw";
 import { QueryClient } from "@tanstack/react-query";
+import { GuidePanelHost } from "@/app/guide";
 import type { NavigateFn } from "@/app/navigate";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -96,6 +97,7 @@ function show(accounts: unknown[], path = "/") {
     component: () => (
       <TestProviders queryClient={queryClient} navigate={navigate}>
         <KrakenCard />
+        <GuidePanelHost />
       </TestProviders>
     ),
   });
@@ -119,8 +121,8 @@ async function fill(
   await user.type(secretField(), secret);
 }
 
-test("with no key, the card shows the form on its own, beside the open guide, without taking focus", async () => {
-  show([]);
+test("with no key, the card shows the form on its own and the guide's button, without opening the guide or taking focus", async () => {
+  show([], "/admin/integrations");
   const card = await screen.findByRole("region", { name: "Kraken" });
   expect(
     within(card).getByRole("heading", { name: "Kraken", level: 2 }),
@@ -131,16 +133,13 @@ test("with no key, the card shows the form on its own, beside the open guide, wi
   const readOnly = within(card).getByText("Read-only: can't trade or withdraw");
   const f = await form();
   expect(f).toHaveAttribute("aria-describedby", readOnly.id);
-  // A first key is usually still to make: the guide is open.
+  // The guide opens beside the page, only when asked for: a panel opening by itself would
+  // take a third of the page and the focus.
   expect(
-    within(card).getByRole("button", { name: "How to create a key" }),
-  ).toHaveAttribute("aria-expanded", "true");
-  expect(
-    within(card).getByRole("link", { name: "Full guide" }),
-  ).toHaveAttribute(
-    "href",
-    expect.stringMatching(/docs\/guides\/kraken\.md#create-a-read-only-key$/),
-  );
+    within(card).getByRole("button", { name: "Set up Kraken: step by step" }),
+  ).toHaveAttribute("data-guide-entry", "kraken");
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(within(card).queryByRole("list")).toBeNull();
   // Nothing to go back to: no Cancel, and no list of keys.
   expect(
     within(f).queryByRole("button", { name: "Cancel" }),
@@ -148,6 +147,52 @@ test("with no key, the card shows the form on its own, beside the open guide, wi
   expect(screen.queryByRole("list", { name: "Kraken keys" })).toBeNull();
   // Shown on load, it never steals focus.
   expect(keyField()).not.toHaveFocus();
+});
+
+test("the guide opens beside the card, links to Kraken and the full guide, and Go to the key field lands on the API key", async () => {
+  const { user } = show([], "/admin/integrations");
+  await form();
+  await user.click(
+    screen.getByRole("button", { name: "Set up Kraken: step by step" }),
+  );
+  const panel = screen.getByRole("complementary", { name: "Set up Kraken" });
+  expect(
+    within(panel).getByRole("button", { name: "Close the guide" }),
+  ).toHaveFocus();
+  expect(within(panel).getAllByRole("listitem")).toHaveLength(4);
+  expect(
+    within(panel).getByRole("link", { name: "pro.kraken.com" }),
+  ).toHaveAttribute("href", "https://pro.kraken.com");
+  expect(
+    within(panel).getByRole("link", { name: "Full guide" }),
+  ).toHaveAttribute(
+    "href",
+    expect.stringMatching(/docs\/guides\/kraken\.md#create-a-read-only-key$/),
+  );
+  // Docked beside the card, the button says where the guide is.
+  expect(
+    screen.getByRole("button", { name: "Guide open on the right" }),
+  ).toBeInTheDocument();
+
+  await user.click(
+    within(panel).getByRole("button", { name: "Go to the key field" }),
+  );
+  expect(screen.queryByRole("complementary")).toBeNull();
+  await waitFor(() => expect(keyField()).toHaveFocus());
+});
+
+test("with keys, Go to the key field lands on Add another key", async () => {
+  const { user } = show([kraken], "/admin/integrations");
+  await lines();
+  await user.click(
+    screen.getByRole("button", { name: "Set up Kraken: step by step" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Go to the key field" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add another key" }),
+    ).toHaveFocus(),
+  );
 });
 
 test("the private key field is masked, and Connect adds the line, syncing, with focus on it", async () => {
@@ -184,10 +229,6 @@ test("the private key field is masked, and Connect adds the line, syncing, with 
   const ul = await lines();
   expect(await within(ul).findByText("Syncing")).toBeInTheDocument();
   await waitFor(() => expect(within(ul).getByText("Kraken")).toHaveFocus());
-  // The guide closes once a key is there.
-  expect(
-    screen.getByRole("button", { name: "How to create a key" }),
-  ).toHaveAttribute("aria-expanded", "false");
 
   // The toast leads to the new account's settings on Accounts (its name, its role).
   await user.click(screen.getByRole("button", { name: "Open in Accounts" }));

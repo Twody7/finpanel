@@ -10,8 +10,7 @@ import type { Account } from "@/features/accounts/useAccounts";
 export type KrakenConnected = components["schemas"]["KrakenConnectOut"];
 export type JobRun = components["schemas"]["JobRunOut"];
 
-/** The Kraken card's heading on Admin → Integrations: the target of `#kraken` links. */
-export const KRAKEN_CARD_ID = "kraken";
+export { KRAKEN_CARD_ID } from "./krakenGuide/steps";
 
 /** A key's two parts, as pasted. */
 export type KrakenKey = { key: string; secret: string };

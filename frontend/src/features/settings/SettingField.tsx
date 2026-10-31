@@ -150,6 +150,8 @@ export function SettingField({
     return (
       <div className="flex flex-col gap-2">
         <Input
+          // A known id, so a guide's "Go to the key field" can send focus here.
+          id={fieldId}
           className="w-full max-w-xl"
           autoComplete="new-password"
           name={`setting-${item.key}`}

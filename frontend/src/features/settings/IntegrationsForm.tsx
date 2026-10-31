@@ -18,33 +18,39 @@ import {
   progressActions,
   useEbGuideProgress,
 } from "./ebGuide/useEbGuideProgress";
-import { useGuide } from "@/app/guide";
+import { useGuide, type ShortGuideId } from "@/app/guide";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 
-// Which field gets an above-the-field SettingGuide, and under which i18n prefix.
-// The two price-provider keys share a "pricing" group but each gets its own guide.
+// Which field gets an above-the-field SettingGuide, under which i18n prefix, and the short
+// guide its button opens in the side panel. The two price-provider keys share a "pricing"
+// group but each gets its own guide.
 // Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
 // owned by EnableBankingCard instead - see the group === "enable_banking" branch below - and
 // Google Drive's (client ID, secret, connection) by GoogleDriveCard.
-const FIELD_GUIDES: Record<string, { i18nKey: string; provider?: ProviderId }> =
-  {
-    "pricing.alpha_vantage.api_key": {
-      i18nKey: "settings.guide.pricing.alpha_vantage",
-      provider: "alpha_vantage",
-    },
-    "pricing.coingecko.api_key": {
-      i18nKey: "settings.guide.pricing.coingecko",
-      provider: "coingecko",
-    },
-    "search.brave_api_key": {
-      i18nKey: "settings.guide.search.brave",
-      provider: "brave",
-    },
-  };
+const FIELD_GUIDES: Record<
+  string,
+  { i18nKey: string; guide: ShortGuideId; provider?: ProviderId }
+> = {
+  "pricing.alpha_vantage.api_key": {
+    i18nKey: "settings.guide.pricing.alpha_vantage",
+    guide: "alpha-vantage",
+    provider: "alpha_vantage",
+  },
+  "pricing.coingecko.api_key": {
+    i18nKey: "settings.guide.pricing.coingecko",
+    guide: "coingecko",
+    provider: "coingecko",
+  },
+  "search.brave_api_key": {
+    i18nKey: "settings.guide.search.brave",
+    guide: "brave",
+    provider: "brave",
+  },
+};
 
 // A heading and a sentence above a field that needs context but no setup guide, in the
 // guide's slot: the search engine's column says what its button does and what leaves
@@ -518,7 +524,9 @@ export function IntegrationsForm({
             <section
               key={group}
               aria-labelledby={renderHeading ? headingId : undefined}
-              className={`flex flex-col gap-4 ${chrome}`}
+              // The cards' two columns (Enable Banking's, Google Drive's, the providers')
+              // follow the card's own width: a docked guide narrows the page, not the window.
+              className={`flex flex-col gap-4 [container-type:inline-size] ${chrome}`}
             >
               {renderHeading && (
                 <Heading
@@ -588,7 +596,7 @@ export function IntegrationsForm({
                       fieldLayout === "inline"
                         ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
                         : fieldLayout === "grid"
-                          ? "grid w-full gap-6 xl:grid-cols-2"
+                          ? "grid w-full gap-6 [@container(min-width:48rem)]:grid-cols-2"
                           : "flex w-full max-w-2xl flex-col gap-4"
                     }
                   >
@@ -605,11 +613,12 @@ export function IntegrationsForm({
                         // columns' controls regardless of how many lines their prose wraps to.
                         <div
                           key={item.key}
-                          className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
+                          className={`flex h-full flex-col gap-3${wide ? " [@container(min-width:48rem)]:col-span-2" : ""}`}
                         >
                           {fieldGuide && (
                             <SettingGuide
                               i18nKey={fieldGuide.i18nKey}
+                              guide={fieldGuide.guide}
                               provider={fieldGuide.provider}
                             />
                           )}

@@ -296,7 +296,7 @@ export function GoogleDriveCard({
   }
 
   return (
-    <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
+    <div className="grid gap-x-8 gap-y-5 text-sm [@container(min-width:48rem)]:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">{t("gdrive.card.intro")}</p>
         <Button
@@ -330,7 +330,7 @@ export function GoogleDriveCard({
       <section
         aria-labelledby={headingId}
         aria-busy={status.isPending || undefined}
-        className="grid gap-x-8 gap-y-3 border-t border-border pt-5 xl:col-span-2 xl:grid-cols-2"
+        className="grid gap-x-8 gap-y-3 border-t border-border pt-5 [@container(min-width:48rem)]:col-span-2 [@container(min-width:48rem)]:grid-cols-2"
       >
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -347,7 +347,7 @@ export function GoogleDriveCard({
           <div className="flex max-w-xl flex-col gap-3">{body}</div>
         </div>
         {lane && (
-          <div className="flex flex-wrap items-center justify-end gap-2 xl:self-end">
+          <div className="flex flex-wrap items-center justify-end gap-2 [@container(min-width:48rem)]:self-end">
             {lane}
           </div>
         )}
