@@ -17,7 +17,12 @@ from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category, committed, csrf
 
 BASE = "/api/v1/transactions"
-TODAY = date.today()
+
+
+def today() -> date:
+    """Read at each use, not once at import: a run that crosses midnight would otherwise
+    compare yesterday's date with the server's today."""
+    return date.today()
 
 
 async def _setup(app: FastAPI, household: Household) -> dict[str, uuid.UUID]:
@@ -35,7 +40,7 @@ async def _bakery_rule(client: httpx.AsyncClient, headers: dict[str, str], food:
 def _entry(account: uuid.UUID, **over: object) -> dict[str, object]:
     return {
         "account_id": str(account),
-        "effective_date": TODAY.isoformat(),
+        "effective_date": today().isoformat(),
         "amount": "-3.50",
         "description": "  Corner Bakery ",
         **over,
@@ -64,7 +69,7 @@ async def test_add_an_entry_by_hand_with_its_category(
         str(ids["food"]),
         "manual",
     )
-    listed = (await logged_in.get(BASE, params={"month": TODAY.strftime("%Y-%m")})).json()
+    listed = (await logged_in.get(BASE, params={"month": today().strftime("%Y-%m")})).json()
     assert [i["id"] for i in listed["items"]] == [body["id"]]
     async with app.state.session_factory() as s:
         audit = (
@@ -96,8 +101,8 @@ async def test_refusals_for_dates_amounts_text_and_accounts(
         return (await logged_in.post(BASE, headers=h, json=_entry(ids["bank"], **over))).status_code
 
     # Tomorrow by server time is today somewhere east of it; the day after is the future.
-    assert await post(effective_date=(TODAY + timedelta(days=1)).isoformat()) == 201
-    assert await post(effective_date=(TODAY + timedelta(days=2)).isoformat()) == 422
+    assert await post(effective_date=(today() + timedelta(days=1)).isoformat()) == 201
+    assert await post(effective_date=(today() + timedelta(days=2)).isoformat()) == 422
     assert await post(amount="0") == 422
     assert await post(amount="-3.505") == 422
     assert await post(description="   ") == 422
@@ -160,7 +165,9 @@ async def test_edit_then_undo_an_entry_added_by_hand(
         f"{BASE}/triage/restore", headers=h, json={"previous": out["previous"]}
     )
     assert restored.status_code == 204
-    (row,) = (await logged_in.get(BASE, params={"month": TODAY.strftime("%Y-%m")})).json()["items"]
+    (row,) = (await logged_in.get(BASE, params={"month": today().strftime("%Y-%m")})).json()[
+        "items"
+    ]
     assert (row["triage_source"], row["category_id"]) == ("rule", str(ids["food"]))
 
 
@@ -186,7 +193,9 @@ async def test_delete_and_undo_put_a_paired_transfer_back(
     async with committed(app) as s:
         everyday = await bank_account(household, s, name="Everyday", uid="u1")
         savings = await bank_account(household, s, name="Savings", uid="u2")
-        into = await add_tx(s, savings, "50.00", TODAY, counterparty=None, remittance="TRANSFER IN")
+        into = await add_tx(
+            s, savings, "50.00", today(), counterparty=None, remittance="TRANSFER IN"
+        )
     h = await csrf(logged_in)
     added = (
         await logged_in.post(
@@ -200,7 +209,7 @@ async def test_delete_and_undo_put_a_paired_transfer_back(
     assert deleted.status_code == 200
     body = deleted.json()
     assert body["entry"]["description"] == "To savings"
-    month = TODAY.strftime("%Y-%m")
+    month = today().strftime("%Y-%m")
     left = (await logged_in.get(BASE, params={"month": month})).json()["items"]
     assert [(i["id"], i["classification"]) for i in left] == [(str(into.id), None)]
     back = await logged_in.post(f"{BASE}/undelete", headers=h, json=body)
@@ -231,7 +240,9 @@ async def test_an_edit_is_decided_again_by_rules_and_transfer_pairing(
     ids = await _setup(app, household)
     async with committed(app) as s:
         savings = await bank_account(household, s, name="Savings", uid="u2")
-        into = await add_tx(s, savings, "50.00", TODAY, counterparty=None, remittance="TRANSFER IN")
+        into = await add_tx(
+            s, savings, "50.00", today(), counterparty=None, remittance="TRANSFER IN"
+        )
     h = await csrf(logged_in)
     await _bakery_rule(logged_in, h, ids["food"])
     # Nothing decides "Village Butcher" when it is added; the edit's new text is the rule's.
@@ -320,7 +331,7 @@ async def test_edits_keep_to_the_same_dates_and_the_account_never_changes(
     h = await csrf(logged_in)
     added = (await logged_in.post(BASE, headers=h, json=_entry(ids["bank"]))).json()
     url = f"{BASE}/{added['id']}"
-    future = (TODAY + timedelta(days=2)).isoformat()
+    future = (today() + timedelta(days=2)).isoformat()
     assert (
         await logged_in.patch(url, headers=h, json={"effective_date": future})
     ).status_code == 422
@@ -339,7 +350,7 @@ async def test_an_undelete_puts_back_only_the_entry_and_its_own_pair(
     ids = await _setup(app, household)
     async with committed(app) as s:
         other = await add_tx(
-            s, await bank_account(household, s, name="Spare", uid="u3"), "-9.00", TODAY
+            s, await bank_account(household, s, name="Spare", uid="u3"), "-9.00", today()
         )
     h = await csrf(logged_in)
     added = (
@@ -373,12 +384,12 @@ async def test_a_new_date_a_year_away_drops_the_persons_month_and_undo_brings_it
         )
     ).json()
     url = f"{BASE}/{added['id']}"
-    earlier = _months_back(TODAY, 1).strftime("%Y-%m")
+    earlier = _months_back(today(), 1).strftime("%Y-%m")
     put = await logged_in.put(f"{url}/month", headers=h, json={"month": earlier})
     assert put.status_code == 200
 
     # Twelve months from the person's month: it stays.
-    near = _months_back(TODAY, 13).isoformat()
+    near = _months_back(today(), 13).isoformat()
     out = (await logged_in.patch(url, headers=h, json={"effective_date": near})).json()
     assert (out["entry"]["counts_in_month"], out["entry"]["counts_in_source"]) == (
         earlier,
@@ -387,7 +398,7 @@ async def test_a_new_date_a_year_away_drops_the_persons_month_and_undo_brings_it
     assert out["previous"] == []
 
     # Thirteen: the entry counts in its booked month again.
-    far = _months_back(TODAY, 14).isoformat()
+    far = _months_back(today(), 14).isoformat()
     out = (await logged_in.patch(url, headers=h, json={"effective_date": far})).json()
     assert (out["entry"]["counts_in_month"], out["entry"]["counts_in_source"]) == (
         far[:7],
