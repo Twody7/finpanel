@@ -22,6 +22,14 @@ regexes = [
   # backend/Dockerfile pins the PostgreSQL apt repository's signing key by its sha256: a
   # public checksum (https://www.postgresql.org/media/keys/ACCC4CF8.asc), not a secret.
   '''PGDG_KEY_SHA256=[0-9a-f]{64}''',
+  # The made-up Kraken keys the Kraken tests send to a mocked Kraken or store through a backup.
+  '''KEY = "TESTKEY[0-9A-Za-z]+"''',
+  '''KRAKEN_KEY = "INVENTEDkrakenKEY[0-9A-Za-z]+"''',
+  # The made-up Alpha Vantage key the investments backup round-trip stores and reads back.
+  '''AV_KEY = "invented-av-key-[0-9]+"''',
+  '''KEY = "TestApiKey0+"''',
+  # base64 of "test-secret-not-a-real-key-0000000000", the Kraken form tests' private key.
+  '''SECRET = "dGVzdC1zZWNyZXQtbm90LWEtcmVhbC1rZXktMDAwMDAwMDAwMA=="''',
   # The Enable Banking guide's screenshot file names ("eb-01-api-applications.webp",
   # "eb-03-key-option.webp"): their "api"/"key" words read as an API key to the generic rule.
   '''\.webp",\s*"eb-[0-9]{2}s?-[a-z-]+\.webp''',
