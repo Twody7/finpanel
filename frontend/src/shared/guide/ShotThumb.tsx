@@ -7,10 +7,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { ImageOff } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
-import { brokerAltKey, SHOTS_BASE, type BrokerShot } from "./steps";
+import type { GuideShot } from "./types";
 
 /** Literal strings, so Tailwind finds each. */
-const FOCUS: Record<BrokerShot["focus"], string> = {
+const FOCUS: Record<GuideShot["focus"], string> = {
   left: "object-left",
   right: "object-right",
   top: "object-top",
@@ -26,10 +26,20 @@ const CONTAIN = {
 
 /**
  * A step's screenshot as a 80 x 48 thumbnail that keeps the part with the thing to press.
- * Click or Enter opens the whole image in a dialog over the import's own. A file that fails to
- * load shows a quiet placeholder of the same box: the step's words still guide.
+ * Click or Enter opens the whole image in a dialog over the one the guide sits in. A file that
+ * fails to load shows a quiet placeholder of the same box: the step's words still guide.
  */
-export function ShotThumb({ shot }: { shot: BrokerShot }) {
+export function ShotThumb({
+  shot,
+  base,
+  altKey,
+}: {
+  shot: GuideShot;
+  /** The folder the guide's files are served from ("/guide/brokers/"). */
+  base: string;
+  /** The i18n key of a screenshot's alt text. */
+  altKey: (shot: GuideShot) => string;
+}) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
   const [enlarged, setEnlarged] = useState(false);
@@ -39,8 +49,8 @@ export function ShotThumb({ shot }: { shot: BrokerShot }) {
     setEnlarged(false);
     requestAnimationFrame(() => thumb.current?.focus());
   };
-  const alt = t(brokerAltKey(shot));
-  const src = `${SHOTS_BASE}${shot.file}`;
+  const alt = t(altKey(shot));
+  const src = `${base}${shot.file}`;
 
   if (missing)
     return (
@@ -72,7 +82,7 @@ export function ShotThumb({ shot }: { shot: BrokerShot }) {
         />
       </button>
       {enlarged && (
-        // The import dialog is guarded and listens for these events through the React tree:
+        // The dialog around the guide may be guarded and listens for these events through the React tree:
         // Escape on this one must close only this one.
         <div {...CONTAIN}>
           <Dialog open onClose={shrink} title={alt} size="image">

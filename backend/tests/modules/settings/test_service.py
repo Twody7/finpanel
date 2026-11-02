@@ -89,6 +89,25 @@ async def test_two_providers_bootstrap_to_the_same_data_key(db: AsyncSession) ->
     assert await first.get(db) == await second.get(db)
 
 
+async def test_a_data_key_whose_creation_rolled_back_is_never_used_again(
+    db: AsyncSession,
+) -> None:
+    # A request creates the first data key, then fails (a 409) and rolls back: the row is
+    # gone. The provider outlives the request, so it must not hand that key out again, or
+    # the next request's secrets are sealed with a key no database row unwraps.
+    await db.execute(sa_delete(DataKey))  # a database that never held a secret
+    keys = DataKeyProvider(MASTER)
+    nested = await db.begin_nested()
+    lost = await keys.get(db)
+    await nested.rollback()
+    assert (await db.execute(select(DataKey))).scalars().all() == []
+
+    kept = await keys.get(db)
+    assert kept != lost
+    # What another process (the worker) unwraps from the database is the same key.
+    assert await DataKeyProvider(MASTER).get(db) == kept
+
+
 async def test_a_setting_with_choices_takes_only_one_of_them(db: AsyncSession) -> None:
     reg = SettingsRegistry()
     reg.register(

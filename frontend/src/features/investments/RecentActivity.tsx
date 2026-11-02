@@ -34,11 +34,14 @@ export function RecentActivity({
   overview,
   limit = RECENT,
   space,
+  give,
   named = false,
 }: {
   overview: Overview;
   limit?: number;
   space?: number;
+  /** What the last row may run past `space` by (`rowsThatFit`). */
+  give?: number;
   named?: boolean;
 }) {
   const { t } = useTranslation();
@@ -79,9 +82,10 @@ export function RecentActivity({
       row: (bottom - top) / rows.length,
       min: RECENT,
       max: count,
+      give,
     });
     setShown((was) => (was === next ? was : next));
-  }, [space, count]);
+  }, [space, count, give]);
   useLayoutEffect(measure, [measure, data, shown]);
   useEffect(() => {
     const el = card.current;

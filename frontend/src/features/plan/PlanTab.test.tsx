@@ -638,3 +638,26 @@ test("an unnamed rule with an amount is listed with it", async () => {
   });
   expect(await screen.findByText(`streamly at ${money}`)).toBeInTheDocument();
 });
+
+test("a Kraken destination offers what transfers to it look like, a bank's none", async () => {
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          accounts: settingsFixture().accounts.map((a) =>
+            a.account_id === "a-crypto" ? { ...a, kind: "exchange" } : a,
+          ),
+        }),
+      ),
+    ),
+  );
+  renderTab();
+  const crypto = await screen.findByRole("group", { name: /crypto/i });
+  expect(
+    within(crypto).getByLabelText(/transfers to it look like/i),
+  ).toBeInTheDocument();
+  const broker = screen.getByRole("group", { name: /broker/i });
+  expect(
+    within(broker).queryByLabelText(/transfers to it look like/i),
+  ).not.toBeInTheDocument();
+});

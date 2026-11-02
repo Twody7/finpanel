@@ -10,6 +10,7 @@ import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useSettingsSchema } from "@/features/settings/useSettings";
+import { investmentsKeys } from "@/features/investments/api";
 import type { components } from "@/shared/api/schema";
 import {
   isProviderMisconfigured,
@@ -23,6 +24,14 @@ export type ManualAccountIn = components["schemas"]["ManualAccountIn"];
 export type AccountPatch = components["schemas"]["AccountPatch"];
 export type AuthorizationIn = components["schemas"]["AuthorizationIn"];
 export type SyncAllOut = components["schemas"]["SyncAllOut"];
+
+/**
+ * Whether archiving the account makes finpanel forget a key: a Kraken account that still
+ * holds one (the server deletes it as it archives), so the confirmation says so.
+ */
+export const forgetsKrakenKey = (
+  a: Pick<Account, "kind" | "connection_status">,
+) => a.kind === "exchange" && a.connection_status !== "revoked";
 
 const IDLE_POLL_MS = 60000;
 const BUSY_POLL_MS = 5000;
@@ -130,7 +139,7 @@ export function useEnableBankingConfigured() {
  * an account that no longer exists would 404 and flash "Couldn't check" just before the
  * dialog closes.
  */
-function invalidateEverything(qc: QueryClient) {
+export function invalidateEverything(qc: QueryClient) {
   return qc.invalidateQueries({
     predicate: (q) => !q.queryKey.includes("deletion"),
   });
@@ -209,6 +218,8 @@ export function useAccountMutations() {
         });
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
+        // The Investments page lists the accounts its lines are in, and trades into open ones.
+        void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
       },
       onError,
     }),
@@ -251,6 +262,8 @@ export function useAccountMutations() {
       onSuccess: () => {
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
+        // The Investments page lists the accounts its lines are in, and trades into open ones.
+        void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
       },
       onError,
     }),

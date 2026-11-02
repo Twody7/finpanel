@@ -1,4 +1,4 @@
-import { railSpace, rowsThatFit } from "./railFit";
+import { HALVES_GIVE, railSpace, rowsThatFit } from "./railFit";
 
 // A card's own header, padding and See all history: what it takes besides its rows.
 const chrome = 126;
@@ -23,6 +23,23 @@ test("never a half row: one pixel short of a row leaves it out", () => {
   expect(rowsThatFit({ space: six - 0.3, chrome, row, min: 4, max: 20 })).toBe(
     6,
   );
+});
+
+test("beside the split, a row a few px short of the space still fits: See all history's padding takes it", () => {
+  // As measured at 1512px: the split's halves side by side are 486px tall, the card's chrome
+  // 126px, a row 45.5px. Seven rows left 42.5px above See all history; the eighth was 3px short.
+  const at1512 = { space: 486, chrome: 126, row: 45.3, min: 4, max: 20 };
+  expect(rowsThatFit(at1512)).toBe(7);
+  expect(rowsThatFit({ ...at1512, give: HALVES_GIVE })).toBe(8);
+  // More than the padding short: still left out, never a part row.
+  const eight = 126 + 8 * 45.3;
+  expect(
+    rowsThatFit({
+      ...at1512,
+      space: eight - HALVES_GIVE - 1,
+      give: HALVES_GIVE,
+    }),
+  ).toBe(7);
 });
 
 test("a left column shorter than the split and four rows: four, the rail the taller one", () => {

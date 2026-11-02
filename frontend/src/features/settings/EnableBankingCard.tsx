@@ -50,7 +50,7 @@ export function EnableBankingCard({
     guide.open && guide.guideId === "enable-banking" && guide.docked;
 
   return (
-    <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
+    <div className="grid gap-x-8 gap-y-5 text-sm [@container(min-width:48rem)]:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">
           {t("settings.ebGuide.card.intro")}
@@ -62,9 +62,11 @@ export function EnableBankingCard({
             data-guide-entry="enable-banking"
             aria-describedby={progressId}
             icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+            // Docked beside the card, the same button hides the guide again.
+            aria-expanded={guideBeside}
             onClick={() =>
               guideBeside
-                ? guide.focusGuide()
+                ? guide.closeGuide()
                 : guide.openGuide("enable-banking")
             }
           >

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -121,4 +121,107 @@ test("an unknown restarting state reads as check", async () => {
       name: "Checking on your restore",
     }),
   ).toBeInTheDocument();
+});
+
+test("a refused Kraken key's notice lands on the Integrations tab with its Replace key form open and focused", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    http.get("/api/v1/banking/banks", () => HttpResponse.json([])),
+    // The Kraken card follows Enable Banking's on the Integrations tab.
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "enable_banking.app_id",
+          type: "string",
+          is_secret: false,
+          group: "enable_banking",
+          label_key: "settings.eb.app_id",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+        {
+          key: "enable_banking.private_key",
+          type: "pem",
+          is_secret: true,
+          group: "enable_banking",
+          label_key: "settings.eb.private_key",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+      ]),
+    ),
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([
+        {
+          id: "k1",
+          kind: "exchange",
+          connection_id: null,
+          aspsp_name: null,
+          connection_status: "failed",
+          display_name: "Kraken",
+          provider_name: "Kraken",
+          product: null,
+          iban_tail: null,
+          currency: "EUR",
+          manual_kind: null,
+          in_expenses: true,
+          owner_child_id: null,
+          sync_interval_hours: 6,
+          history_days: 90,
+          last_synced_at: "2026-10-28T10:00:00Z",
+          last_sync_status: "credentials",
+          last_sync_error: "Kraken refused the key.",
+          archived_at: null,
+          transaction_count: 0,
+          balance: null,
+        },
+      ]),
+    ),
+  );
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plan"] }),
+  });
+  render(
+    // The app's links navigate through the router itself, search params included.
+    <TestProviders navigate={(opts) => void router.navigate(opts as never)}>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /^Notifications, 1 new/ }),
+  );
+  await user.click(
+    await screen.findByRole("link", {
+      name: "Kraken refused the key for Kraken",
+    }),
+  );
+  // The lazy Admin page, its settings and the accounts all load first.
+  const form = await screen.findByRole(
+    "form",
+    { name: "Replace key for Kraken" },
+    { timeout: 4000 },
+  );
+  expect(router.state.location.pathname).toBe("/admin/integrations");
+  await waitFor(() =>
+    expect(within(form).getByLabelText("API key")).toHaveFocus(),
+  );
+  // The link's param is used once, then left.
+  await waitFor(() =>
+    expect(router.state.location.search).not.toHaveProperty("replaceKey"),
+  );
 });

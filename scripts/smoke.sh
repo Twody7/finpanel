@@ -119,6 +119,9 @@ head -c 5500000 /dev/zero > "$body_dir/5m5.xlsx"
 head -c 7000000 /dev/zero > "$body_dir/7m.xlsx"
 head -c 2000000 /dev/zero > "$body_dir/2m.xlsx"
 head -c 3000000 /dev/zero > "$body_dir/3m.xlsx"
+# The commit's under-the-limit body must be JSON: the API rejects malformed JSON (422) before
+# it looks at the session, and the 401 is what says nginx let the body through.
+{ printf '{"pad":"'; head -c 1999980 /dev/zero | tr '\0' 'a'; printf '"}'; } > "$body_dir/2m.json"
 api="http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1"
 # A curl error (nginx closing on an oversized body) still prints the smoke message, with 000.
 status() { curl -sS -o /dev/null -w '%{http_code}' "$@" || true; }
@@ -143,7 +146,7 @@ expect_status 413 "two 7 MB DEGIRO files" -F "portfolio=@$body_dir/7m.xlsx" \
   -F "transactions=@$body_dir/7m.xlsx" "$api/investments/imports/degiro/preview"
 # Its commit is JSON up to about 1.4 MB (backend/tests/core/test_nginx.py): 2m.
 expect_status 401 "a 2 MB import commit" \
-  -H 'Content-Type: application/json' --data-binary "@$body_dir/2m.xlsx" "$api/investments/imports/commit"
+  -H 'Content-Type: application/json' --data-binary "@$body_dir/2m.json" "$api/investments/imports/commit"
 expect_status 413 "a 3 MB import commit" \
   -H 'Content-Type: application/json' --data-binary "@$body_dir/3m.xlsx" "$api/investments/imports/commit"
 # The restore routes take up to 210m, but their senders are checked before a byte of the body

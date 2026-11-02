@@ -7,17 +7,24 @@ import type { ReactNode } from "react";
  */
 export function PageHeader({
   title,
+  titleId,
   description,
   actions,
 }: {
   title: string;
+  /** Makes the heading a focus target (`tabIndex=-1`) a page can send focus to. */
+  titleId?: string;
   description?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-3 gap-y-3 sm:gap-x-6">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-text">
+        <h1
+          id={titleId}
+          tabIndex={titleId ? -1 : undefined}
+          className="text-2xl font-semibold tracking-tight text-text"
+        >
           {title}
         </h1>
         {description && (

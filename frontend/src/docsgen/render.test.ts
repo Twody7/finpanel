@@ -251,6 +251,25 @@ describe("the legal pages", () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|url\(|@import/i);
   });
 
+  test("the privacy policy names every service finpanel talks to, Kraken too", () => {
+    const policy = docs["docs/legal/privacy.md"]!;
+    for (const name of [
+      "Enable Banking",
+      "Google Drive",
+      "Brave Search",
+      "Yahoo Finance",
+      "CoinGecko",
+      "Alpha Vantage",
+      "Financial Modeling Prep",
+      "European Central Bank",
+      "Kraken",
+    ])
+      expect(policy).toContain(name);
+    // What Kraken gets and what CoinGecko gets from it (Ruling 115).
+    expect(policy).toMatch(/asks Kraken for that account's balances/);
+    expect(policy).toMatch(/sends CoinGecko the code of each coin held there/);
+  });
+
   test("each page links to the other one", () => {
     expect(docs["frontend/public/legal/privacy.html"]).toContain(
       '<a href="terms">',

@@ -108,8 +108,11 @@ export function SectionHeader({
           <p className="text-sm text-text-muted">{description}</p>
         )}
       </div>
+      {/* Never wider than the row: on a line of their own (a phone), the buttons wrap
+          rather than push the page sideways. Beside the title they never need to shrink:
+          the row breaks before that. */}
       {actions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {actions}
         </div>
       )}

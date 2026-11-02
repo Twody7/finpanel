@@ -10,8 +10,12 @@ cash, and a single move of the account's cash for the whole buy.
 Cash moves only on a manual account kept as broker or exchange cash (`CASH_KINDS`, the cash
 finpanel keeps itself) and only when a price is given: a wallet or any other manual account
 holds the units, never the money they cost; a bank's account has the bank's own balance; and
-a Kraken holding's units will come from Kraken (not written yet: a seam). None of those is
-touched here.
+a Kraken account's cash is Kraken's. None of those is touched here.
+
+A Kraken account's units come from Kraken alone: its sync writes the difference to what it
+reports (`record_exchange`, `source = "kraken"`), and every hand-written path into it (a buy,
+a sale, a unit edit, deleting, restoring or undoing one of its entries, a broker import) is
+refused (`FROM_KRAKEN`), so nothing is counted twice.
 """
 
 from __future__ import annotations
@@ -49,7 +53,7 @@ ZERO = Decimal(0)
 # Manual accounts whose balance is cash at a broker or an exchange: the only ones a priced buy
 # or sale moves the cash of.
 CASH_KINDS = frozenset({"broker_cash", "exchange_cash"})
-# Kraken holdings are not written yet (a seam): an exchange account's units will be Kraken's.
+# An exchange account's units are its exchange's: written by its sync only.
 FROM_KRAKEN = "Kraken's units come from Kraken"
 TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
@@ -943,6 +947,149 @@ async def record_import(
     if first is not None:
         await _history_changed(session, household_id, first)
     return ImportOutcome(len(holdings), entries, already, openings, edits, first)
+
+
+# Kraken: the units its sync reports, written as the difference (Ruling 94)
+
+NOT_EXCHANGE = "Only an exchange account's units come from its exchange"
+# Units as stored are below this (`Quantity`: 18 digits before the point).
+MAX_UNITS = Decimal("1e18")
+
+
+@dataclass(frozen=True)
+class ExchangeUnits:
+    """What the exchange says the account holds of one instrument, under its asset (`BTC`)."""
+
+    instrument_id: uuid.UUID
+    asset: str
+    units: Decimal
+
+
+@dataclass(frozen=True)
+class ExchangeOutcome:
+    entries: int
+    # Instruments the account held nothing of at the exchange before (a holding created).
+    new_holdings: tuple[uuid.UUID, ...]
+    # Instruments held after the sync (units above zero).
+    held: int
+
+
+async def _exchange_holding(
+    session: AsyncSession, account_id: uuid.UUID, instrument_id: uuid.UUID, asset: str
+) -> tuple[Holding, bool]:
+    """The account's holding of the instrument at the exchange, created on first use, and
+    locked; whether it was created now. One per instrument (Ruling 98): its staked and earn
+    variants add to it."""
+    found = (
+        await session.execute(
+            select(Holding)
+            .where(
+                Holding.account_id == account_id,
+                Holding.instrument_id == instrument_id,
+                Holding.source == "exchange",
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if found is not None:
+        return found, False
+    holding = Holding(
+        account_id=account_id, instrument_id=instrument_id, source="exchange", exchange_asset=asset
+    )
+    session.add(holding)
+    await session.flush()
+    return holding, True
+
+
+async def record_exchange(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    reported: list[ExchangeUnits],
+) -> ExchangeOutcome:
+    """Bring the exchange account's holdings to what the exchange reports, today: per holding,
+    the difference between the exchange's units and the ledger's is ONE entry dated today,
+    `source = "kraken"`, with no price and no cash (Ruling 94): an `opening` on a holding's
+    first entry, an `adjust` after it, nothing when they agree. A holding the exchange no
+    longer reports is taken to zero. Each holding under its lock, in one order, and through
+    the running-total check; the snapshots' recompute is queued (`valuation.queue_recompute`).
+    The entries are the account's (no owner of their own): a Kraken account in a child's name
+    is that child's. The system writes them: one audit row when any is written. Flushes; the
+    caller commits."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.kind != "exchange":
+        raise Conflict(NOT_EXCHANGE)
+    day = valuation.today()
+    wanted: dict[uuid.UUID, ExchangeUnits] = {}
+    for item in reported:
+        if item.instrument_id in wanted:
+            raise Conflict(TWO_LINES.format(symbol=item.asset))
+        wanted[item.instrument_id] = item
+    # What it held before and the exchange no longer reports: taken to nothing.
+    before = (
+        await session.execute(
+            select(Holding.instrument_id, Holding.exchange_asset).where(
+                Holding.account_id == account.id, Holding.source == "exchange"
+            )
+        )
+    ).tuples()
+    for instrument_id, asset in before:
+        wanted.setdefault(instrument_id, ExchangeUnits(instrument_id, asset or "", ZERO))
+    entries = held = 0
+    created: list[uuid.UUID] = []
+    # One order for every sync, so two at once lock their holdings without a deadlock.
+    for instrument_id in sorted(wanted):
+        item = wanted[instrument_id]
+        target = item.units.quantize(UNITS)
+        if target < 0 or target >= MAX_UNITS:
+            # Never a negative holding or one too large to store: what was there stays.
+            # Never what is held (the asset) in a log line: the instrument's id only.
+            log.warning("exchange units out of range", extra={"instrument_id": str(instrument_id)})
+            continue
+        holding, new = await _exchange_holding(session, account.id, instrument_id, item.asset)
+        if new and target == 0:
+            await session.delete(holding)
+            await session.flush()
+            continue
+        total, count = (
+            await session.execute(
+                select(func.coalesce(func.sum(LedgerEntry.units), ZERO), func.count()).where(
+                    LedgerEntry.holding_id == holding.id
+                )
+            )
+        ).one()
+        gap = target - Decimal(total)
+        held += target > 0
+        if gap == 0:
+            continue
+        await _refuse_below_zero(
+            session, holding.id, None, day, gap, in_name_of=account.owner_child_id
+        )
+        session.add(
+            LedgerEntry(
+                holding_id=holding.id,
+                owner_child_id=None,
+                day=day,
+                type="opening" if count == 0 else "adjust",
+                units=gap,
+                source="kraken",
+            )
+        )
+        await session.flush()
+        entries += 1
+        if new:
+            created.append(instrument_id)
+    if entries:
+        await audit(
+            session,
+            "investments.exchange_synced",
+            actor_user_id=None,
+            target_type="account",
+            target_id=str(account.id),
+            metadata={"entries": entries, "holdings": held},
+        )
+        await _history_changed(session, household_id, day)
+    return ExchangeOutcome(entries, tuple(created), held)
 
 
 async def _deletable(

@@ -30,6 +30,12 @@ export type FieldErrors = { buffer?: string; share?: string };
 export const isDestination = (r: RoleChoice) =>
   r === "savings" || r === "investing";
 
+/** Whether a destination says what transfers to it look like: an account with no incoming
+ *  entries to match, tracked by hand or at an exchange (Kraken), whose line is ticked by the
+ *  money leaving its source (Ruling 106). */
+export const takesMatchText = (kind: PlanAccount["kind"]) =>
+  kind === "manual" || kind === "exchange";
+
 // The API sends money at four decimals; the input shows it in cents, as it is typed.
 export const savedDraft = (a: PlanAccount): Draft => ({
   buffer: a.buffer != null ? trim2(a.buffer) : "",
@@ -45,7 +51,7 @@ export function isDirty(a: PlanAccount, d: Draft) {
   if (isDestination(role)) {
     return (
       d.share.trim() !== s.share ||
-      (a.kind === "manual" && d.match.trim() !== s.match)
+      (takesMatchText(a.kind) && d.match.trim() !== s.match)
     );
   }
   return false;
@@ -114,13 +120,13 @@ export function draftErrors(a: PlanAccount, d: Draft): FieldErrors {
 
 /** The body `PUT /plan/settings/accounts/{id}` takes: the stored role with the draft's
  *  fields, so the role (and with it Show in Expenses) never changes from here. Match text is
- *  sent only for an account tracked by hand. */
+ *  sent only for an account tracked by hand or at an exchange (`takesMatchText`). */
 export function toRoleBody(a: RoledAccount, d: Draft): PlanAccountIn {
   if (a.role === "everyday")
     return { role: "everyday", buffer: d.buffer.trim() };
   return {
     role: a.role,
     share: d.share.trim(),
-    ...(a.kind === "manual" ? { match_text: d.match.trim() || null } : {}),
+    ...(takesMatchText(a.kind) ? { match_text: d.match.trim() || null } : {}),
   };
 }

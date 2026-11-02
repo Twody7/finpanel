@@ -383,3 +383,39 @@ test("after a successful delete the dialog never flashes a count-load error", as
   await waitFor(() => expect(onDeleted).toHaveBeenCalled());
   expect(screen.queryByText(/couldn't check/i)).not.toBeInTheDocument();
 });
+
+test("Archive instead on a Kraken account with a key says finpanel forgets the key", async () => {
+  server.use(impact(FULL));
+  const kraken = {
+    ...manual,
+    id: "k1",
+    kind: "exchange",
+    manual_kind: null,
+    in_expenses: false,
+    connection_status: "active",
+    display_name: "Kraken",
+  } satisfies Account;
+  setup(kraken);
+  expect(
+    await screen.findByText(
+      "Only want it out of the way? Archive it instead: it keeps its history and you can restore it. finpanel forgets its Kraken key.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("Archive instead on a disconnected Kraken account says nothing of a key", async () => {
+  server.use(impact(FULL));
+  setup({
+    ...manual,
+    id: "k1",
+    kind: "exchange",
+    manual_kind: null,
+    connection_status: "revoked",
+    display_name: "Kraken",
+  });
+  expect(
+    await screen.findByText(
+      "Only want it out of the way? Archive it instead: it keeps its history and you can restore it.",
+    ),
+  ).toBeInTheDocument();
+});

@@ -1106,7 +1106,8 @@ export interface paths {
     put?: never;
     /**
      * Sync All
-     * @description Queue a sync for every bank account that can sync now: one targeted run each.
+     * @description Queue a sync for every bank account that can sync now, and every account another
+     *     module syncs (`external_sync`: Kraken's): one targeted run each.
      *
      *     An account whose sync is already queued or running gets that run back rather than a
      *     second one, so a second click (another tab, a reload) follows it instead of asking the
@@ -1688,11 +1689,65 @@ export interface paths {
     /**
      * Refresh Prices
      * @description Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
-     *     back the one already queued or running. The page follows the run to its end. At most one
-     *     every five minutes: inside that, 429 with `Retry-After` and `retry_at`.
+     *     back the one already queued or running, and with it each connected Kraken account's sync
+     *     (`exchange_runs`, Ruling 96), within the same five minutes. The page follows the runs to
+     *     their end. At most one every five minutes: inside that, 429 with `Retry-After` and
+     *     `retry_at`, and no Kraken sync is queued either.
      */
     post: operations["refresh_prices_api_v1_investments_prices_refresh_post"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/kraken": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Connect Kraken
+     * @description Connect a Kraken account with a read-only key (only "Query Funds" ticked): one call
+     *     to Kraken proves it, then the key is stored encrypted and never sent back, and the
+     *     account's first sync is queued (`sync_run`, for the page to follow). A refused key, a key
+     *     without Query Funds, one connected already, or Kraken not answering is a 409 saying what
+     *     to do. While the household has a Kraken account, a key that isn't provably that account's
+     *     is a 409 `maybe_same` naming them (`accounts`), until sent again with `another`.
+     */
+    post: operations["connect_kraken_api_v1_investments_kraken_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/kraken/{account_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace Kraken Key
+     * @description Put a new key on this Kraken account (Ruling 100), or connect a disconnected one again:
+     *     its holdings and history stay. One call to Kraken proves the key first; a refusal leaves
+     *     the old key as it was. Answers the account's sync, queued.
+     */
+    put: operations["replace_kraken_key_api_v1_investments_kraken__account_id__put"];
+    post?: never;
+    /**
+     * Disconnect Kraken
+     * @description Forget the account's Kraken key. The account, its cash and its holdings stay; it is no
+     *     longer synced.
+     */
+    delete: operations["disconnect_kraken_api_v1_investments_kraken__account_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -2089,7 +2144,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "rate_limited" | "reconnect";
+      reason: "rate_limited" | "reconnect" | "replace_key";
     };
     /** AccountValueOut */
     AccountValueOut: {
@@ -3180,7 +3235,7 @@ export interface components {
        * Source
        * @enum {string}
        */
-      source: "manual" | "import_xtb" | "import_degiro";
+      source: "manual" | "import_xtb" | "import_degiro" | "kraken";
       /** Note */
       note: string | null;
       /**
@@ -3231,6 +3286,20 @@ export interface components {
       last_synced_at: string | null;
       /** Last Sync Status */
       last_sync_status: string | null;
+      /** Connected */
+      connected: boolean;
+    };
+    /**
+     * ExchangeRunOut
+     * @description A Kraken account's sync, queued or already on its way.
+     */
+    ExchangeRunOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      run: components["schemas"]["JobRunOut"];
     };
     /** ExpectationOut */
     ExpectationOut: {
@@ -3539,6 +3608,55 @@ export interface components {
       certificate_pem: string;
       /** Fingerprint */
       fingerprint: string;
+    };
+    /**
+     * KrakenConnectIn
+     * @description A Kraken API key with only "Query Funds" ticked, and its private key. Both are kept
+     *     encrypted and never sent back; they are secrets in every schema (`SecretStr`), so no
+     *     validation error, repr or log line shows them.
+     */
+    KrakenConnectIn: {
+      /** Display Name */
+      display_name: string;
+      /**
+       * Key
+       * Format: password
+       */
+      key: string;
+      /**
+       * Secret
+       * Format: password
+       */
+      secret: string;
+      /**
+       * Another
+       * @default false
+       */
+      another: boolean;
+    };
+    /**
+     * KrakenConnectOut
+     * @description The Kraken account just connected, and its first sync, queued: the page follows it.
+     */
+    KrakenConnectOut: {
+      account: components["schemas"]["AccountOut"];
+      sync_run: components["schemas"]["JobRunOut"];
+    };
+    /**
+     * KrakenKeyIn
+     * @description A new key for a Kraken account already there (Ruling 100): secrets, as on connect.
+     */
+    KrakenKeyIn: {
+      /**
+       * Key
+       * Format: password
+       */
+      key: string;
+      /**
+       * Secret
+       * Format: password
+       */
+      secret: string;
     };
     /** LineAccountOut */
     LineAccountOut: {
@@ -3983,7 +4101,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "bank" | "manual";
+      kind: "bank" | "manual" | "exchange";
       /** Currency */
       currency: string;
       /** Eligible */
@@ -4262,7 +4380,7 @@ export interface components {
        * Source
        * @enum {string}
        */
-      source: "manual" | "import_xtb" | "import_degiro";
+      source: "manual" | "import_xtb" | "import_degiro" | "kraken";
       /** Note */
       note: string | null;
       /**
@@ -4282,6 +4400,46 @@ export interface components {
     RecoveryCodes: {
       /** Recovery Codes */
       recovery_codes: string[];
+    };
+    /**
+     * RefreshOut
+     * @description The household's price refresh, and each Kraken account's sync queued with it
+     *     (Ruling 96), for the page to follow.
+     */
+    RefreshOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Job Name */
+      job_name: string;
+      /** Status */
+      status: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Finished At */
+      finished_at: string | null;
+      /** Error */
+      error: string | null;
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown;
+      };
+      /** Payload */
+      payload: {
+        [key: string]: unknown;
+      };
+      /**
+       * Exchange Runs
+       * @default []
+       */
+      exchange_runs: components["schemas"]["ExchangeRunOut"][];
     };
     /**
      * RelistIn
@@ -4734,7 +4892,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "bank" | "manual";
+      kind: "bank" | "manual" | "exchange";
       /** Share */
       share: string;
       /** Amount */
@@ -8076,7 +8234,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["JobRunOut"];
+          "application/json": components["schemas"]["RefreshOut"];
         };
       };
       /** @description Refreshed less than five minutes ago; see Retry-After */
@@ -8085,6 +8243,117 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  connect_kraken_api_v1_investments_kraken_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KrakenConnectIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KrakenConnectOut"];
+        };
+      };
+      /** @description Kraken refused the key, or didn't answer; see detail */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  replace_kraken_key_api_v1_investments_kraken__account_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KrakenKeyIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Kraken refused the key, or another account has it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  disconnect_kraken_api_v1_investments_kraken__account_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
     };
   };

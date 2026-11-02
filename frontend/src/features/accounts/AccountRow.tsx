@@ -183,7 +183,10 @@ function AccountRow({
               {t(`admin.plan.accounts.roles.${role}`)}
             </Badge>
           )}
-          {!a.in_expenses && <Badge>{t("accounts.notInExpenses")}</Badge>}
+          {/* An exchange account has no entries: Expenses never concerns it. */}
+          {!a.in_expenses && a.kind !== "exchange" && (
+            <Badge>{t("accounts.notInExpenses")}</Badge>
+          )}
         </div>
       </div>
 
@@ -250,20 +253,25 @@ function BalanceCell({
       </span>
     ) : null;
   if (!a.balance) {
-    // Never "0.00" (a lie) and never a dash (reads as broken).
+    // Never "0.00" (a lie) and never a dash (reads as broken). Kraken, once it has synced or
+    // while its key waits to be replaced, isn't waiting for a first sync: it has no cash.
+    const noCash =
+      a.kind === "exchange" &&
+      (a.last_synced_at !== null || a.connection_status === "failed");
     return (
       <div className="flex flex-col items-end gap-0.5 text-right">
         <span className="text-sm text-text-muted">
-          {t("accounts.sync.waiting")}
+          {t(noCash ? "accounts.kraken.noCash" : "accounts.sync.waiting")}
         </span>
         {holds}
       </div>
     );
   }
-  // A manual balance's type is always the literal "manual", which the status already says.
-  // No time here either: the status says when the balance was last confirmed, once.
+  // A manual balance's type is always the literal "manual", which the status already says;
+  // an exchange's cash is what it reported, with no bank code to explain. No time here
+  // either: the status says when the balance was last confirmed, once.
   const type =
-    a.balance.balance_type === "manual"
+    a.balance.balance_type === "manual" || a.kind === "exchange"
       ? null
       : balanceType(a.balance.balance_type, t);
   return (
@@ -418,6 +426,27 @@ function StatusCell({
     );
   }
 
+  // A Kraken key Kraken refused: its card's alert says so, with the fix. The row says only
+  // when it last synced, which stays true until a new key syncs it (Ruling 105: nothing runs
+  // meanwhile).
+  if (
+    account.kind === "exchange" &&
+    account.connection_status === "failed" &&
+    !syncRow
+  ) {
+    return account.last_synced_at ? (
+      <LastSynced
+        at={account.last_synced_at}
+        locale={locale}
+        uiLanguage={uiLanguage}
+      />
+    ) : (
+      <span className="text-xs text-text-muted">
+        {t("accounts.sync.waitingStatus")}
+      </span>
+    );
+  }
+
   if (syncRow) {
     switch (syncRow.phase) {
       case "polling":
@@ -457,6 +486,13 @@ function StatusCell({
           </span>
         );
       case "done":
+        // An exchange has no transactions: "nothing new" would say something it never has.
+        if (account.kind === "exchange")
+          return (
+            <span className="text-xs font-medium text-text">
+              {t("accounts.sync.doneExchange")}
+            </span>
+          );
         return (
           <span className="text-xs font-medium text-text">
             {syncRow.created > 0

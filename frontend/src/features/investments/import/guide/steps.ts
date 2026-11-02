@@ -1,39 +1,25 @@
 import type { Broker } from "../api";
+import {
+  guideShot,
+  type GuideShot,
+  type GuideStep,
+} from "@/shared/guide/types";
 
 /**
  * The import dialog's "How to export" guide: each broker's steps and the screenshots they
  * carry. The doc (`docs/guides/investments.md`) explains the same export at length and shows
- * the same files; the steps' words are in `investments.import.guide.<broker>.<n>`.
+ * the same files; the steps' words are in `investments.import.guide.<broker>.<n>`. Files live
+ * under `public/guide/brokers/`, named `<broker>-NN-<what>.webp`.
  */
-export type BrokerShot = {
-  /** Under `public/guide/brokers/`, named `<broker>-NN-<what>.webp`. */
-  file: string;
-  /** Intrinsic size: the real image's (the manifest test reads the file). */
-  width: number;
-  height: number;
-  /** When it was taken (YYYY-MM). */
-  capturedOn: string;
-  /** Which part of the image its thumbnail keeps: where the thing to press is. */
-  focus: "left" | "right" | "top" | "center";
-};
-
-export type BrokerStep = {
-  /** The step's copy is `investments.import.guide.<broker>.<n>`, n its position from 1. */
-  shots: BrokerShot[];
-};
+export type BrokerShot = GuideShot;
+export type BrokerStep = GuideStep;
 
 const shot = (
   file: string,
   width: number,
   height: number,
   focus: BrokerShot["focus"],
-): BrokerShot => ({
-  file: `${file}.webp`,
-  width,
-  height,
-  capturedOn: "2026-10",
-  focus,
-});
+): BrokerShot => guideShot(file, width, height, focus, "2026-10");
 
 export const BROKER_GUIDE: Record<
   Broker,

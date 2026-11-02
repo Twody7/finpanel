@@ -15,10 +15,11 @@ export function asName(text: string): string {
 
 /**
  * The bank's own name for an account (`provider_name`, else `product`), whatever finpanel
- * calls it. Null for a manual account, and for a bank account its bank gave no name.
+ * calls it. Null for a manual or Kraken account (Kraken's card already says Kraken), and for
+ * a bank account its bank gave no name.
  */
 export function bankName(a: Named): string | null {
-  if (a.kind === "manual") return null;
+  if (a.kind !== "bank") return null;
   return a.provider_name || a.product || null;
 }
 

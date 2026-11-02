@@ -17,8 +17,8 @@ import {
   DISCLOSURE_BODY,
   DISCLOSURE_SUMMARY,
   DisclosureChevron,
-  ExternalGuideLink,
 } from "../SettingGuide";
+import { ExternalGuideLink } from "@/shared/guide/ExternalGuideLink";
 import { useGenerateKeypair } from "../useSettings";
 import { EB_LABELS } from "./ebLabels";
 import { GuideFieldTable, type FieldRow } from "./GuideFieldTable";
@@ -614,11 +614,10 @@ function AppIdStep({ status }: StepProps) {
       focusOrNavigate();
       return;
     }
-    // The sheet covers the card: close it (focus goes to the field, not back to the opener),
-    // then focus once the page is usable again.
+    // The sheet covers the card: close it, then focus the field once the page has settled
+    // (the sheet's history entry gone, the page back where it was).
     search.current.handedOff = true;
-    closeGuide({ returnFocus: false });
-    setTimeout(focusOrNavigate, 0);
+    closeGuide({ then: focusOrNavigate });
   }
 
   return (

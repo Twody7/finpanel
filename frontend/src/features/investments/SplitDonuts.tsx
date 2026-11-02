@@ -450,9 +450,13 @@ function Half({
         </div>
         <ul
           className={`grid w-full max-w-[22rem] gap-x-2 self-center [@container(min-width:22rem)]:min-w-[12rem] [@container(min-width:22rem)]:w-fit [@container(min-width:22rem)]:self-start ${
+            // The name takes the slack: under its donut the legend is wider than its content,
+            // and spread over every column it would push the swatches away from the names.
+            // Beside the donut the list is only as wide as its content (w-fit), so 1fr is the
+            // name's own width there.
             logos
-              ? "grid-cols-[auto_minmax(0,auto)_auto] [@container(min-width:14rem)]:grid-cols-[auto_auto_minmax(0,auto)_auto]"
-              : "grid-cols-[auto_minmax(0,auto)_auto]"
+              ? "grid-cols-[auto_minmax(0,1fr)_auto] [@container(min-width:14rem)]:grid-cols-[auto_auto_minmax(0,1fr)_auto]"
+              : "grid-cols-[auto_minmax(0,1fr)_auto]"
           }`}
         >
           {slices.map((s, i) => {

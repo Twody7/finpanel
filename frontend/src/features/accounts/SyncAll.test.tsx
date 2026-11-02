@@ -170,7 +170,7 @@ function syncable(
 
 const syncAllButton = () => screen.findByRole("button", { name: "Sync all" });
 
-test("Sync all sits in the header before Add manually and Connect a bank, as a secondary button", async () => {
+test("Sync all sits in the header before Add manually and Connect a bank, as a secondary button: Kraken connects on Integrations", async () => {
   show([everyday, savings]);
   const button = await syncAllButton();
   const header = button.parentElement!;
@@ -390,4 +390,124 @@ test("a sync that cannot run at all says why on the row and in the toast, with t
       /Nothing synced: Enable Banking has no application ID yet\. Finish setting up Enable Banking in Admin → Integrations, then Sync all again\./,
     ),
   ).toBeInTheDocument();
+});
+
+const kraken = {
+  ...everyday,
+  id: "k1",
+  kind: "exchange",
+  connection_id: null,
+  aspsp_name: null,
+  display_name: "Kraken",
+  provider_name: "Kraken",
+  product: null,
+  iban_tail: null,
+  transaction_count: 0,
+};
+
+/** A Kraken sync's finished run (`investments.kraken_sync`'s metadata). */
+function krakenFinished(accountId: string, status = "ok") {
+  return {
+    status: "success",
+    job_name: "investments.kraken_sync",
+    started_at: "2026-10-15T12:00:01Z",
+    finished_at: "2026-10-15T12:00:05Z",
+    metadata: {
+      status: "ok",
+      synced: 1,
+      by_status: { [status]: 1 },
+      failures: status === "ok" ? [] : [{ account_id: accountId, status }],
+      account_id: accountId,
+    },
+  };
+}
+
+test("Sync all follows Kraken runs to the end", async () => {
+  const runs: Record<string, Record<string, unknown>> = {
+    a1: { status: "running" },
+    k1: { status: "running" },
+  };
+  syncable(runs);
+  let overviews = 0;
+  server.use(
+    http.get("/api/v1/investments/overview", () => {
+      overviews += 1;
+      return HttpResponse.json({ detail: "not here" }, { status: 404 });
+    }),
+  );
+  show([everyday, kraken]);
+  const user = userEvent.setup();
+  const button = await syncAllButton();
+  await user.click(button);
+  await waitFor(() => expect(screen.getAllByText("Syncing")).toHaveLength(2));
+
+  runs.a1 = finished("a1", { created: 3 });
+  expect(
+    await screen.findByText(/3 new transactions/i, {}, { timeout: 5000 }),
+  ).toBeInTheDocument();
+  // Kraken's run is still going: so is Sync all.
+  expect(button).toHaveAttribute("aria-busy", "true");
+  const krakenRow = within(
+    screen.getByRole("table", { name: "Kraken" }),
+  ).getAllByRole("row")[1]!;
+  expect(within(krakenRow).getByText("Syncing")).toBeInTheDocument();
+
+  const before = overviews;
+  runs.k1 = krakenFinished("k1");
+  // Kraken has no transactions: never "nothing new".
+  expect(
+    await within(krakenRow).findByText(
+      "✓ Synced just now",
+      {},
+      { timeout: 5000 },
+    ),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByText("Synced 2 accounts · 3 new transactions."),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(button).toHaveAttribute("aria-busy", "false"));
+  // Kraken's coins moved: the investments figures are read again.
+  await waitFor(() => expect(overviews).toBeGreaterThan(before));
+});
+
+test("a Kraken key refused during Sync all is Kraken's to fix, never Enable Banking's", async () => {
+  syncable({ k1: krakenFinished("k1", "credentials") });
+  show([kraken], []);
+  await userEvent.setup().click(await syncAllButton());
+  const toast = await screen.findByText(
+    /Kraken: Kraken refused the key\. Replace it in Integrations, then Sync all again\./,
+    {},
+    { timeout: 5000 },
+  );
+  expect(toast.textContent).not.toMatch(/Enable Banking/);
+});
+
+test("Sync all shows for a Kraken-only household and isn't blocked by banks waiting for a reconnect", async () => {
+  show(
+    [{ ...everyday, connection_status: "expired" }, kraken],
+    [{ ...connection, status: "expired" }],
+  );
+  const button = await syncAllButton();
+  expect(button).toBeEnabled();
+  expect(screen.queryByText(/nothing can sync/i)).not.toBeInTheDocument();
+});
+
+test("a Kraken account waiting for a new key is left out by Sync all and named with Replace key", async () => {
+  syncable({ a1: finished("a1") }, [
+    { account_id: "k1", reason: "replace_key" },
+  ]);
+  show([everyday, { ...kraken, connection_status: "failed" }]);
+  await userEvent.setup().click(await syncAllButton());
+  expect(
+    await screen.findByText(
+      "Synced 1 account · nothing new. Kraken: Kraken refused the key. Replace it in Integrations, then Sync all again.",
+      {},
+      { timeout: 5000 },
+    ),
+  ).toBeInTheDocument();
+  // Never shown as a run in progress.
+  const krakenRow = within(
+    screen.getByRole("table", { name: "Kraken" }),
+  ).getAllByRole("row")[1]!;
+  expect(within(krakenRow).queryByText("Syncing")).not.toBeInTheDocument();
 });

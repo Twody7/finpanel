@@ -16,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import account_deleting, account_dependents, account_owner_changing
+from finpanel.core.registry import (
+    account_archiving,
+    account_deleting,
+    account_dependents,
+    account_owner_changing,
+    external_sync,
+)
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
@@ -35,6 +41,7 @@ from finpanel.modules.banking.provider import (
     ProviderError,
     ProviderSession,
 )
+from finpanel.modules.banking.schemas import AccountOut, BalanceOut
 from finpanel.modules.household import service as household_service
 from finpanel.modules.settings.service import DataKeyProvider
 
@@ -593,6 +600,8 @@ class AccountRow:
     balance: AccountBalance | None
     transaction_count: int
     connection: BankConnection | None
+    # For an account another module syncs (Kraken's): its link's status (`external_sync`).
+    external_status: str | None = None
 
 
 async def _latest_balances(
@@ -657,15 +666,73 @@ async def list_accounts(
         if connection_ids
         else {}
     )
+    external = await external_sync.connection_statuses(
+        session, [a.id for a in accounts if a.kind == "exchange"]
+    )
     return [
         AccountRow(
             account=a,
             balance=balances.get(a.id),
             transaction_count=int(counts.get(a.id, 0)),
             connection=connections.get(a.connection_id) if a.connection_id else None,
+            external_status=external.get(a.id),
         )
         for a in accounts
     ]
+
+
+def balance_out(row: AccountBalance | None) -> BalanceOut | None:
+    if row is None:
+        return None
+    return BalanceOut(
+        amount=row.amount,
+        currency=row.currency,
+        balance_type=row.balance_type,
+        reference_date=row.reference_date,
+        source=row.source,
+        captured_at=row.captured_at,
+    )
+
+
+def account_view(row: AccountRow) -> AccountOut:
+    """An account as the API shows it."""
+    a = row.account
+    return AccountOut(
+        id=a.id,
+        kind=a.kind,
+        connection_id=a.connection_id,
+        aspsp_name=row.connection.aspsp_name if row.connection else None,
+        # A bank's consent; for an account another module syncs (Kraken), its key's status.
+        connection_status=row.connection.status if row.connection else row.external_status,
+        display_name=a.display_name,
+        provider_name=a.provider_name,
+        product=a.product,
+        # Only the tail: enough to tell two "Current account" rows apart, and nothing more.
+        iban_tail=a.iban[-4:] if a.iban else None,
+        currency=a.currency,
+        manual_kind=a.manual_kind,
+        in_expenses=a.in_expenses,
+        owner_child_id=a.owner_child_id,
+        sync_interval_hours=a.sync_interval_hours,
+        history_days=a.history_days,
+        last_synced_at=a.last_synced_at,
+        last_sync_status=a.last_sync_status,
+        last_sync_error=a.last_sync_error,
+        archived_at=a.archived_at,
+        transaction_count=row.transaction_count,
+        balance=balance_out(row.balance),
+    )
+
+
+async def account_out(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> AccountOut:
+    """One account through the list projection, so a mutation answers with the same shape a
+    GET does: for another module's route too (Kraken's connect)."""
+    for row in await list_accounts(session, household_id, include_archived=True):
+        if row.account.id == account_id:
+            return account_view(row)
+    raise NotFound("Account not found")
 
 
 @dataclass(frozen=True)
@@ -824,6 +891,98 @@ async def create_manual_account(
     return account
 
 
+async def create_exchange_account(
+    session: AsyncSession,
+    *,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+    display_name: str,
+    currency: str,
+) -> Account:
+    """An account at Kraken: its cash is the provider balance its sync records
+    (`record_provider_balance`), never set by hand, and its holdings are investments'. It has
+    no bank connection, no manual kind and no transactions, so it never shows in Expenses
+    (Ruling 112)."""
+    account = Account(
+        household_id=household_id,
+        kind="exchange",
+        display_name=display_name.strip(),
+        provider_name="Kraken",
+        currency=currency.upper(),
+        in_expenses=False,
+    )
+    session.add(account)
+    await session.flush()
+    await audit(
+        session,
+        "account.created",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={"kind": "exchange", "provider": "Kraken"},
+    )
+    await session.flush()
+    return account
+
+
+async def find_account(session: AsyncSession, account_id: uuid.UUID) -> Account | None:
+    """An account by id alone, for a job that was queued with nothing else (Kraken's sync);
+    None when it is gone. A route uses `get_account`, which checks the household."""
+    return await session.get(Account, account_id, populate_existing=True)
+
+
+async def record_sync_result(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    *,
+    status: str | None,
+    error: str | None,
+    synced_at: datetime | None,
+) -> None:
+    """Record how an account synced from somewhere other than a bank went, as bank sync records
+    its own (`last_sync_status`: ok | rate_limited | credentials | error): `synced_at` None
+    leaves `last_synced_at` where it was, so a failure never claims the figures are current.
+    An account deleted meanwhile records nothing."""
+    values: dict[str, Any] = {"last_sync_status": status, "last_sync_error": error}
+    if synced_at is not None:
+        values["last_synced_at"] = synced_at
+    await session.execute(
+        update(Account)
+        .where(Account.id == account_id)
+        .values(**values)
+        .execution_options(synchronize_session="fetch")
+    )
+
+
+async def record_provider_balance(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    amount: Decimal,
+    *,
+    partial: bool = False,
+) -> AccountBalance | None:
+    """The balance an exchange account's provider reports, in the account's currency: a
+    snapshot when it changed (`record_balance`). Only an exchange account's: a bank's comes
+    from its own sync, and a manual one's is set by hand. A `partial` figure (some of the cash
+    couldn't be counted) never replaces one already there: it would read as money gone, on Home
+    and in a month close's snapshot (Ruling 116 M1). None when nothing was written."""
+    account = await get_account(session, account_id, household_id)
+    if account.kind != "exchange":
+        raise Conflict("Only an exchange account's balance comes from its exchange")
+    if partial and await _latest_balances(session, [account.id]):
+        return None
+    return await record_balance(
+        session,
+        account,
+        amount=amount,
+        currency=account.currency,
+        balance_type="provider",
+        reference_date=None,
+        source="provider",
+    )
+
+
 async def update_account(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -837,6 +996,8 @@ async def update_account(
             continue
         if key not in _PATCHABLE:
             raise BadRequest(f"Cannot patch field: {key}")
+        if key == "in_expenses" and value and account.kind == "exchange":
+            raise Conflict(exchange_expenses_refusal(account))
         setattr(account, key, value.strip() if isinstance(value, str) else value)
     await audit(
         session,
@@ -905,9 +1066,10 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
     """Show the account's entries in Expenses, or leave them out.
 
     The monthly plan calls this when an account's role changes. Balances, sync, dedupe,
-    transfer pairing, rules and the plan's matching never look at the flag.
+    transfer pairing, rules and the plan's matching never look at the flag. An exchange
+    account stays out: it has no entries (Ruling 112).
     """
-    account.in_expenses = shown
+    account.in_expenses = shown and account.kind != "exchange"
     await session.flush()
 
 
@@ -921,6 +1083,8 @@ async def set_manual_balance(
     reason: str | None = None,
 ) -> AccountBalance:
     account = await get_account(session, account_id, household_id)
+    if account.kind == "exchange":
+        raise Conflict(exchange_cash_refusal(account))
     if account.kind != "manual":
         raise Conflict("Only a manual account's balance can be set by hand")
     row = await record_balance(
@@ -962,6 +1126,24 @@ async def set_manual_balance(
     )
     await session.flush()
     return row
+
+
+def exchange_cash_refusal(account: Account) -> str:
+    """Why an exchange account's cash is never set by hand: its exchange reports it."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s cash comes from {name}"
+
+
+def exchange_entries_refusal(account: Account) -> str:
+    """Why no entry is added by hand to an exchange account (Ruling 112)."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s entries come from {name}"
+
+
+def exchange_expenses_refusal(account: Account) -> str:
+    """Why an exchange account never shows in Expenses (Ruling 112): it has no entries."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s account has no entries for Expenses"
 
 
 # A balance is stored as Numeric(18, 4): under 1e14 either way.
@@ -1018,7 +1200,14 @@ async def adjust_manual_balance(
 async def archive_account(
     session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, household_id: uuid.UUID
 ) -> None:
+    """Archive the account: kept with its history, synced no more, restored on request.
+
+    The modules' own work first (`account_archiving`: investments forgets a Kraken key),
+    before the row is locked, so each takes its locks in its writers' order; a hook that
+    raises fails the archive."""
     account = await get_account(session, account_id, household_id)
+    await account_archiving.run(session, household_id, account.id, actor_id)
+    await lock_account_row(session, account.id)
     account.archived_at = datetime.now(UTC)
     await audit(
         session,
@@ -1092,6 +1281,12 @@ async def account_deletion(
     """What deleting this account would remove, for the confirmation dialog."""
     account = await get_account(session, account_id, household_id)
     return AccountDeletion(account, await _deletion_items(session, household_id, [account]))
+
+
+async def lock_account_row(session: AsyncSession, account_id: uuid.UUID) -> None:
+    """The account's row, locked until the transaction ends: for a module writing rows that
+    hang off the account, taken before them in the order a deletion takes them."""
+    await session.execute(select(Account.id).where(Account.id == account_id).with_for_update())
 
 
 async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: Account) -> None:

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { Lock, Trash2 } from "lucide-react";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -283,7 +283,18 @@ export function HistoryDialog({
                   )}
                 </div>
                 <div className="flex justify-end">
-                  {readOnly ? (
+                  {entry.source === "kraken" ? (
+                    // Kraken's units change only at Kraken (Ruling 94): nothing to delete
+                    // here. The icon keeps the delete button's place.
+                    <span
+                      role="img"
+                      aria-label={t("investments.history.krakenOnly")}
+                      title={t("investments.history.krakenOnly")}
+                      className="flex h-8 w-8 items-center justify-center text-text-muted"
+                    >
+                      <Lock aria-hidden="true" className="h-4 w-4" />
+                    </span>
+                  ) : readOnly ? (
                     <span className="pt-px text-xs text-text-muted">
                       {t("investments.history.archived")}
                     </span>

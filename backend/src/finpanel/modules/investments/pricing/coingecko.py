@@ -56,6 +56,13 @@ def _close_day(moment: datetime) -> date | None:
     return moment.date() - timedelta(days=1)
 
 
+def _by_market_cap(coin: Any) -> int:
+    """The highest market cap first (rank 1); a coin without a rank last. Stable: CoinGecko's
+    own order otherwise."""
+    rank = coin.get("market_cap_rank") if isinstance(coin, dict) else None
+    return rank if isinstance(rank, int) and not isinstance(rank, bool) and rank > 0 else 1 << 62
+
+
 class CoinGeckoSource:
     name = "coingecko"
 
@@ -100,10 +107,28 @@ class CoinGeckoSource:
             raise PriceUnavailable("CoinGecko sent an answer finpanel can't read") from None
 
     async def search(self, query: str) -> list[Listing]:
+        return self._listings(await self._coins(query), limit=SEARCH_RESULTS)
+
+    async def find_coins(self, symbol: str) -> list[Listing]:
+        """The coins listed under exactly this ticker, the highest market cap first (rank 1;
+        a coin without a rank last). Only an exchange's asset is resolved this way: the
+        search's own order is CoinGecko's."""
+        wanted = symbol.strip().upper()
+        coins = [
+            c
+            for c in await self._coins(wanted)
+            if isinstance(c, dict) and str(c.get("symbol") or "").strip().upper() == wanted
+        ]
+        return self._listings(sorted(coins, key=_by_market_cap), limit=SEARCH_RESULTS)
+
+    async def _coins(self, query: str) -> list[Any]:
         payload = await self._get("/search", {"query": query})
         coins = payload.get("coins") if isinstance(payload, dict) else None
+        return coins if isinstance(coins, list) else []
+
+    def _listings(self, coins: list[Any], *, limit: int) -> list[Listing]:
         listings: list[Listing] = []
-        for coin in coins if isinstance(coins, list) else []:
+        for coin in coins:
             if not isinstance(coin, dict):
                 continue
             cid, name, symbol = coin.get("id"), coin.get("name"), coin.get("symbol")
@@ -123,7 +148,7 @@ class CoinGeckoSource:
             if listing is None:
                 continue
             listings.append(listing)
-            if len(listings) == SEARCH_RESULTS:
+            if len(listings) == limit:
                 break
         return listings
 

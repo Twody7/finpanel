@@ -34,6 +34,13 @@ from finpanel.modules.plan.schemas import (
 )
 
 
+def matched_by_money_leaving(kind: str) -> bool:
+    """Whether a transfer to an account of this kind is ticked by the entry leaving its source
+    alone (its role's `match_text`): an account tracked by hand, or an exchange (Kraken), has
+    no entry of its own to pair with (Ruling 106). A bank's is ticked by the transfer pair."""
+    return kind in ("manual", "exchange")
+
+
 async def roles(session: AsyncSession, household_id: uuid.UUID) -> dict[uuid.UUID, PlanAccount]:
     rows = (
         await session.execute(select(PlanAccount).where(PlanAccount.household_id == household_id))
@@ -143,9 +150,10 @@ async def set_role(
         raise Conflict(
             "Only accounts in the household's currency can take part in the monthly plan for now"
         )
-    if body.match_text is not None and account.kind != "manual":
+    if body.match_text is not None and not matched_by_money_leaving(account.kind):
         raise Unprocessable(
-            "Only an account tracked by hand needs to say what transfers to it look like"
+            "Only an account tracked by hand or at an exchange needs to say what transfers "
+            "to it look like"
         )
     existing = (await roles(session, household_id)).get(account_id)
     row = existing or PlanAccount(household_id=household_id, account_id=account_id)
@@ -153,6 +161,8 @@ async def set_role(
     # investing out. Saving the same role with another buffer or share leaves the person's own
     # choice from the Accounts tab alone.
     shown = body.role == "everyday" if existing is None or existing.role != body.role else None
+    if account.kind == "exchange":
+        shown = None  # never in Expenses, whatever its role (Ruling 112)
     # A field left out keeps what is stored where the new role can still hold it (the database
     # ties a buffer to everyday and a share to the others); otherwise it starts empty.
     buffer, share, match_text = body.buffer, body.share, body.match_text

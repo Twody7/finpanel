@@ -91,15 +91,16 @@ test("the card opens the guide beside it, which walks the eight steps", async ()
   expect(
     await heading("Step 1 of 8: Create a Google Cloud project"),
   ).toBeInTheDocument();
-  // Docked: the whole list, numbered, with no ticks; the button says where the guide is.
+  // Docked: the whole list, numbered, with no ticks; the card's button now hides the guide.
   const rows = within(
     screen.getByRole("list", { name: "Setup steps" }),
   ).getAllByRole("button");
   expect(rows).toHaveLength(8);
   expect(rows[0]).toHaveAttribute("aria-current", "step");
-  expect(
-    screen.getByRole("button", { name: "Guide open on the right" }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Hide guide" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   expect(screen.queryByText(/Easier on a computer/)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Next step" }));

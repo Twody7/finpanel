@@ -1146,3 +1146,135 @@ test("an account in a child's name says whose it is, and keeps what it holds", a
     await within(row).findByText("Holds €750.00 in investments"),
   ).toBeInTheDocument();
 });
+
+const krakenAccount = {
+  ...bankAccount,
+  id: "k1",
+  kind: "exchange",
+  connection_id: null,
+  aspsp_name: null,
+  connection_status: "active",
+  display_name: "Kraken",
+  provider_name: "Kraken",
+  product: null,
+  iban_tail: null,
+  transaction_count: 0,
+  balance: {
+    amount: "120.4000",
+    currency: "EUR",
+    balance_type: "provider",
+    reference_date: "2026-10-30",
+    source: "provider",
+    captured_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  },
+};
+
+test("every Kraken account sits in one card after the banks, which links to their keys on Integrations", async () => {
+  const second = { ...krakenAccount, id: "k2", display_name: "Kraken 2" };
+  show([bankAccount, krakenAccount, second], [connection]);
+  // One card for them all, after the bank's, as a connection holds its accounts.
+  await screen.findByRole("heading", { name: "Kraken", level: 3 });
+  const headings = screen.getAllByRole("heading", { level: 3 });
+  expect(headings.map((h) => h.textContent)).toEqual(["Mock ASPSP", "Kraken"]);
+  expect(screen.getByText("Read-only")).toBeInTheDocument();
+  expect(screen.getByTestId("provider-icon-kraken")).toBeInTheDocument();
+  // The keys live on Integrations: a link there, never a primary, and no key actions here.
+  // Its name starts with the words it shows (label in name).
+  const manage = screen.getByRole("link", {
+    name: "Manage keys in Integrations",
+  });
+  expect(manage).toHaveTextContent("Manage keys");
+  expect(manage).toHaveAttribute("href", "/admin/integrations#kraken");
+  expect(manage).not.toHaveClass("bg-primary");
+  expect(
+    screen.queryByRole("button", { name: /^Disconnect Kraken/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Replace key/ })).toBeNull();
+  // Only the bank's card has a state badge: a Kraken key's is on Integrations.
+  expect(screen.getAllByText("Active")).toHaveLength(1);
+
+  const rows = within(
+    screen.getByRole("table", { name: "Kraken" }),
+  ).getAllByRole("row");
+  expect(rows).toHaveLength(3);
+  const row = rows[1]!;
+  expect(within(row).getByText(/Synced/)).toHaveTextContent(
+    "Synced 5 minutes ago",
+  );
+  // Kraken's cash, with no bank balance code under it.
+  expect(within(row).getByText("€120.40")).toBeInTheDocument();
+  expect(within(row).queryByText("provider")).not.toBeInTheDocument();
+  expect(within(row).queryByText("Not in Expenses")).not.toBeInTheDocument();
+});
+
+test("a refused key is an alert under the header, whose one fix links to Replace key on Integrations", async () => {
+  show(
+    [
+      krakenAccount,
+      {
+        ...krakenAccount,
+        id: "k2",
+        display_name: "Kraken 2",
+        connection_status: "failed",
+        last_sync_status: "credentials",
+      },
+    ],
+    [],
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Kraken refused the key for Kraken 2.");
+  const replace = within(alert).getByRole("link", {
+    name: "Replace key for Kraken 2",
+  });
+  expect(replace).toHaveTextContent("Replace key");
+  expect(replace).toHaveAttribute("href", "/admin/integrations?replaceKey=k2");
+  expect(replace).toHaveClass("bg-primary");
+});
+
+test("a disconnected Kraken account says so on its row, with no alert and no key actions", async () => {
+  show(
+    [
+      {
+        ...krakenAccount,
+        connection_status: "revoked",
+        last_sync_status: "credentials",
+      },
+    ],
+    [],
+  );
+  const table = await screen.findByRole("table", { name: "Kraken" });
+  expect(within(table).getByText("Disconnected")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /again$/ }),
+  ).not.toBeInTheDocument();
+  // No refused-key alert on an account that no longer has a key.
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a Kraken row whose key was refused says only when it last synced: the card's alert says the rest", async () => {
+  show(
+    [
+      {
+        ...krakenAccount,
+        connection_status: "failed",
+        last_synced_at: new Date(
+          Date.now() - 2 * 24 * 3600 * 1000,
+        ).toISOString(),
+        last_sync_status: "credentials",
+        balance: null,
+      },
+    ],
+    [],
+  );
+  const table = await screen.findByRole("table", { name: "Kraken" });
+  const row = within(table).getAllByRole("row")[1]!;
+  expect(row).toHaveTextContent("No cash synced");
+  expect(row).toHaveTextContent("Last synced 2 days ago");
+  expect(within(row).queryByText("Paused")).not.toBeInTheDocument();
+  expect(
+    within(row).queryByText(/Waiting for first sync/),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Kraken refused the key for Kraken."),
+  ).toBeInTheDocument();
+});

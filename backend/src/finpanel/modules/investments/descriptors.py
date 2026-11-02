@@ -1,20 +1,25 @@
-"""Registrations for the investments module: its settings, its jobs, what an account's
-deletion takes from it, and what it does before one; what a child holds, and what it does
-before an account changes hands or a child is removed."""
+"""Registrations for the investments module: its settings, its jobs, the Kraken accounts
+Sync all queues, what an account's deletion takes from it, and what it does before one or an
+archive; what a child holds, and what it does before an account changes hands or a child is
+removed."""
 
 from __future__ import annotations
 
 from finpanel.core.registry import (
     SettingDescriptor,
     SettingsRegistry,
+    account_archiving,
     account_deleting,
     account_dependents,
     account_owner_changing,
     child_deleting,
     child_dependents,
+    external_sync,
     settings_registry,
 )
 from finpanel.modules.investments import jobs, service
+from finpanel.modules.investments.exchange import jobs as exchange_jobs
+from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.logos.service import ENABLED_KEY as FETCH_LOGOS
 from finpanel.modules.investments.pricing.service import GROUP, USAGE_KEY
 
@@ -39,8 +44,18 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
         if not reg.has(desc.key):
             reg.register(desc)
     jobs.register()
+    exchange_jobs.register()
+    # Sync all queues each connected Kraken account's sync beside the banks'.
+    external_sync.register(
+        "investments.kraken",
+        exchange.sync_targets,
+        exchange.connection_statuses,
+        exchange.skipped_targets,
+    )
     account_dependents.register("investments", service.deletion_counts)
     account_deleting.register("investments", service.before_account_deleted)
+    # Archiving a Kraken account forgets its key.
+    account_archiving.register("investments", exchange.before_account_archived)
     child_dependents.register("investments", service.child_counts)
     account_owner_changing.register("investments", service.before_owner_changed)
     child_deleting.register("investments", service.before_child_removed)

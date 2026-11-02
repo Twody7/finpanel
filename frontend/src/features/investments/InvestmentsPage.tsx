@@ -19,6 +19,7 @@ import { HoldingsCard, HoldingsCardSkeleton } from "./HoldingsCard";
 import { InvestmentsKpis, InvestmentsKpisSkeleton } from "./InvestmentsKpis";
 import { useRailSpace } from "./railFit";
 import { RecentActivity, RecentActivitySkeleton } from "./RecentActivity";
+import { KrakenSync, krakenState } from "./KrakenSync";
 import { RefreshPricesButton } from "./RefreshPricesButton";
 import { SplitDonuts, SplitDonutsSkeleton, splitShown } from "./SplitDonuts";
 import { StartPanel } from "./StartPanel";
@@ -190,6 +191,7 @@ function HouseholdSections({
             overview={overview}
             limit={RECENT_FETCHED}
             space={rail.space}
+            give={rail.give}
             named
           />
         </div>
@@ -202,8 +204,9 @@ function HouseholdSections({
 }
 
 /**
- * When the prices were last updated, under the title ("Updated at 19:23"), the ↻ that asks for
- * them now (Ruling 52), and an ⓘ naming the ones out of date. The time is plain text, never
+ * When the prices were last updated, under the title ("Updated at 19:23"), then when Kraken
+ * last synced ("· Kraken 19:20", or what is wrong with it), the ↻ that asks for both now
+ * (Rulings 52, 96), and an ⓘ naming the prices out of date. The times are plain text, never
  * announced: automatic refreshes would chatter.
  */
 export function UpdatedLine({ overview }: { overview: Overview }) {
@@ -211,13 +214,27 @@ export function UpdatedLine({ overview }: { overview: Overview }) {
   const locale = useLocale();
   const now = useNow(60_000);
   if (overview.groups.length === 0) return null;
+  const kraken = krakenState(overview.exchanges);
+  const krakenPart = kraken && (
+    <>
+      <span aria-hidden="true">·</span>
+      <KrakenSync state={kraken} />
+    </>
+  );
   const refresh = (
-    <RefreshPricesButton nextAllowedAt={overview.next_refresh_allowed_at} />
+    <RefreshPricesButton
+      nextAllowedAt={overview.next_refresh_allowed_at}
+      // A refused key is skipped until it is replaced (Ruling 105): the ↻ doesn't sync it.
+      kraken={overview.exchanges.some(
+        (e) => e.connected && e.last_sync_status !== "credentials",
+      )}
+    />
   );
   if (!overview.prices_as_of)
     return (
       <span className="flex flex-wrap items-center gap-x-1.5">
         <span>{t("investments.updated.waiting")}</span>
+        {krakenPart}
         {refresh}
       </span>
     );
@@ -240,6 +257,7 @@ export function UpdatedLine({ overview }: { overview: Overview }) {
           components={{ time: <time dateTime={overview.prices_as_of} /> }}
         />
       </span>
+      {krakenPart}
       {refresh}
       {overview.stale > 0 && (
         <InfoTip

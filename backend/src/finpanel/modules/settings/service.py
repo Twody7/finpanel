@@ -34,23 +34,27 @@ class SettingView:
 class DataKeyProvider:
     """Loads (or creates) the active data key, unwrapping it with the master key.
 
-    Cached per instance.
+    The unwrapped key is cached per instance, by the id of the row it came from, and each
+    call checks that row is still the active one. The provider outlives requests: a request
+    that created the first data key and then rolled back leaves no row, and a key cached
+    without that check would seal the next request's secrets with a key nothing can unwrap.
     """
 
     def __init__(self, master_key: bytes) -> None:
         self._master = master_key
-        self._cached: bytes | None = None
+        self._cached: tuple[uuid.UUID, bytes] | None = None
 
     @property
     def key_id(self) -> str:
         return crypto.key_id(self._master)
 
     async def get(self, session: AsyncSession) -> bytes:
-        if self._cached is not None:
-            return self._cached
-        row = (
-            await session.execute(select(DataKey).where(DataKey.active.is_(True)))
+        active = (
+            await session.execute(select(DataKey.id).where(DataKey.active.is_(True)))
         ).scalar_one_or_none()
+        if self._cached is not None and self._cached[0] == active:
+            return self._cached[1]
+        row = await session.get(DataKey, active) if active is not None else None
         if row is None:
             row = await self._create(session)
         if row.master_key_id != self.key_id:
@@ -59,7 +63,7 @@ class DataKeyProvider:
                 "run `make rotate-master-key` with the previous key"
             )
         dk = crypto.decrypt(self._master, row.wrapped_key, _DATA_KEY_AAD)
-        self._cached = dk
+        self._cached = (row.id, dk)
         return dk
 
     async def _create(self, session: AsyncSession) -> DataKey:

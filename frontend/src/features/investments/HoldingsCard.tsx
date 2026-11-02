@@ -7,7 +7,10 @@ import {
   ArrowUpDown,
   Upload,
 } from "lucide-react";
-import { useAccounts } from "@/features/accounts/useAccounts";
+import {
+  useAccounts,
+  useArchivedAccounts,
+} from "@/features/accounts/useAccounts";
 import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { Select } from "@/shared/ui/Select";
@@ -57,6 +60,11 @@ export function HoldingsCard({
   // Open accounts only: a line's account missing from them is archived.
   const open = useAccounts().data;
   const isArchived = (id: string) => !!open && !open.some((a) => a.id === id);
+  // Kraken's accounts, archived ones too (every account is in that list): their units come
+  // from Kraken (Ruling 94), and the line says so.
+  const every = useArchivedAccounts().data ?? open;
+  const isExchange = (id: string) =>
+    !!every?.some((a) => a.id === id && a.kind === "exchange");
   const [order, setOrder] = useHoldingOrder();
   // The import is the household's (Ruling 73): never on a child's page.
   const owner = useOwner();
@@ -135,6 +143,7 @@ export function HoldingsCard({
                 onMenu={actions.menu}
                 onRelist={actions.relist}
                 isArchived={isArchived}
+                isExchange={isExchange}
               />
             ))}
           </div>

@@ -92,7 +92,7 @@ class HoldingScope:
     account_id: uuid.UUID
     instrument_id: uuid.UUID
     kind: str
-    # manual: units from the ledger; exchange: units from Kraken.
+    # manual: kept by hand (or imported); exchange: Kraken's, written to the ledger by its sync.
     source: str
     # True: all of the holding's units count (the owner's own account). False: only the
     # owner's entries (the household's account).
@@ -181,14 +181,6 @@ async def scope(session: AsyncSession, household_id: uuid.UUID, owner: Owner) ->
     return found
 
 
-async def exchange_units(
-    session: AsyncSession, holding_ids: Sequence[uuid.UUID], day: date
-) -> dict[uuid.UUID, Decimal]:
-    """Units each Kraken holding held at the end of `day`. A seam: Kraken holdings are not
-    written yet, so until they are a Kraken holding holds nothing."""
-    return {}
-
-
 class _Units:
     """Units per instrument at the end of any day, from the owner's ledger entries."""
 
@@ -231,8 +223,8 @@ def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool
     whole (their own account), the account's entries (no owner of their own, or theirs: never
     another child's, `counts_in`); only the owner's own in the others. None when no entry can
     count."""
-    whole = [s.holding_id for s in scopes if s.source == "manual" and s.whole]
-    partial = [s.holding_id for s in scopes if s.source == "manual" and not s.whole]
+    whole = [s.holding_id for s in scopes if s.whole]
+    partial = [s.holding_id for s in scopes if not s.whole]
     owned = (
         LedgerEntry.owner_child_id.is_(None)
         if owner is None
@@ -240,7 +232,8 @@ def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool
     )
     counted: list[ColumnElement[bool]] = []
     if whole:
-        # Only a child has a manual holding whole: the household's own accounts are partial.
+        # A child's own account, or a Kraken account of the owner's (whose entries have no
+        # owner of their own): the household's other accounts are partial.
         mine = or_(LedgerEntry.owner_child_id.is_(None), LedgerEntry.owner_child_id == owner)
         counted.append(and_(LedgerEntry.holding_id.in_(whole), mine))
     if partial:
@@ -372,14 +365,8 @@ class _Pass:
 async def _held(
     session: AsyncSession, scopes: Sequence[HoldingScope], units: _Units, day: date
 ) -> dict[uuid.UUID, Decimal]:
-    """Units per instrument at the end of `day`: the ledger's, and Kraken's."""
-    held = units.on(day)
-    kraken = [s for s in scopes if s.source == "exchange"]
-    if kraken:
-        found = await exchange_units(session, [s.holding_id for s in kraken], day)
-        for s in kraken:
-            held[s.instrument_id] = held.get(s.instrument_id, ZERO) + found.get(s.holding_id, ZERO)
-    return held
+    """Units per instrument at the end of `day`, from the ledger: Kraken's are in it too."""
+    return units.on(day)
 
 
 async def _value(
@@ -549,10 +536,6 @@ async def positions(
     for entry in entries:
         held[entry.holding_id] += entry.units
         last[entry.holding_id] = max(last.get(entry.holding_id, entry.day), entry.day)
-    kraken = [s.holding_id for s in scopes if s.source == "exchange"]
-    if kraken:
-        for holding_id, found in (await exchange_units(session, kraken, day)).items():
-            held[holding_id] += found
     every = sorted({s.instrument_id for s in scopes})
     grouped: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
     sold: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
@@ -887,8 +870,9 @@ async def _change(
     """Today against `base_day`, like with like (Ruling 42): a holding with no price (or rate)
     on either day is left out of both ends and of what was added, so a listing priced late
     never reads as money put in or as the market's. Added is what the ledger's units moved,
-    day by day, at that day's price: never a line entering or leaving the totals. (Kraken's
-    units have no ledger yet: when they come, their deposits need flows of their own.)"""
+    day by day, at that day's price: never a line entering or leaving the totals. Kraken's
+    units are in the ledger too (its sync writes the difference), so coins bought there are
+    money put in, never the market's."""
     every = sorted({s.instrument_id for s in scopes})
     then = await _lines(p, scopes, units, base_day)
     unpriced_then = {i for i, worth in then.items() if worth is None}

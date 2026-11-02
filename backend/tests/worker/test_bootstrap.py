@@ -286,3 +286,20 @@ def test_the_worker_entrypoint_registers_the_investments_jobs() -> None:
     assert "investments.refresh_prices" in names
     assert "investments.snapshot" in names
     assert "investments.logos" in names
+    assert "investments.kraken_sync" in names
+
+
+def test_the_worker_entrypoint_registers_the_kraken_sync_all_targets() -> None:
+    """Sync all runs in the api, but the registrations are shared code: the worker's must
+    match, so a later job that reads them finds them."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import external_sync; "
+        "register_registries(); "
+        "print(','.join(external_sync.names()))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert result.stdout.strip() == "investments.kraken"

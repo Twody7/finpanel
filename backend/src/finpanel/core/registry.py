@@ -274,6 +274,44 @@ class AccountDeletingRegistry:
 account_deleting = AccountDeletingRegistry()
 
 
+AccountArchiving = Callable[["AsyncSession", uuid.UUID, uuid.UUID, uuid.UUID], Awaitable[None]]
+
+
+class AccountArchivingRegistry:
+    """What a module does as banking archives an account (investments forgets a Kraken
+    account's key: an archived account never syncs, and is restored disconnected).
+
+    Each hook gets (session, household_id, account_id, actor_id) and runs in the archive's
+    transaction, before banking locks the account's row and stamps `archived_at`, so a module
+    can take its own locks first, in the order its writers take them (investments: the Kraken
+    sync lock, then the row through `banking.lock_account_row`). A hook that raises fails the
+    archive, closed. Re-registering a name replaces it, so the API and the worker can both
+    register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, AccountArchiving] = {}
+
+    def register(self, name: str, hook: AccountArchiving) -> None:
+        self._items[name] = hook
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def run(
+        self,
+        session: AsyncSession,
+        household_id: uuid.UUID,
+        account_id: uuid.UUID,
+        actor_id: uuid.UUID,
+    ) -> None:
+        for hook in self._items.values():
+            await hook(session, household_id, account_id, actor_id)
+
+
+account_archiving = AccountArchivingRegistry()
+
+
 ChildDependents = Callable[["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[list[tuple[str, int]]]]
 
 
@@ -389,3 +427,81 @@ class AccountOwnerChangingRegistry:
 
 
 account_owner_changing = AccountOwnerChangingRegistry()
+
+
+# (job name, account id): one targeted run of that job, queued with {"account_id": ...}.
+ExternalSyncTarget = tuple[str, uuid.UUID]
+ExternalSyncTargets = Callable[["AsyncSession", uuid.UUID], Awaitable[list[ExternalSyncTarget]]]
+# (session, household id) -> (account id, reason) for each account Sync all leaves waiting.
+ExternalSyncSkipped = Callable[["AsyncSession", uuid.UUID], Awaitable[list[tuple[uuid.UUID, str]]]]
+# (session, account ids) -> each such account's connection status ("active", "failed", or
+# "revoked" once disconnected), for the accounts the module syncs.
+ExternalConnectionStatus = Callable[
+    ["AsyncSession", list[uuid.UUID]], Awaitable[dict[uuid.UUID, str]]
+]
+
+
+class ExternalSyncRegistry:
+    """Accounts that sync from somewhere other than a bank, as each module finds them, so that
+    Sync all (`POST /accounts/sync`) queues them beside the bank accounts without banking
+    importing the module (investments registers its Kraken accounts).
+
+    Each function gets (session, household_id) and returns `(job_name, account_id)` pairs:
+    the accounts that can sync now, each with the job that syncs one when queued with
+    `{"account_id": "<id>"}`. Banking hands back a run of that job already queued or running
+    for the account rather than queueing a second one. A function that raises fails Sync all,
+    closed. Re-registering a name replaces it, so the API and the worker can both register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, ExternalSyncTargets] = {}
+        self._statuses: dict[str, ExternalConnectionStatus] = {}
+        self._skipped: dict[str, ExternalSyncSkipped] = {}
+
+    def register(
+        self,
+        name: str,
+        targets: ExternalSyncTargets,
+        connection_status: ExternalConnectionStatus | None = None,
+        skipped: ExternalSyncSkipped | None = None,
+    ) -> None:
+        """`connection_status` says, for the accounts the module syncs, how their link stands:
+        banking shows it as the account's `connection_status`, as it does a bank's. `skipped`
+        names the accounts Sync all leaves waiting, with why, as it names banks'."""
+        self._items[name] = targets
+        if connection_status is not None:
+            self._statuses[name] = connection_status
+        if skipped is not None:
+            self._skipped[name] = skipped
+
+    async def skipped(
+        self, session: AsyncSession, household_id: uuid.UUID
+    ) -> list[tuple[uuid.UUID, str]]:
+        out: list[tuple[uuid.UUID, str]] = []
+        for skipped in self._skipped.values():
+            out.extend(await skipped(session, household_id))
+        return out
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def targets(
+        self, session: AsyncSession, household_id: uuid.UUID
+    ) -> list[ExternalSyncTarget]:
+        out: list[ExternalSyncTarget] = []
+        for targets in self._items.values():
+            out.extend(await targets(session, household_id))
+        return out
+
+    async def connection_statuses(
+        self, session: AsyncSession, account_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        out: dict[uuid.UUID, str] = {}
+        if not account_ids:
+            return out
+        for status in self._statuses.values():
+            out.update(await status(session, account_ids))
+        return out
+
+
+external_sync = ExternalSyncRegistry()

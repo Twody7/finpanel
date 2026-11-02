@@ -20,6 +20,9 @@ export type Notification = {
   body: string;
   /** Where the fix happens. */
   to: string;
+  /** The page's search params there (`?replaceKey=<id>`), set through the router, never by
+   *  hand in `to`. */
+  search?: Record<string, string>;
   /** Critical ones clear only when fixed: the household's figures are wrong until then. */
   dismissable: boolean;
 };
@@ -130,6 +133,37 @@ export function useNotifications() {
     for (const a of accounts) {
       if (a.archived_at) continue;
       const tone = syncTone(a);
+      if (a.kind === "exchange") {
+        // Kraken (Ruling 102): its key is fixed with Replace key on Integrations' Kraken card,
+        // not on a bank connection; a sync that left something out is a warning naming it,
+        // whose details are on the account's row (Accounts); a disconnected one (`revoked`,
+        // tone `disconnected`) raises nothing.
+        if (tone === "paused") {
+          out.push({
+            key: `kraken:${a.id}:key:${a.last_synced_at ?? ""}`,
+            tone: "critical",
+            title: t("notifications.krakenKey.title", {
+              account: a.display_name,
+            }),
+            body: t("notifications.krakenKey.body"),
+            to: INTEGRATIONS,
+            search: { replaceKey: a.id },
+            dismissable: false,
+          });
+        } else if (tone === "negative") {
+          out.push({
+            key: `kraken:${a.id}:incomplete:${a.last_synced_at ?? ""}`,
+            tone: "warning",
+            title: t("notifications.krakenIncomplete.title", {
+              account: a.display_name,
+            }),
+            body: a.last_sync_error ?? t("notifications.krakenIncomplete.body"),
+            to: ACCOUNTS,
+            dismissable: true,
+          });
+        }
+        continue;
+      }
       if (tone !== "negative" && tone !== "paused") continue;
       out.push({
         key: `sync:${a.id}:${a.last_sync_status ?? ""}:${a.last_synced_at ?? ""}`,

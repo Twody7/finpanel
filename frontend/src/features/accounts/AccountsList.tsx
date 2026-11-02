@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Wallet } from "lucide-react";
 import { CARD } from "@/shared/ui/Card";
 import { ConnectionGroup } from "./ConnectionGroup";
+import { KrakenGroup } from "./KrakenGroup";
+import { isExchange } from "@/features/kraken/kraken";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import { visibleConnections } from "./status";
 import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
@@ -18,9 +20,11 @@ type Props = {
 };
 
 /**
- * The grouped accounts list: one card per bank connection with its accounts beneath, then
- * a trailing manual card. Replaces two stacked sections with one list, so a connection's
- * consent state sits directly above the accounts it will stop.
+ * The grouped accounts list: one card per bank connection with its accounts beneath, then one
+ * Kraken card for every Kraken account (their keys are on Admin → Integrations), then a
+ * trailing manual card. Replaces two
+ * stacked sections with one list, so a connection's consent state sits directly above the
+ * accounts it will stop.
  *
  * The archived-accounts disclosure is rendered by `AccountsTab`, not here: it must stay
  * reachable even when this list never mounts (no active account, no connection), so it
@@ -54,6 +58,7 @@ export function AccountsList({
   const allAccounts = accounts.data ?? [];
   const allConnections = connections.data ?? [];
   const manualAccounts = allAccounts.filter((a) => a.kind === "manual");
+  const krakenAccounts = allAccounts.filter(isExchange);
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,6 +82,14 @@ export function AccountsList({
           </div>
         );
       })}
+
+      {krakenAccounts.length > 0 && (
+        <KrakenGroup
+          accounts={krakenAccounts}
+          onManage={onManage}
+          tracking={tracking}
+        />
+      )}
 
       {manualAccounts.length > 0 && (
         <ManualGroup

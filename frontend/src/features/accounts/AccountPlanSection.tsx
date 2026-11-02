@@ -61,18 +61,21 @@ export function AccountPlanSection({ account }: { account: Account }) {
   return (
     <>
       {role}
-      <Switch
-        checked={live.in_expenses}
-        label={t("accounts.inExpenses.label")}
-        description={t("accounts.inExpenses.hint")}
-        disabled={update.isPending}
-        // A role being saved sets it too: a press now would be overwritten, and Undo would
-        // snapshot a value about to change.
-        held={roleBusy}
-        onChange={(next) =>
-          update.mutate({ id: account.id, patch: { in_expenses: next } })
-        }
-      />
+      {/* A Kraken account has no entries: Expenses never concerns it. */}
+      {account.kind !== "exchange" && (
+        <Switch
+          checked={live.in_expenses}
+          label={t("accounts.inExpenses.label")}
+          description={t("accounts.inExpenses.hint")}
+          disabled={update.isPending}
+          // A role being saved sets it too: a press now would be overwritten, and Undo would
+          // snapshot a value about to change.
+          held={roleBusy}
+          onChange={(next) =>
+            update.mutate({ id: account.id, patch: { in_expenses: next } })
+          }
+        />
+      )}
     </>
   );
 }

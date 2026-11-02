@@ -134,6 +134,7 @@ export function NotificationsPanel({
                         card is clickable, while the dismiss button stays separate. */}
                     <AppLink
                       to={n.to}
+                      search={n.search}
                       onClick={onClose}
                       className="text-sm font-medium text-text after:absolute after:inset-0 after:rounded-md"
                     >

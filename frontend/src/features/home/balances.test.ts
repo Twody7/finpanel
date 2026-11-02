@@ -21,3 +21,22 @@ test("Cash available leaves out a child's account", () => {
   ]);
   expect(householdAccounts([current, juniors])).toEqual([current]);
 });
+
+test("Cash available counts a Kraken account's cash like any other balance", () => {
+  const kraken = accountFixture({
+    id: "a-kraken",
+    kind: "exchange",
+    manual_kind: null,
+    provider_name: "Kraken",
+    display_name: "Kraken",
+    balance: {
+      ...accountFixture().balance!,
+      amount: "250.5000",
+      balance_type: "provider",
+      source: "provider",
+    },
+  });
+  expect(totalsByCurrency([current, kraken])).toEqual([
+    { currency: "EUR", total: "1250.5000", count: 2 },
+  ]);
+});

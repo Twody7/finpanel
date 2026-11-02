@@ -9,3 +9,6 @@ export const ACCOUNTS_HEADING_ID = "accounts-section-title";
 export function focusAccountsHeading() {
   setTimeout(() => document.getElementById(ACCOUNTS_HEADING_ID)?.focus(), 0);
 }
+
+/** The Kraken card's heading, one card for every Kraken account. */
+export const KRAKEN_HEADING_ID = "kraken-accounts-heading";

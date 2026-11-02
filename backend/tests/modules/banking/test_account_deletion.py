@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
 from finpanel.core.errors import NotFound
-from finpanel.core.registry import AccountDeletingRegistry
+from finpanel.core.registry import AccountArchivingRegistry, AccountDeletingRegistry
 from finpanel.modules.banking import service
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import ConfirmNameMismatch
@@ -323,3 +323,49 @@ async def test_a_large_account_is_deleted_in_set_statements(
     )
     assert [r.id for r in left] == [inn.id]
     assert left[0].transfer_peer_id is None and left[0].classification is None
+
+
+async def test_modules_act_as_an_account_is_archived_and_a_failing_one_stops_the_archive(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`account_archiving`: each hook runs in the archive's own transaction, before the account
+    is stamped archived, and one that raises leaves the account as it was."""
+    account = await bank_account(household, db, name="Current")
+    actor = uuid.uuid4()
+    seen: list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, bool]] = []
+
+    async def sees(
+        s: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID, actor_id: uuid.UUID
+    ) -> None:
+        # The archive's session, so whatever the hook writes commits or rolls back with it.
+        assert s is db
+        row = await s.get(Account, account_id)
+        assert row is not None
+        seen.append((household_id, account_id, actor_id, row.archived_at is None))
+
+    async def refuses(
+        s: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID, actor_id: uuid.UUID
+    ) -> None:
+        raise RuntimeError("a module could not let the account go")
+
+    hooks = AccountArchivingRegistry()
+    hooks.register("first", sees)
+    monkeypatch.setattr(service, "account_archiving", hooks)
+    await service.archive_account(db, actor, account.id, household.id)
+    assert seen == [(household.id, account.id, actor, True)]
+    assert account.archived_at is not None
+
+    other = await bank_account(household, db, name="Savings", uid="u2")
+    hooks.register("second", refuses)
+    with pytest.raises(RuntimeError):
+        await service.archive_account(db, actor, other.id, household.id)
+    await db.refresh(other)
+    assert other.archived_at is None
+    archived = (
+        await db.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "account.archived", AuditLog.target_id == str(other.id))
+        )
+    ).scalar_one()
+    assert archived == 0

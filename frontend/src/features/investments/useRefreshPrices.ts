@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import {
   type QueryClient,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useNavigateFn } from "@/app/navigate";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
@@ -16,6 +18,24 @@ import { investmentsKeys } from "./api";
 import { clockTime } from "./units";
 
 export type JobRun = components["schemas"]["JobRunOut"];
+type KrakenRun = { accountId: string; runId: string };
+type Message = Parameters<ReturnType<typeof useToast>["push"]>[0];
+
+const ended = (run: JobRun | undefined) =>
+  run?.status === "success" || run?.status === "failed";
+
+/** What a finished Kraken sync says of its account: nothing when it synced, else its status
+ *  (`credentials` for a refused key), as the run's `failures` name it. */
+function krakenProblem(run: JobRun, accountId: string): string | null {
+  if (run.status === "failed") return "error";
+  const failures = (run.metadata as { failures?: unknown }).failures;
+  const mine = Array.isArray(failures)
+    ? (failures as { account_id?: string; status?: string }[]).find(
+        (f) => f.account_id === accountId,
+      )
+    : undefined;
+  return mine ? (mine.status ?? "error") : null;
+}
 
 /** How often the run is asked about: the worker picks queued runs up every 10s. */
 const POLL_MS = 2000;
@@ -67,8 +87,9 @@ export function pricesCame(done: JobRun) {
 
 /**
  * Refresh prices (Ruling 52): one request queues the household's price refresh (or hands back
- * the one already queued or running), then the run is followed until it finishes, and the
- * overview is read again before the button stops spinning. Busy for all of that, not just the
+ * the one already queued or running), and each connected Kraken account's sync with it (Ruling
+ * 96), then every run is followed until it finishes, and the overview (and, after Kraken, the
+ * accounts) is read again before the button stops spinning. Busy for all of that, not just the
  * request. `nextAllowedAt` is the overview's: until then the server answers 429, so the button
  * waits, and re-renders the moment the wait is over.
  */
@@ -87,6 +108,25 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
   });
 
   const run = useJobRun(runId, phase === "following");
+  const navigate = useNavigateFn();
+  const [krakenRuns, setKrakenRuns] = useState<KrakenRun[]>([]);
+  const kraken = useQueries({
+    queries: krakenRuns.map((k) => ({
+      queryKey: ["job-run", k.runId],
+      enabled: phase === "following",
+      queryFn: async () =>
+        unwrap(
+          await api.GET("/jobs/runs/{run_id}", {
+            params: { path: { run_id: k.runId } },
+          }),
+        ),
+      refetchInterval: POLL_MS,
+      refetchIntervalInBackground: true,
+      retry: false,
+    })),
+  });
+  // Every Kraken sync has ended (or can't be asked about any more).
+  const krakenDone = kraken.every((q) => q.isError || ended(q.data));
 
   // A run queued elsewhere (the import's): followed as if this ↻ had asked for it.
   const adopted = useQuery({
@@ -105,25 +145,67 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
 
   const timeAt = (iso: string) => clockTime(new Date(iso), locale);
 
-  function settle(message?: Parameters<typeof toast.push>[0]) {
+  function settle(message?: Message) {
     setPhase("settling");
-    void qc
-      .invalidateQueries({ queryKey: investmentsKeys.overviews })
-      .finally(() => {
-        setPhase("idle");
-        setRunId(null);
-        if (message) toast.push(message);
-      });
+    // Kraken's sync moved its cash as well as its coins: the accounts too.
+    const reads = [
+      qc.invalidateQueries({ queryKey: investmentsKeys.overviews }),
+    ];
+    if (krakenRuns.length > 0)
+      reads.push(qc.invalidateQueries({ queryKey: ["accounts"] }));
+    void Promise.all(reads).finally(() => {
+      setPhase("idle");
+      setRunId(null);
+      setKrakenRuns([]);
+      if (message) toast.push(message);
+    });
   }
 
   useEffect(() => {
     if (phase !== "following") return;
     const done = run.data as JobRun | undefined;
-    if (done?.status !== "success" && done?.status !== "failed") return;
-    settle(outcome(done));
-    // `settle` and `outcome` read only stable values and the run itself.
+    if (!ended(done) || !krakenDone) return;
+    settle(joined(outcome(done!), krakenOutcome()));
+    // `settle` and the outcomes read only stable values and the runs themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.data, phase]);
+  }, [run.data, krakenDone, phase]);
+
+  /** What the Kraken syncs say, at most one sentence: a refused key (with the way to replace
+   *  it) before any other failure; nothing when they synced. */
+  function krakenOutcome(): Message | undefined {
+    const problems = krakenRuns.flatMap((k, i) => {
+      const data = kraken[i]?.data as JobRun | undefined;
+      const status = data ? krakenProblem(data, k.accountId) : null;
+      return status ? [{ ...k, status }] : [];
+    });
+    const refused = problems.find((p) => p.status === "credentials");
+    if (refused)
+      return {
+        kind: "error",
+        message: t("investments.refresh.krakenRefused"),
+        action: {
+          label: t("accounts.kraken.replaceKey"),
+          onClick: () =>
+            navigate({
+              to: "/admin/integrations",
+              search: { replaceKey: refused.accountId },
+            }),
+        },
+      };
+    if (problems.length > 0)
+      return { kind: "error", message: t("investments.refresh.krakenFailed") };
+    return undefined;
+  }
+
+  /** One toast for the refresh: the prices' word, then Kraken's. */
+  function joined(a?: Message, b?: Message): Message | undefined {
+    if (!a || !b) return a ?? b;
+    return {
+      kind: a.kind === "error" || b.kind === "error" ? "error" : a.kind,
+      message: `${a.message} ${b.message}`,
+      action: a.action ?? b.action,
+    };
+  }
 
   // A run that can't be asked about (gone, or the network): say so now, not after two minutes.
   useEffect(() => {
@@ -186,6 +268,16 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
       .mutateAsync()
       .then((queued) => {
         qc.setQueryData(["job-run", queued.id], queued);
+        // Absent from an older answer: no Kraken sync to follow.
+        const exchangeRuns = queued.exchange_runs ?? [];
+        for (const e of exchangeRuns)
+          qc.setQueryData(["job-run", e.run.id], e.run);
+        setKrakenRuns(
+          exchangeRuns.map((e) => ({
+            accountId: e.account_id,
+            runId: e.run.id,
+          })),
+        );
         setRunId(queued.id);
         setPhase("following");
       })

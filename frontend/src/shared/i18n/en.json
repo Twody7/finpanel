@@ -392,7 +392,8 @@
       "waitingStatus": "No sync yet",
       "manual": "Manual · updated <time>{{relative}}</time>",
       "manualNoBalance": "Manual",
-      "lastSynced": "Last synced <time>{{relative}}</time>"
+      "lastSynced": "Last synced <time>{{relative}}</time>",
+      "doneExchange": "✓ Synced just now"
     },
     "syncAll": {
       "button": "Sync all",
@@ -420,7 +421,14 @@
       "blockedReconnect_other": "Nothing can sync until you reconnect: use Reconnect on each bank's card.",
       "blockedRateLimited_one": "Nothing can sync right now: the bank is limiting requests. The next automatic sync tries again.",
       "blockedRateLimited_other": "Nothing can sync right now: the banks are limiting requests. The next automatic sync tries again.",
-      "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync."
+      "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync.",
+      "krakenKey_one": "{{names}}: Kraken refused the key. Replace it in Integrations, then Sync all again.",
+      "krakenKey_other": "{{names}}: Kraken refused the keys. Replace them in Integrations, then Sync all again.",
+      "krakenLimited": "{{names}}: Kraken is limiting requests. The next automatic sync tries again.",
+      "krakenFailed": "{{names}} couldn't fully sync: Error details on its row.",
+      "blockedReplaceKey_one": "Nothing can sync until Kraken has a new key: Replace key in Integrations.",
+      "blockedReplaceKey_other": "Nothing can sync until Kraken has new keys: Replace key in Integrations.",
+      "blockedAlsoReplaceKey": "For Kraken, Replace key in Integrations."
     },
     "connectDialog": {
       "country": "Country",
@@ -494,6 +502,7 @@
       "archive": "Archive",
       "archiveTitle": "Archive {{name}}?",
       "archiveWarning": "Its history is kept, and you can restore it later.",
+      "archiveWarningKraken": "Its history is kept, and you can restore it later. finpanel forgets its Kraken key: delete it on Kraken too.",
       "archiveConfirm": "Archive account",
       "delete": "Delete",
       "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again.",
@@ -535,7 +544,7 @@
       "redirectRefusedBody": "Add this address to your application's \"{{field}}\" in Enable Banking (⋮ menu, then \"{{edit}}\"), then try again.",
       "providerConfigTitle": "Enable Banking refused the request"
     },
-    "description": "Bank connections and the accounts you update by hand.",
+    "description": "Banks, Kraken and the accounts you update by hand.",
     "balanceType": {
       "booked": "Booked balance",
       "available": "Available balance",
@@ -547,6 +556,7 @@
     "delete": {
       "title": "Delete {{name}}?",
       "archiveInstead": "Only want it out of the way? Archive it instead: it keeps its history and you can restore it.",
+      "archiveInsteadKraken": "Only want it out of the way? Archive it instead: it keeps its history and you can restore it. finpanel forgets its Kraken key.",
       "archiveInsteadButton": "Archive instead",
       "intro": "Deleting it also removes:",
       "nothingElse": "Nothing else is recorded for this account.",
@@ -622,7 +632,8 @@
       }
     },
     "plan": {
-      "title": "Monthly plan and Expenses"
+      "title": "Monthly plan and Expenses",
+      "titlePlanOnly": "Monthly plan"
     },
     "inExpenses": {
       "label": "Show in Expenses",
@@ -644,6 +655,95 @@
       "srPrefix": "Belongs to ",
       "saved": "{{account}} now belongs to {{name}}",
       "savedHousehold": "{{account}} is back with the household"
+    },
+    "kraken": {
+      "dialog": {
+        "title": "Connect Kraken",
+        "replaceTitle": "Replace key for {{name}}",
+        "key": "API key",
+        "secret": "Private key",
+        "showKey": "Show API key",
+        "hideKey": "Hide API key",
+        "showSecret": "Show private key",
+        "hideSecret": "Hide private key",
+        "keyEmpty": "Paste the API key from Kraken.",
+        "secretEmpty": "Paste the private key from Kraken.",
+        "secretInvalid": "Not a private key: copy Kraken's Private Key, not the API key.",
+        "submit": "Connect",
+        "submitBusy": "Connecting",
+        "replace": "Replace key",
+        "replaceBusy": "Checking key",
+        "rateLimitedAt": "Kraken is limiting requests. Try again at {{time}}.",
+        "tooManyAt": "Too many tries: try again at {{time}}.",
+        "tooMany": "Too many tries: try again in an hour.",
+        "connectTwin": "Connect {{name}} again",
+        "replaceOn": "Replace key on {{name}}",
+        "another": "It's another Kraken account",
+        "connectAgainTitle": "Connect {{name}} again"
+      },
+      "guide": {
+        "title": "Set up Kraken",
+        "open": "Set up Kraken: step by step",
+        "1": "Kraken<sep/><b>Profile icon</b> (top right)<sep/><b>Settings</b><sep/><b>Connections & API</b><sep/><b>Create API key</b>",
+        "2": "Funds permissions: tick only <b>Query</b>",
+        "3": "<b>Generate key</b>",
+        "4": "Copy <b>API Key</b> and <b>Private Key</b> here · the private key shows once",
+        "link": {
+          "text": "pro.kraken.com",
+          "href": "https://pro.kraken.com"
+        },
+        "alt": {
+          "kraken-01-connections-api": "Kraken: profile icon at the top right, Settings, Connections & API, Create API key",
+          "kraken-02-add-api-key": "Kraken: Add API key, Funds permissions, Query",
+          "kraken-03-generate-key": "Kraken: Add API key, Generate key"
+        }
+      },
+      "connected": "Kraken connected",
+      "replaced": "Key replaced",
+      "badge": {
+        "refused": "Key refused"
+      },
+      "replaceKey": "Replace key",
+      "replaceKeyNamed": "Replace key for {{name}}",
+      "connectAgain": "Connect again",
+      "connectAgainNamed": "Connect again: {{name}}",
+      "deleteAccount": "Delete",
+      "moreNamed": "More actions for {{name}}",
+      "disconnect": {
+        "title": "Disconnect {{name}} from Kraken?",
+        "body": "finpanel forgets the key. Delete it on Kraken too: profile icon › Settings › Connections & API.",
+        "legend": "What happens to the account?",
+        "keep": "Keep the account and its coins",
+        "keepHint": "Stops updating. Coins stay counted at their last units.",
+        "delete": "Delete the account and its coins",
+        "deleteHint": "Its coins, their history and its cash go too.",
+        "doneKeep": "Disconnected from Kraken. {{name}} keeps its coins.",
+        "confirm": "Disconnect",
+        "doneDelete": "Disconnected and deleted {{name}}."
+      },
+      "refusedFallback": "Kraken refused the key. Create a key with only Funds › Query ticked and paste both parts again.",
+      "noCash": "No cash synced",
+      "card": {
+        "intro": "Your Kraken coins and cash, synced every 6 hours.",
+        "readOnly": "Read-only: can't trade or withdraw",
+        "keys": "Kraken keys",
+        "addAnother": "Add another key",
+        "disconnectedHint": "Coins kept at last units",
+        "loadError": "Couldn't load the Kraken keys. Reload the page to try again.",
+        "openAccount": "Open in Accounts",
+        "linkMissing": "That Kraken key is no longer here: its account may be archived or deleted.",
+        "refreshError": "Couldn't refresh the Kraken keys: showing them as last loaded.",
+        "archived": "Archived · {{count}}",
+        "archivedList": "Archived Kraken accounts",
+        "archivedBadge": "Archived",
+        "notSyncing": "Not syncing"
+      },
+      "group": {
+        "readOnly": "Read-only",
+        "manageKeys": "Manage keys",
+        "manageKeysLabel": "Manage keys in Integrations",
+        "refused": "Kraken refused the key for {{name}}."
+      }
     }
   },
   "settings": {
@@ -702,9 +802,10 @@
       "search": "Web search"
     },
     "search": {
+      "title": "Search button",
       "engine": "Search engine",
       "brave_api_key": "Brave Search API key (optional)",
-      "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+      "note": "Opens your search engine in a new tab with the entry's cleaned-up description: card numbers, IBANs, dates and references removed. Nothing else is sent."
     },
     "gdrive": {
       "client_id": "Client ID",
@@ -765,12 +866,11 @@
       "json": "Enter valid JSON."
     },
     "guide": {
-      "title": "Set up step by step",
       "enable_banking": {
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in the search for a trade, and in the search for a holding's new market (Change market), which starts from the holding's ISIN or name and sends it when it opens, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. Importing a broker's statement may send Yahoo Finance each held line's ISIN, ticker and name to find its listing, then the ticker of each result to look up its currency, unless the household already has that listing; what the owner types in the import's own search goes to Yahoo Finance only, and nothing from an import goes to CoinGecko. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in the search for a trade, and in the search for a holding's new market (Change market), which starts from the holding's ISIN or name and sends it when it opens, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. Importing a broker's statement may send Yahoo Finance each held line's ISIN, ticker and name to find its listing, then the ticker of each result to look up its currency, unless the household already has that listing; what the owner types in the import's own search goes to Yahoo Finance only, and nothing from an import goes to CoinGecko. If the owner connects Kraken, finpanel asks Kraken for that account's balances in signed requests, with a read-only key the owner creates there, and stores them; it sends CoinGecko the code of each coin held there that it doesn't know yet, to find which coin it is. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank or Kraken and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -780,51 +880,58 @@
       },
       "pricing": {
         "alpha_vantage": {
+          "title": "Set up Alpha Vantage",
+          "open": "Set up Alpha Vantage: step by step",
           "intro": "Alpha Vantage provides stock and ETF prices. A free key allows a limited number of requests per day, which is enough for month-end valuations. Optional: without it, finpanel falls back to Yahoo Finance data.",
           "link": {
             "text": "Get a free Alpha Vantage key",
             "href": "https://www.alphavantage.co/support/#api-key"
           },
-          "steps": [
-            "Open the link and fill in the short form (name and email).",
-            "Copy the key shown on the page.",
-            "Paste it into Alpha Vantage API key here and Save."
-          ]
+          "1": "Fill in the short form: name and email",
+          "2": "Copy the key shown",
+          "3": "Paste it in <b>Alpha Vantage API key</b>, then <b>Save</b>"
         },
         "coingecko": {
+          "title": "Set up CoinGecko",
+          "open": "Set up CoinGecko: step by step",
           "intro": "CoinGecko provides crypto prices. finpanel works without a key on CoinGecko's public rate limits; a free Demo key raises the limits. Optional.",
           "link": {
             "text": "Create a free CoinGecko Demo key",
             "href": "https://www.coingecko.com/en/api/pricing"
           },
-          "steps": [
-            "Open the link, choose the free Demo plan and create an account.",
-            "In the developer dashboard, add a key and copy it.",
-            "Paste it into CoinGecko API key here and Save."
-          ]
+          "1": "Choose the free <b>Demo</b> plan and create an account",
+          "2": "Developer dashboard<sep/><b>Add New Key</b><sep/>copy it",
+          "3": "Paste it in <b>CoinGecko API key</b>, then <b>Save</b>"
         }
       },
       "search": {
         "brave": {
-          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel itself then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "title": "Set up Brave Search",
+          "open": "Set up Brave Search: step by step",
+          "intro": "Optional. Shows results inside finpanel instead of a new tab: finpanel sends Brave the cleaned-up description, and each search counts against your Brave plan.",
           "link": {
             "text": "Get a Brave Search API key",
             "href": "https://brave.com/search/api/"
           },
-          "steps": [
-            "Open the link, choose a plan and create an account.",
-            "In the API dashboard, create a key and copy it.",
-            "Paste it into Brave Search API key here and Save."
-          ]
+          "1": "Choose a plan and create an account",
+          "2": "API dashboard<sep/><b>API Keys</b><sep/><b>Add API Key</b><sep/>copy it",
+          "3": "Paste it in <b>Brave Search API key</b>, then <b>Save</b>"
         }
       }
+    },
+    "shortGuide": {
+      "openActive": "Hide guide",
+      "close": "Close the guide",
+      "goToField": "Go to the key field",
+      "full": "Full guide",
+      "shotMissing": "Screenshot not available"
     },
     "ebGuide": {
       "card": {
         "intro": "Enable Banking connects finpanel to your banks, so balances and transactions update on their own. You register your own free application with Enable Banking, then paste its Application ID here."
       },
       "open": "Set up Enable Banking: step by step",
-      "openActive": "Guide open on the right",
+      "openActive": "Hide guide",
       "openGuide": "Open the setup guide",
       "progress": {
         "notStarted": "About 20 minutes. Keep this page open beside Enable Banking's site.",
@@ -859,7 +966,6 @@
       "openEbHintWide": "It opens in its own window, on the left. Keep this guide on the right.",
       "openEbHintNarrow": "It opens in a new tab. Come back to this tab to copy each value.",
       "phoneTip": "Easier on a computer, with Enable Banking and finpanel side by side.",
-      "enlarge": "Enlarge screenshot: {{alt}}",
       "shotMissing": "Screenshot not available yet. Look for the labels in quotes.",
       "screensAsOf": "Enable Banking's screens as of {{month}}. If a screen looks different, look for the labels in quotes.",
       "onGithub": "Read this guide on GitHub",
@@ -1012,7 +1118,9 @@
     "providers": {
       "enable_banking": "Enable Banking",
       "alpha_vantage": "Alpha Vantage",
-      "coingecko": "CoinGecko"
+      "coingecko": "CoinGecko",
+      "kraken": "Kraken",
+      "brave": "Brave Search"
     }
   },
   "admin": {
@@ -1443,7 +1551,7 @@
     "guide": {
       "title": "Set up Google Drive",
       "open": "Set up Google Drive: step by step",
-      "openActive": "Guide open on the right",
+      "openActive": "Hide guide",
       "close": "Close the guide",
       "loading": "Loading the setup guide",
       "intro": "Before finpanel can put backups in your Google Drive, you register it with Google, in a free Google Cloud project of your own. Only you hold the access it gets. It takes about 10 minutes, once.",
@@ -1685,6 +1793,11 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the text and copy it by hand."
+  },
+  "guide": {
+    "then": ", then",
+    "stepList": "Setup steps",
+    "enlarge": "Enlarge screenshot: {{alt}}"
   },
   "expenses": {
     "empty": {
@@ -2154,6 +2267,14 @@
     "syncNever": {
       "title": "{{account}} has never synced"
     },
+    "krakenKey": {
+      "title": "Kraken refused the key for {{account}}",
+      "body": "Replace it in Integrations. Its coins and cash stay as last synced."
+    },
+    "krakenIncomplete": {
+      "title": "Last Kraken sync of {{account}} was incomplete",
+      "body": "Details on its card in Accounts. The next sync tries again."
+    },
     "setup": {
       "title": "Finish setting up: {{step}}",
       "body": "You skipped this during setup. Pick it up whenever you like."
@@ -2397,7 +2518,20 @@
       "today": "Updated at <time>{{time}}</time>",
       "yesterday": "Updated yesterday at <time>{{time}}</time>",
       "date": "Updated {{date}} at <time>{{time}}</time>",
-      "waiting": "Waiting for prices"
+      "waiting": "Waiting for prices",
+      "kraken": {
+        "today": "Kraken <time>{{time}}</time>",
+        "yesterday": "Kraken yesterday <time>{{time}}</time>",
+        "date": "Kraken {{date}} <time>{{time}}</time>",
+        "waiting": "Kraken syncing",
+        "refused": "Kraken key refused",
+        "replace": "Replace key",
+        "disconnected": "Kraken disconnected",
+        "disconnectedTip": "Coins stay at their last synced units.",
+        "limitedTip": "Kraken is limiting requests. The next sync retries.",
+        "errorTip": "Last Kraken sync incomplete. Details on Accounts.",
+        "tipLabel": "Kraken sync"
+      }
     },
     "refresh": {
       "label": "Refresh prices",
@@ -2409,7 +2543,11 @@
       "crashed": "Couldn’t refresh prices: try again in a few minutes.",
       "noneCame_one": "No price came back: the source didn’t answer. finpanel asks again at its next refresh.",
       "noneCame_other": "No price came back: the sources didn’t answer. finpanel asks again at its next refresh.",
-      "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run."
+      "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run.",
+      "labelKraken": "Refresh prices and Kraken",
+      "busyKraken": "Refreshing prices and Kraken",
+      "krakenRefused": "Kraken refused the key: replace it in Integrations.",
+      "krakenFailed": "Kraken didn't sync: details on Accounts."
     },
     "stale": {
       "label_one": "{{count}} price is out of date",
@@ -2528,7 +2666,9 @@
       "sellNamed": "Sell {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",
       "editUnits": "Edit units",
-      "history": "History"
+      "history": "History",
+      "syncedFrom": "Synced from Kraken",
+      "noPriceSource": "No price source for {{symbol}} · not counted"
     },
     "empty": {
       "title": "No investments yet",
@@ -2686,7 +2826,8 @@
       "fees": "fees <m>{{fees}}</m>",
       "source": {
         "import_xtb": "From XTB's report",
-        "import_degiro": "From DEGIRO's export"
+        "import_degiro": "From DEGIRO's export",
+        "kraken": "From Kraken"
       },
       "noCash": "No cash moved",
       "archived": "Archived account",
@@ -2700,7 +2841,8 @@
       "emptyTitle": "No entries left",
       "emptyBody": "This holding is no longer on the page.",
       "deleted": "Deleted: {{what}} {{symbol}} on {{date}}.",
-      "cashBack": "Cash at {{account}} is back to {{amount}}."
+      "cashBack": "Cash at {{account}} is back to {{amount}}.",
+      "krakenOnly": "Changes only at Kraken"
     },
     "relist": {
       "body": "finpanel will follow the market you pick for everything you hold of {{symbol}}, history included.",
@@ -2735,7 +2877,6 @@
         "full": "Full guide",
         "enlarge": "Enlarge: {{alt}}",
         "missing": "Screenshot not available",
-        "then": ", then",
         "download": "download icon",
         "xtb": {
           "1": "<b>Account history</b><sep/><b>Export</b>",

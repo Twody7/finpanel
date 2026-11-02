@@ -38,9 +38,10 @@ const withAdded = (prev: string[], ids: string[]) => [
 ];
 
 /**
- * `?account=<id>` (Admin → Monthly plan's "Change on Accounts") opens that account's settings
- * once the list has loaded, then leaves the URL, as a bank return's params do. An id that isn't
- * an active account (archived, deleted, mistyped) opens nothing and says so.
+ * `?account=<id>` (Admin → Monthly plan's "Change on Accounts", a new Kraken account's "Open in
+ * Accounts") opens that account's settings once the list has loaded, then leaves the URL, as a
+ * bank return's params do. An id that isn't an active account (archived, deleted, mistyped)
+ * opens nothing and says so.
  */
 function useAccountLink(
   accounts: Account[] | undefined,
@@ -48,10 +49,10 @@ function useAccountLink(
 ) {
   const { t } = useTranslation();
   const toast = useToast();
-  const search = useSearch({ strict: false }) as { account?: string };
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
   const handled = useRef<string | null>(null);
-  const id = search.account;
+  const id = typeof search.account === "string" ? search.account : undefined;
   useEffect(() => {
     if (!id) {
       handled.current = null;
@@ -124,8 +125,8 @@ export function AccountsTab() {
   const connectedConnection = connections.data?.find(
     (c) => c.id === connectedId,
   );
-  // Sync all is about bank accounts: none (only manual ones, or a disconnected bank's), no
-  // button. While none of them can sync now, the button stays, disabled, with the reason.
+  // Sync all is about bank and Kraken accounts: none (only manual ones, or disconnected ones),
+  // no button. While none of them can sync now, the button stays, disabled, with the reason.
   const canEverSync = syncableAccounts(accounts.data ?? []).length > 0;
   const blockedReason = useSyncAllBlockedReason(accounts.data ?? []);
 

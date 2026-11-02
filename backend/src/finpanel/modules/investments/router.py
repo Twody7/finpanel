@@ -20,10 +20,12 @@ from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf, settings_service
+from finpanel.core.deps import current_user, data_keys, require_csrf, settings_service
 from finpanel.modules.auth.models import User
+from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
+from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.importers import degiro
 from finpanel.modules.investments.importers import service as imports
 from finpanel.modules.investments.importers.statement import MAX_FILE_BYTES
@@ -35,17 +37,22 @@ from finpanel.modules.investments.schemas import (
     EntryIn,
     EntryOut,
     EntryPreviewOut,
+    ExchangeRunOut,
     InstrumentOut,
+    KrakenConnectIn,
+    KrakenConnectOut,
+    KrakenKeyIn,
     ListingIn,
     ListingOut,
     OverviewOut,
     RecentEntriesOut,
     RecordOut,
+    RefreshOut,
     RelistIn,
     SaveUndoIn,
 )
 from finpanel.modules.jobs.schemas import JobRunOut
-from finpanel.modules.settings.service import SettingsService
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
 
@@ -76,7 +83,7 @@ async def overview(
 
 @router.post(
     "/prices/refresh",
-    response_model=JobRunOut,
+    response_model=RefreshOut,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_csrf)],
     responses={429: {"description": "Refreshed less than five minutes ago; see Retry-After"}},
@@ -84,13 +91,99 @@ async def overview(
 async def refresh_prices(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> JobRunOut:
+) -> RefreshOut:
     """Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
-    back the one already queued or running. The page follows the run to its end. At most one
-    every five minutes: inside that, 429 with `Retry-After` and `retry_at`."""
+    back the one already queued or running, and with it each connected Kraken account's sync
+    (`exchange_runs`, Ruling 96), within the same five minutes. The page follows the runs to
+    their end. At most one every five minutes: inside that, 429 with `Retry-After` and
+    `retry_at`, and no Kraken sync is queued either."""
     run = await service.refresh_prices_now(db, user.household_id)
+    synced = await exchange.queue_syncs(db, user.household_id)
+    await db.commit()
+    return RefreshOut(
+        **run.model_dump(),
+        exchange_runs=[ExchangeRunOut(account_id=a, run=r) for a, r in synced],
+    )
+
+
+# Kraken, read-only. Connecting is rate-limited in main.py: it hands a credential to Kraken.
+
+
+@router.post(
+    "/kraken",
+    response_model=KrakenConnectOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+    responses={409: {"description": "Kraken refused the key, or didn't answer; see detail"}},
+)
+async def connect_kraken(
+    body: KrakenConnectIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> KrakenConnectOut:
+    """Connect a Kraken account with a read-only key (only "Query Funds" ticked): one call
+    to Kraken proves it, then the key is stored encrypted and never sent back, and the
+    account's first sync is queued (`sync_run`, for the page to follow). A refused key, a key
+    without Query Funds, one connected already, or Kraken not answering is a 409 saying what
+    to do. While the household has a Kraken account, a key that isn't provably that account's
+    is a 409 `maybe_same` naming them (`accounts`), until sent again with `another`."""
+    connected = await exchange.connect(
+        db,
+        keys,
+        user.id,
+        user.household_id,
+        display_name=body.display_name,
+        key=body.key,
+        secret=body.secret,
+        another=body.another,
+    )
+    await db.commit()
+    return KrakenConnectOut(
+        account=await banking.account_out(db, user.household_id, connected.account_id),
+        sync_run=connected.sync_run,
+    )
+
+
+@router.put(
+    "/kraken/{account_id}",
+    response_model=JobRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={409: {"description": "Kraken refused the key, or another account has it"}},
+)
+async def replace_kraken_key(
+    account_id: uuid.UUID,
+    body: KrakenKeyIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> JobRunOut:
+    """Put a new key on this Kraken account (Ruling 100), or connect a disconnected one again:
+    its holdings and history stay. One call to Kraken proves the key first; a refusal leaves
+    the old key as it was. Answers the account's sync, queued."""
+    run = await exchange.replace_key(
+        db, keys, user.id, user.household_id, account_id, key=body.key, secret=body.secret
+    )
     await db.commit()
     return run
+
+
+@router.delete(
+    "/kraken/{account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def disconnect_kraken(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """Forget the account's Kraken key. The account, its cash and its holdings stay; it is no
+    longer synced."""
+    await exchange.disconnect(db, user.id, user.household_id, account_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/search", response_model=list[ListingOut])

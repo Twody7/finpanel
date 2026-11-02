@@ -400,6 +400,72 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
   expect(panel()).not.toBeInTheDocument();
 });
 
+test("the CoinGecko guide opens on the Integrations step too, and closes when the wizard moves on", async () => {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { encryption: "done", household: "done" },
+      }),
+    ),
+    http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "pricing.coingecko.api_key",
+          type: "string",
+          is_secret: true,
+          group: "pricing",
+          label_key: "settings.pricing.coingecko",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+      ]),
+    ),
+    http.get("/api/v1/categories", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Set up CoinGecko: step by step",
+    }),
+  );
+  const panel = () =>
+    screen.queryByRole("complementary", { name: "Set up CoinGecko" });
+  expect(panel()).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /skip this step/i }));
+  expect(
+    await screen.findByRole("heading", { name: /^categories$/i }),
+  ).toBeInTheDocument();
+  expect(panel()).not.toBeInTheDocument();
+});
+
 // A fresh install: no login, so no session and no household to read.
 function freshInstall() {
   server.use(

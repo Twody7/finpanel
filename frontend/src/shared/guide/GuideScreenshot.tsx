@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ImageOff } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
-import { SHOTS_BASE, altKey } from "./steps";
 
 /**
  * A cropped screen of the service a guide walks through, with the target outlined (the
@@ -10,32 +9,35 @@ import { SHOTS_BASE, altKey } from "./steps";
  * before it loads, so the steps below never jump. A file that fails to load (a broken deploy)
  * shows a quiet placeholder of the same shape: the steps' text and quoted labels still guide.
  *
- * Enable Banking's guide passes only `shot`. Another guide passes where its images are, their
- * alt text and its placeholder's words; `pending` (a screenshot not taken yet) shows a compact
- * placeholder at once, without asking for the file.
+ * Each guide passes where its images are, their alt text and its placeholder's words;
+ * `pending` (a screenshot not taken yet) shows a compact placeholder at once, without asking
+ * for the file. `caption={false}` leaves out the line
+ * under the image, for a guide whose step words already say what the image shows (the alt
+ * text stays the enlarge button's name).
  */
 export function GuideScreenshot({
   shot,
-  base = SHOTS_BASE,
-  alt: altText,
+  base,
+  alt,
   missingText,
   pending = false,
+  caption = true,
 }: {
   shot: { file: string; width: number; height: number };
-  /** Where the guide's images are served from; Enable Banking's by default. */
-  base?: string;
-  /** The alt text; Enable Banking's own key by default. */
-  alt?: string;
-  /** The placeholder's words for a screenshot not available; Enable Banking's by default. */
-  missingText?: string;
+  /** Where the guide's images are served from ("/guide/kraken/"). */
+  base: string;
+  alt: string;
+  /** The placeholder's words for a screenshot not available. */
+  missingText: string;
   /** Not captured yet: the compact placeholder, and no request for the file. */
   pending?: boolean;
+  /** The alt text again under the image, for the eye; true by default. */
+  caption?: boolean;
 }) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
   const [enlarged, setEnlarged] = useState(false);
-  const alt = altText ?? t(altKey(shot));
-  const placeholder = missingText ?? t("settings.ebGuide.shotMissing");
+  const placeholder = missingText;
   const src = `${base}${shot.file}`;
   const ratio = { aspectRatio: `${shot.width} / ${shot.height}` };
 
@@ -62,7 +64,7 @@ export function GuideScreenshot({
         <button
           type="button"
           onClick={() => setEnlarged(true)}
-          aria-label={t("settings.ebGuide.enlarge", { alt })}
+          aria-label={t("guide.enlarge", { alt })}
           className="block w-full cursor-zoom-in overflow-hidden rounded-md border border-border"
         >
           <img
@@ -79,9 +81,11 @@ export function GuideScreenshot({
       )}
       {/* For the eye: a screen reader already has the alt text, as the enlarge button's
           name (or the placeholder's), and would otherwise read it twice. */}
-      <figcaption aria-hidden="true" className="text-xs text-text-muted">
-        {alt}
-      </figcaption>
+      {caption && (
+        <figcaption aria-hidden="true" className="text-xs text-text-muted">
+          {alt}
+        </figcaption>
+      )}
       {/* Mounted only while open, so the panel holds one copy of each image. */}
       {enlarged && (
         <Dialog

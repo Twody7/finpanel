@@ -8,6 +8,7 @@ import { DialogActions } from "./DialogActions";
 import { ConfirmNameField, nameMatches } from "./ConfirmNameField";
 import { ImpactBlock, type ImpactState } from "./DeletionImpact";
 import {
+  forgetsKrakenKey,
   useAccountDeletion,
   useAccountMutations,
   type Account,
@@ -111,7 +112,13 @@ export function DeleteAccountDialog({
             </Button>
           }
         >
-          <p className="max-w-prose">{t("accounts.delete.archiveInstead")}</p>
+          <p className="max-w-prose">
+            {t(
+              forgetsKrakenKey(account)
+                ? "accounts.delete.archiveInsteadKraken"
+                : "accounts.delete.archiveInstead",
+            )}
+          </p>
         </Alert>
       )}
 
