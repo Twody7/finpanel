@@ -30,7 +30,7 @@ import {
   type OrderDir,
   type OrderKey,
 } from "./holdingOrder";
-import { KINDS } from "./units";
+import { KINDS, PRICE_HEADER_INSET } from "./units";
 
 /** The id of the Holdings heading, where focus goes when the line it came from is gone. */
 export const HOLDINGS_HEADING_ID = "investments-holdings";
@@ -113,12 +113,13 @@ export function HoldingsCard({
           <div className={WIDE_GRID}>
             <div role="rowgroup" className={SUBGRID}>
               <div role="row" className={HEADER_ROW}>
-                {COLUMN_HEADERS.map(({ column, key, align }) =>
+                {COLUMN_HEADERS.map(({ column, key, align, inset }) =>
                   key ? (
                     <OrderHeader
                       key={column}
                       label={t(`investments.holdings.columns.${column}`)}
                       align={align}
+                      inset={inset}
                       active={order.key === key ? order.dir : null}
                       onClick={() => orderBy(key)}
                     />
@@ -160,10 +161,16 @@ const COLUMN_HEADERS: {
   column: "holding" | "units" | "price" | "value" | "actions";
   key: OrderKey | null;
   align: string;
+  inset?: string;
 }[] = [
   { column: "holding", key: "name", align: "" },
   { column: "units", key: "units", align: "text-right" },
-  { column: "price", key: "price", align: "text-right" },
+  {
+    column: "price",
+    key: "price",
+    align: "text-right",
+    inset: PRICE_HEADER_INSET,
+  },
   { column: "value", key: "value", align: "text-right" },
   { column: "actions", key: null, align: "text-right" },
 ];
@@ -178,11 +185,13 @@ const COLUMN_HEADERS: {
 function OrderHeader({
   label,
   align,
+  inset = "",
   active,
   onClick,
 }: {
   label: string;
   align: string;
+  inset?: string;
   active: OrderDir | null;
   onClick: () => void;
 }) {
@@ -205,7 +214,7 @@ function OrderHeader({
       aria-sort={
         active ? (active === "asc" ? "ascending" : "descending") : undefined
       }
-      className={align}
+      className={`${align} ${inset}`}
     >
       <span className="[@container(min-width:52rem)]:hidden">{label}</span>
       <button
