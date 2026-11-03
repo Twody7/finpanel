@@ -18,6 +18,7 @@ import { useOwner } from "./owner";
 import {
   age,
   closeAge,
+  DAY_SLOT,
   formatPct,
   formatPrice,
   isToday,
@@ -386,7 +387,7 @@ function HoldingLine({
                 <span
                   aria-hidden="true"
                   data-day-move=""
-                  className={`inline-block min-w-[3.75rem] whitespace-nowrap text-right text-xs font-medium tabular-nums ${dayTone}`}
+                  className={`inline-block ${DAY_SLOT} whitespace-nowrap text-right text-xs font-medium tabular-nums ${dayTone}`}
                 >
                   {dayMove}
                 </span>
@@ -401,7 +402,7 @@ function HoldingLine({
                 aria-hidden="true"
                 className="inline-flex items-baseline justify-end gap-1.5"
               >
-                —<span className="inline-block min-w-[3.75rem]" />
+                —<span className={`inline-block ${DAY_SLOT}`} />
               </span>
               <span className="sr-only">{t("investments.line.noPrice")}</span>
             </span>

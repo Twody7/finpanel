@@ -13,6 +13,7 @@ import {
   recentFixture,
 } from "./fixtures";
 import { InvestmentsPage } from "./InvestmentsPage";
+import { DAY_SLOT, PRICE_HEADER_INSET } from "./units";
 
 // Local wall-clock times, so every "at 12:10" holds whatever zone the suite runs in.
 const at = (day: number, hour: number, minute: number) =>
@@ -1480,6 +1481,20 @@ describe("ordering the holdings within each kind (Ruling 47)", () => {
       "Alpha World",
       "Waiting Fund",
     ]);
+  });
+
+  test("the Price header stands over the prices, not over the day's move beside them", async () => {
+    renderPage();
+    const table = within(await holdings());
+    const price = table
+      .getByRole("button", { name: "Price" })
+      .closest('[role="columnheader"]')!;
+    // Inset by the day's slot and its gap, the width every price cell keeps on its right.
+    expect(price).toHaveClass(PRICE_HEADER_INSET);
+    const slot = (await rowOf("Global Index Fund"))
+      .getByText("€100.00")
+      .parentElement!.querySelector("[data-day-move]")!;
+    expect(slot).toHaveClass(DAY_SLOT);
   });
 
   test("a header orders by its column, and a second click turns it round", async () => {

@@ -212,3 +212,11 @@ export function isLast30(baseDay: string, now: Date) {
   back.setUTCDate(back.getUTCDate() - 30);
   return baseDay <= back.toISOString().slice(0, 10);
 }
+
+/** The day's move beside each price: a fixed slot, so every price's right edge lines up. */
+export const DAY_SLOT = "min-w-[3.75rem]";
+/**
+ * The Price header's inset from the right: the day's slot (3.75rem) and the gap before it
+ * (gap-1.5, 0.375rem), so the label stands over the prices rather than the moves.
+ */
+export const PRICE_HEADER_INSET = "[@container(min-width:52rem)]:pr-[4.125rem]";
