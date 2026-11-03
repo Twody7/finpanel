@@ -1,5 +1,5 @@
 import { formatMoney, formatUnits } from "@/shared/format";
-import type { Instrument, Kind } from "./api";
+import type { Kind } from "./api";
 
 /** Kinds in the order the split, its legend and the holdings groups all use. */
 export const KINDS: Kind[] = ["etf", "stock", "fund", "crypto", "other"];
@@ -100,10 +100,6 @@ export function formatPrice(amount: string, currency: string, locale: string) {
     .format(amount as never)
     .replace("-", "−");
 }
-
-/** "VWRL · Amsterdam"; a coin shows its symbol only, since its "exchange" is the price source. */
-export const listingLabel = (i: Instrument) =>
-  i.kind === "crypto" ? i.symbol : `${i.symbol} · ${i.exchange_name}`;
 
 /** A percentage the API sends in percent units ("3.03"), formatted exactly from the string. */
 export const formatPct = (

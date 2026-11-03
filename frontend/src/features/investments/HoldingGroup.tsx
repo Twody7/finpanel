@@ -23,7 +23,6 @@ import {
   isToday,
   KIND_SWATCH,
   lineUnits,
-  listingLabel,
   shortDay,
   weekDay,
   when,
@@ -41,8 +40,8 @@ export const COLUMNS = 5;
 export const SUBGRID =
   "[@container(min-width:52rem)]:col-span-full [@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-subgrid [@container(min-width:52rem)]:gap-x-6";
 
-// Below 52rem a line stacks: the holding (its logo, then its name, "GIX · Xetra · 12 ×
-// €100.00" and its accounts) on the left, the value on the right. The buttons take a line of
+// Below 52rem a line stacks: the holding (its logo, then its ticker and name, "12 × €100.00",
+// and its market and accounts) on the left, the value on the right. The buttons take a line of
 // their own on a phone; from 36rem they sit on the right, under the value, level with the
 // accounts. From 52rem it takes the table's columns. Cells align to the top, so whatever
 // grows grows downward. No row gap: a cell that is there sets its own space, so an empty one
@@ -146,7 +145,22 @@ function HoldingLine({
   // mistaken sale. Its figures say nothing of today's worth.
   const soldOut = line.sold_out;
   const muted = soldOut ? "text-text-muted" : "text-text";
-  const listing = listingLabel(instrument);
+  // Kraken's coins are found by Kraken's code and never moved to another listing (Ruling 97):
+  // another market is only offered where some units were entered by hand.
+  const fromKraken =
+    line.accounts.length > 0 &&
+    line.accounts.every((a) => isExchange(a.account_id));
+  // A code Kraken reports that no price source knows: a line named after it, never priced.
+  const unknownAsset = fromKraken && instrument.kind === "other";
+  // The ticker leads the line; the market leads the one under it. A coin's "exchange" is its
+  // price source, and an unknown code's is Kraken, which its account already says.
+  const market =
+    instrument.kind === "crypto" || unknownAsset
+      ? null
+      : instrument.exchange_name;
+  // A name that only repeats the ticker (Kraken's unknown codes) is left out.
+  const showName =
+    name.trim().toLowerCase() !== instrument.symbol.trim().toLowerCase();
   const units = (
     <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
   );
@@ -259,19 +273,12 @@ function HoldingLine({
   const noRate = line.value === null && price !== null && !soldOut;
 
   const actions = line.can_buy_more || canSell || menu.length > 0;
-  // Kraken's coins are found by Kraken's code and never moved to another listing (Ruling 97):
-  // another market is only offered where some units were entered by hand.
-  const fromKraken =
-    line.accounts.length > 0 &&
-    line.accounts.every((a) => isExchange(a.account_id));
-  // A code Kraken reports that no price source knows: a line named after it, never priced.
-  const unknownAsset = fromKraken && instrument.kind === "other";
 
   return (
     <>
       <div role="row" className={ROW}>
-        {/* The holding: its logo, its name, then (stacked only, shown to the eye) units ×
-          price, then the accounts it is held in. */}
+        {/* The holding: its logo, its ticker and name, then (stacked only, shown to the eye)
+          units × price, then its market and the accounts it is held in. */}
         <div
           role="cell"
           className={`flex min-w-0 items-start gap-3 [grid-area:id] ${AT_WIDE} [@container(min-width:52rem)]:items-center`}
@@ -279,12 +286,24 @@ function HoldingLine({
           <InstrumentLogo instrument={instrument} size="md" />
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-w-0 items-baseline gap-2">
+              {/* Never cut: only a code longer than the column wraps, and the name gives way. */}
               <span
-                title={name}
-                className={`min-w-0 truncate text-sm font-medium ${muted}`}
+                translate="no"
+                className={`max-w-full shrink-0 break-all text-sm font-semibold ${muted}`}
               >
-                {name}
+                {instrument.symbol}
               </span>
+              {showName && (
+                <>
+                  <span className="sr-only">, </span>
+                  <span
+                    title={name}
+                    className="min-w-0 truncate text-sm text-text-muted"
+                  >
+                    {name}
+                  </span>
+                </>
+              )}
               {soldOut && (
                 <span
                   title={t("investments.line.soldOutHint")}
@@ -297,16 +316,13 @@ function HoldingLine({
                   </span>
                 </span>
               )}
-              <span className="sr-only shrink-0 whitespace-nowrap text-xs text-text-muted [@container(min-width:52rem)]:not-sr-only">
-                {listing}
-              </span>
             </div>
             <div
               aria-hidden="true"
               className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted [@container(min-width:52rem)]:hidden"
             >
               <span className="tabular-nums">
-                {listing} · {units}
+                {units}
                 {priceText ? (
                   <>
                     {" "}
@@ -330,11 +346,20 @@ function HoldingLine({
               </span>
               {staleBadge}
             </div>
-            <Accounts
-              line={line}
-              isArchived={isArchived}
-              isExchange={isExchange}
-            />
+            <div className="text-xs text-text-muted">
+              {market && (
+                <>
+                  <span translate="no">{market}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className="sr-only">, </span>
+                </>
+              )}
+              <Accounts
+                line={line}
+                isArchived={isArchived}
+                isExchange={isExchange}
+              />
+            </div>
           </div>
         </div>
 
@@ -579,5 +604,5 @@ function Accounts({
             {lineUnits(a.units, line.instrument.kind, locale)}
           </Sensitive>,
         ]);
-  return <p className="text-xs text-text-muted">{parts}</p>;
+  return <span>{parts}</span>;
 }

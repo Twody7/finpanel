@@ -853,6 +853,11 @@ test("a line sold out stays listed, muted, with History to correct a mistaken sa
     ),
   ).toBeInTheDocument();
   expect(index.getByText("Global Index Fund")).toHaveClass("text-text-muted");
+  // The ticker keeps its weight, so the line can still be found, but is muted too.
+  expect(index.getByText("GIX", { exact: true })).toHaveClass(
+    "font-semibold",
+    "text-text-muted",
+  );
   expect(index.getAllByText("€0.00")[0]).toHaveClass("text-text-muted");
   // No Buy or Sell, and no never-priced notice: a price for it no longer matters.
   expect(
@@ -1111,8 +1116,65 @@ test("selling everything of a line moves focus to the Holdings heading once the 
 test("lines name their market, never Yahoo's code", async () => {
   renderPage();
   const index = await rowOf("Global Index Fund");
-  expect(index.getAllByText(/GIX · Xetra/).length).toBeGreaterThan(0);
+  expect(index.getByText("Xetra", { exact: true })).toBeInTheDocument();
   expect(index.queryByText(/GER/)).not.toBeInTheDocument();
+});
+
+test("the ticker leads the line, the name muted after it", async () => {
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "2400.00",
+          lines: [
+            lineFixture(),
+            lineFixture({
+              instrument: {
+                ...lineFixture().instrument,
+                id: "i-gix-l",
+                name: "Global Index Fund London",
+                exchange: "LSE",
+                exchange_name: "London",
+              },
+            }),
+          ],
+        },
+        { kind: "crypto", value: "500.00", lines: [coinLine()] },
+      ],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  const ticker = index.getByText("GIX", { exact: true });
+  const name = index.getByText("Global Index Fund");
+  expect(
+    ticker.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(ticker).toHaveClass("font-semibold", "text-text");
+  expect(ticker).not.toHaveClass("truncate");
+  expect(ticker).toHaveAttribute("translate", "no");
+  expect(name).toHaveClass("truncate", "text-text-muted");
+  expect(name).toHaveAttribute("title", "Global Index Fund");
+  // The market leads the line under it, beside the account and outside it.
+  expect(index.getByText("Xetra", { exact: true })).toBeInTheDocument();
+  expect(index.queryByText("London", { exact: true })).not.toBeInTheDocument();
+  expect(index.getByText("Broker One")).toBeInTheDocument();
+  // The same ticker on another market says its own.
+  const london = await rowOf("Global Index Fund London");
+  expect(london.getByText("GIX", { exact: true })).toBeInTheDocument();
+  expect(london.getByText("London", { exact: true })).toBeInTheDocument();
+  expect(london.queryByText("Xetra", { exact: true })).not.toBeInTheDocument();
+  // Stacked, the figures line starts with the units: the ticker and market are above and below.
+  const figures = index
+    .getByText("Global Index Fund")
+    .closest('[role="cell"]')!
+    .querySelector('[aria-hidden="true"].text-xs')!;
+  expect(figures.textContent).toMatch(/^12 × €100\.00/);
+
+  // A coin: its symbol and name, no market (its "exchange" is the price source).
+  const coin = await rowOf("Example Coin");
+  expect(coin.getByText("EXC", { exact: true })).toHaveClass("font-semibold");
+  expect(coin.queryByText("Crypto", { exact: true })).not.toBeInTheDocument();
 });
 
 test("a stale close says the day it closed, and its age from that day", async () => {

@@ -259,6 +259,19 @@ test("a code no price source knows says so, and offers no other market", async (
     }),
   );
   const row = await rowOf("ABC");
+  // Its name is its code: the ticker alone, and no market (the account says Kraken).
+  expect(within(row).getAllByText("ABC", { exact: true })).toHaveLength(1);
+  expect(within(row).getByText("ABC", { exact: true })).toHaveClass(
+    "font-semibold",
+  );
+  // Once the accounts say it is Kraken's: "Kraken" once, the account's own.
+  await waitFor(() =>
+    expect(within(row).getAllByText("Kraken", { exact: true })).toHaveLength(1),
+  );
+  expect(within(row).getByText("Kraken", { exact: true })).toHaveAttribute(
+    "title",
+    "Synced from Kraken",
+  );
   const notice = row.nextElementSibling as HTMLElement;
   expect(
     await within(notice).findByText("No price source for ABC · not counted"),
