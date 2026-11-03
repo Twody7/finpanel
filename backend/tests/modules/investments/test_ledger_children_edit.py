@@ -326,14 +326,98 @@ async def test_a_child_cannot_give_back_more_than_they_hold_and_is_named(
     with pytest.raises(Conflict) as caught:
         await _record(db, household, back)
     assert caught.value.detail == "Mira holds 1 there"
-    # On a day before the child's units came: dated, and still naming whose.
+    # The form routes it by the child's id, never by reading the words.
+    assert caught.value.extra == {"child_id": str(mira.id)}
+    # On a day before the child's units came: dated, the child named, and the next step an
+    # edit's (no buy to record for units that came by a move).
     early = _entry(
         broker, listing, day=date(2026, 9, 1), children=[{"child_id": mira.id, "units": "-1"}]
     )
     with pytest.raises(Conflict) as caught:
         await _record(db, household, early)
-    assert caught.value.detail.startswith("Mira: You held 0 there on that date")
+    assert caught.value.detail == (
+        "Mira held 0 there on that date: take off less, or change the date"
+    )
+    assert caught.value.extra == {"child_id": str(mira.id)}
     assert await _units(db, broker, listing, mira.id) == Decimal(1)
+
+
+async def test_a_childs_units_a_later_entry_needs_are_named_as_theirs(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    mira: HouseholdChild,
+) -> None:
+    await _buy(db, household, broker, listing, "5", children=[{"child_id": mira.id, "units": "2"}])
+    # Mira gives 2 back on the 15th and gets 2 again later: on the 15th she needs all of hers.
+    for day, units in ((date(2026, 10, 15), "-2"), (DAY, "2")):
+        moved = _entry(broker, listing, day=day, children=[{"child_id": mira.id, "units": units}])
+        await _record(db, household, moved)
+    early = _entry(
+        broker, listing, day=date(2026, 10, 10), children=[{"child_id": mira.id, "units": "-1"}]
+    )
+    with pytest.raises(Conflict) as caught:
+        await _record(db, household, early)
+    assert caught.value.detail == (
+        "Later sales or edits need some of Mira's units: on that date at most 0 can be taken there"
+    )
+
+
+async def test_the_households_dated_refusal_in_a_shared_edit_keeps_its_words(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    mira: HouseholdChild,
+) -> None:
+    await _buy(db, household, broker, listing, "3")
+    # A sale on the 15th needs all 3 (3 more come later): moving 2 to Mira before it would
+    # leave it short.
+    sale = _entry(broker, listing, type="sell", units=Decimal("3"), day=date(2026, 10, 15))
+    await _record(db, household, sale)
+    await _buy(db, household, broker, listing, "3", day=DAY)
+    move = _entry(
+        broker, listing, day=date(2026, 10, 10), children=[{"child_id": mira.id, "units": "2"}]
+    )
+    with pytest.raises(Conflict) as caught:
+        await _record(db, household, move)
+    assert caught.value.detail == (
+        "Later sales or edits need some of these units: on that date you can take at most 0 there"
+    )
+    assert caught.value.extra == {}
+
+
+async def test_a_childs_own_dated_refusal_names_them_too(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    mira: HouseholdChild,
+) -> None:
+    """The child's page: their own edit or sale, refused on a day they held too few."""
+    await _buy(db, household, broker, listing, "3", children=[{"child_id": mira.id, "units": "1"}])
+    early = date(2026, 9, 1)
+    edit = _entry(broker, listing, owner_child_id=mira.id, units=Decimal("-1"), day=early)
+    with pytest.raises(Conflict) as caught:
+        await _record(db, household, edit)
+    assert caught.value.detail == (
+        "Mira held 0 there on that date: take off less, or change the date"
+    )
+    sale = _entry(
+        broker, listing, type="sell", owner_child_id=mira.id, units=Decimal("1"), day=early
+    )
+    with pytest.raises(Conflict) as caught:
+        await _record(db, household, sale)
+    assert caught.value.detail == (
+        "Mira held 0 there on that date: pick a later date, or record the buy first"
+    )
+    # Beyond what they hold today: the words the form puts in its own.
+    with pytest.raises(Conflict) as caught:
+        await _record(
+            db, household, _entry(broker, listing, owner_child_id=mira.id, units=Decimal("-2"))
+        )
+    assert caught.value.detail == "You hold 1 there"
 
 
 async def test_taking_from_a_child_where_nothing_is_held_names_the_child(
@@ -347,6 +431,7 @@ async def test_taking_from_a_child_where_nothing_is_held_names_the_child(
     with pytest.raises(Conflict) as caught:
         await _record(db, household, back)
     assert caught.value.detail == "Mira holds 0 there"
+    assert caught.value.extra == {"child_id": str(mira.id)}
 
 
 async def test_a_shared_edit_needs_children_on_and_a_household_account(

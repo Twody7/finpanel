@@ -111,8 +111,9 @@ export function OwnersEditForm({
   // The rows a person typed in since they were last filled in for them: leaving a figure
   // that opened there isn't an attempt (Save still checks it).
   const [typed, setTyped] = useState<Record<string, boolean>>({});
-  // The account the rows were filled in for: until its owners are read, they wait.
-  const [filled, setFilled] = useState<string>();
+  // The account the rows were filled in for, and the read they were filled from: until a
+  // fresh read of its owners is in, they wait.
+  const [filled, setFilled] = useState<{ account: string; read: number }>();
   const [day, setDay] = useState(today);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -126,6 +127,7 @@ export function OwnersEditForm({
   const toast = useSavedToast();
   const plain = usePlainFigures();
   const say = (p?: Problem) => (p ? t(p.key, p.values) : undefined);
+  const same = t("investments.form.errors.ownersSame");
 
   const names = new Map(childList.map((c) => [c.id, c.name]));
   const rowsOf = (data: OwnerUnits): Row[] => [
@@ -150,21 +152,41 @@ export function OwnersEditForm({
       ? Object.fromEntries(rowsOf(data).map((r) => [r.key, shown(r.now)]))
       : {};
 
+  // Only a read made since the dialog opened: a cached one may be from before a change made
+  // meanwhile (a toast's Undo, a sale, another tab), and rows filled from it would save that
+  // difference as a change nobody typed. The rows wait until it is in.
   const data =
-    owners.data && owners.data.account_id === account?.id
+    owners.data &&
+    owners.data.account_id === account?.id &&
+    owners.isFetchedAfterMount
       ? owners.data
       : undefined;
-  // Filled once per account read: a refill never overwrites what someone typed.
+  const fresh = !!data && !owners.isFetching;
   useEffect(() => {
-    if (!data || filled === data.account_id) return;
+    if (!fresh || !data) return;
+    if (
+      filled?.account === data.account_id &&
+      filled.read === owners.dataUpdatedAt
+    )
+      return;
+    const read = { account: data.account_id, read: owners.dataUpdatedAt };
+    // A newer read of the same account (the window refocused) refills the rows only while
+    // nobody has typed in them: what someone typed stays.
+    if (
+      filled?.account === data.account_id &&
+      Object.values(typed).some(Boolean)
+    ) {
+      setFilled(read);
+      return;
+    }
     setTexts(fill(how, data));
     setTyped({});
     setErrors({});
-    setFilled(data.account_id);
-    // `fill` and `how` are read as they are when the owners arrive.
+    setFilled(read);
+    // `fill`, `how` and `typed` are read as they are when the owners arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, filled]);
-  const ready = !!data && filled === data.account_id;
+  }, [fresh, data, owners.dataUpdatedAt]);
+  const ready = !!data && filled?.account === data.account_id;
   // The first time the rows are there, the household's takes focus (the dialog opened before).
   const [focused, setFocused] = useState(false);
   useEffect(() => {
@@ -288,7 +310,7 @@ export function OwnersEditForm({
       read.map((r) => [r.key, say(r.problem)]),
     );
     const nothing = valid && changes.length === 0;
-    if (nothing) next[YOU] = t("investments.form.errors.ownersSame");
+    if (nothing) next[YOU] = same;
     const dayProblem = say(checkDay(day, today));
     setErrors(next);
     setDayError(dayProblem);
@@ -337,26 +359,23 @@ export function OwnersEditForm({
       dayRef.current?.focus();
       return;
     }
-    const detail = isApiError(err) ? err.detail : "";
-    for (const r of read) {
-      if (!r.childId) continue;
-      const holds = new RegExp(`^${escape(r.name)} holds (\\S+) there$`).exec(
-        detail,
-      );
-      if (holds || detail.startsWith(`${r.name}: `)) {
-        setErrors((x) => ({
-          ...x,
-          [r.key]: holds
-            ? t("investments.form.errors.takeAboveHeldChild", {
-                name: r.name,
-                units: exactUnits(holds[1]!, locale),
-                account: account!.name,
-              })
-            : detail,
-        }));
-        rowRefs.current.get(r.key)?.focus();
-        return;
-      }
+    // A child's part of the edit: the ledger says whose by the child's id.
+    const about = isApiError(err) ? err.extensions.child_id : undefined;
+    const row = read.find((r) => r.childId && r.childId === about);
+    if (row && isApiError(err)) {
+      const holds = /^.+ holds (\S+) there$/.exec(err.detail);
+      setErrors((x) => ({
+        ...x,
+        [row.key]: holds
+          ? t("investments.form.errors.takeAboveHeldChild", {
+              name: row.name,
+              units: exactUnits(holds[1]!, locale),
+              account: account!.name,
+            })
+          : err.detail,
+      }));
+      rowRefs.current.get(row.key)?.focus();
+      return;
     }
     setFailure("message" in refusal ? refusal.message : errorMessage(err, t));
   }
@@ -470,11 +489,18 @@ export function OwnersEditForm({
                           const text = e.target.value;
                           setTexts((x) => ({ ...x, [r.key]: text }));
                           setTyped((x) => ({ ...x, [r.key]: true }));
-                          setErrors((x) => ({ ...x, [r.key]: undefined }));
+                          // "Nothing changes" holds no longer once a figure does.
+                          setErrors((x) => ({
+                            ...x,
+                            [r.key]: undefined,
+                            ...(x[YOU] === same ? { [YOU]: undefined } : {}),
+                          }));
                         }}
+                        // In Set an emptied row is a problem; in Add and Take off it
+                        // changes nothing.
                         onBlur={() =>
                           typed[r.key] &&
-                          r.text.trim() &&
+                          (how === "set" || r.text.trim()) &&
                           setErrors((x) => ({ ...x, [r.key]: say(r.problem) }))
                         }
                       />
@@ -580,6 +606,3 @@ export function OwnersEditForm({
     </Dialog>
   );
 }
-
-/** A name as a regular expression matches it, character for character. */
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

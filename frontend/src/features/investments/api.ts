@@ -163,6 +163,10 @@ export const useOwnerUnits = (instrumentId: string, accountId: string) =>
         }),
       ),
     enabled: accountId !== "",
+    // Read afresh each time the dialog opens, and kept no longer than it is open: its rows
+    // start from what is held now, never from a copy older than a change made since.
+    refetchOnMount: "always",
+    gcTime: 0,
     // A failure is said with a Retry: the rows can't be filled without it.
     retry: false,
   });

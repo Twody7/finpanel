@@ -232,17 +232,32 @@ async def units_held(
     return Decimal(total)
 
 
-def _hold_none(who: str | None = None) -> Conflict:
-    return Conflict(_holds(who, ZERO))
+@dataclass(frozen=True)
+class _Whose:
+    """A child whose units a refusal is about, named in its words. `child_id` is set for a
+    child's part of a shared edit: the household's form puts the refusal on that child's row by
+    it (the problem's `child_id`), never by reading the words. Without it (a child's own entry,
+    on their page) "You hold N there" stays as it is: the form says it in its own words."""
+
+    name: str
+    child_id: uuid.UUID | None = None
 
 
-def _holds(who: str | None, units: Decimal) -> str:
-    """ "You hold 2 there", or for a child named in a shared edit "Mira holds 2 there"."""
-    return f"You hold {plain(units)} there" if who is None else f"{who} holds {plain(units)} there"
+def _refusal(message: str, whose: _Whose | None) -> Conflict:
+    if whose is None or whose.child_id is None:
+        return Conflict(message)
+    return Conflict(message, extra={"child_id": str(whose.child_id)})
 
 
-def _said_of(who: str | None, message: str) -> str:
-    return message if who is None else f"{who}: {message}"
+def _hold_none(whose: _Whose | None = None) -> Conflict:
+    return _refusal(_holds(whose, ZERO), whose)
+
+
+def _holds(whose: _Whose | None, units: Decimal) -> str:
+    """ "You hold 2 there", or for a child's part of a shared edit "Mira holds 2 there"."""
+    if whose is None or whose.child_id is None:
+        return f"You hold {plain(units)} there"
+    return f"{whose.name} holds {plain(units)} there"
 
 
 @dataclass(frozen=True)
@@ -294,33 +309,45 @@ async def _refuse_below_zero(
     units: Decimal,
     *,
     in_name_of: uuid.UUID | None = None,
-    who: str | None = None,
+    whose: _Whose | None = None,
+    sale: bool = False,
 ) -> None:
     """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
-    most what is held then and still leaves later sales and edits what they took. `who` names
-    a child whose part of a shared edit it is: the refusal says whose units ran short."""
+    most what is held then and still leaves later sales and edits what they took. `whose` names
+    the child whose units they are: a dated refusal says whose ran short, never "You", and an
+    edit's next step is its own (no buy to record for units that came by a move)."""
     if units >= 0:
         return
     held = await _running(session, holding_id, owner_child_id, day, in_name_of=in_name_of)
     if held.least + units >= 0:
         return
     if held.total + units < 0:
-        raise Conflict(_holds(who, held.total))
+        raise _refusal(_holds(whose, held.total), whose)
     if held.on_day + units < 0:
-        raise Conflict(
-            _said_of(
-                who,
+        if whose is None:
+            message = (
                 f"You held {plain(held.on_day)} there on that date: pick a later date, or "
-                "record the buy first",
+                "record the buy first"
             )
-        )
-    raise Conflict(
-        _said_of(
-            who,
+        else:
+            step = (
+                "pick a later date, or record the buy first"
+                if sale
+                else "take off less, or change the date"
+            )
+            message = f"{whose.name} held {plain(held.on_day)} there on that date: {step}"
+        raise _refusal(message, whose)
+    if whose is None:
+        message = (
             "Later sales or edits need some of these units: on that date you can take at most "
-            f"{plain(held.least)} there",
+            f"{plain(held.least)} there"
         )
-    )
+    else:
+        message = (
+            f"Later sales or edits need some of {whose.name}'s units: on that date at most "
+            f"{plain(held.least)} can be taken there"
+        )
+    raise _refusal(message, whose)
 
 
 def _cash_or_none(cash: Decimal | None) -> Decimal | None:
@@ -514,14 +541,16 @@ async def _refuse_shares_below_zero(
     for owner, part in shares:
         if part >= 0:
             continue
-        who = (
+        whose = (
             None
             if owner is None
-            else (await household_service.get_child(session, household_id, owner)).name
+            else _Whose(
+                (await household_service.get_child(session, household_id, owner)).name, owner
+            )
         )
         if holding is None:
-            raise _hold_none(who)
-        await _refuse_below_zero(session, holding.id, owner, day, part, who=who)
+            raise _hold_none(whose)
+        await _refuse_below_zero(session, holding.id, owner, day, part, whose=whose)
 
 
 async def _plan(
@@ -552,10 +581,24 @@ async def _plan(
     if shared_edit:
         # Each owner's part on its own: the household's and every child's.
         await _refuse_shares_below_zero(session, household_id, holding, entry.day, shares)
-    elif holding is not None:
-        # A sale or an edit takes units; a sale is never shared, nor a buy's units taken.
+    elif holding is not None and units < 0:
+        # A sale or an edit takes units; a sale is never shared, nor a buy's units taken. A
+        # child's (their own entry, or in their account) is refused in their name.
+        child = mine or account.owner
+        whose = (
+            None
+            if child is None
+            else _Whose((await household_service.get_child(session, household_id, child)).name)
+        )
         await _refuse_below_zero(
-            session, holding.id, mine, entry.day, units, in_name_of=account.owner
+            session,
+            holding.id,
+            mine,
+            entry.day,
+            units,
+            in_name_of=account.owner,
+            whose=whose,
+            sale=entry.type == "sell",
         )
     before = after = None
     if cash is not None:

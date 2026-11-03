@@ -323,8 +323,7 @@ export type OwnerChange = {
 /**
  * Edit units shared with children (children's UX review §2): a move between two owners ("2
  * GIX from you to Mira"), one owner's new total (the household's in today's words, a child's
- * named), or each changed owner's total "at Broker One"; then that cash isn't touched. The
- * figures are the server's dry-run once it answers.
+ * named), or each changed owner's total "at Broker One"; then that cash isn't touched.
  */
 export function OwnersEditSummary({
   id,
@@ -340,12 +339,10 @@ export function OwnersEditSummary({
   preview: Preview;
 }) {
   const locale = useLocale();
-  const answer = preview.failed ? undefined : preview.data;
-  const afterOf = (c: OwnerChange) =>
-    (c.childId
-      ? answer?.children_after?.find((x) => x.child_id === c.childId)
-          ?.units_after
-      : answer?.units_after) ?? addUnits(c.now, c.delta);
+  // From the rows' own "now" (the end of today, as the owners read and the overview count),
+  // so the summary never disagrees with the hints: the dry-run's totals also count units
+  // dated tomorrow. The dry-run still checks the save, and dims this while it runs.
+  const afterOf = (c: OwnerChange) => addUnits(c.now, c.delta);
   const figures = { units: <UnitsFigure />, delta: <Sensitive /> };
   let said: ReactNode;
   const [a, b] = changes;

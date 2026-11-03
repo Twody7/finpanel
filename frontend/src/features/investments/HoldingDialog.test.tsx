@@ -2386,6 +2386,18 @@ function owners(
   return asked;
 }
 
+/** The page's part, with a way to open the dialog again in the same session (cache). */
+function Reopenable({ request }: { request: HoldingRequest }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+  ) : (
+    <button type="button" onClick={() => setOpen(true)}>
+      Open again
+    </button>
+  );
+}
+
 /** The two entries a move writes, as the save answers them. */
 const moved = () => ({
   entries: [
@@ -2458,7 +2470,8 @@ describe("Edit units with children, on the household's page", () => {
     const rows = within(
       await dialog.findByRole("group", { name: "Units now" }),
     );
-    const you = rows.getByLabelText("You");
+    // The rows wait for a fresh read: the group holds skeletons until then.
+    const you = await rows.findByLabelText("You");
     expect(you).toHaveValue("12");
     await waitFor(() => expect(you).toHaveFocus());
     expect(rows.getByLabelText("Mira")).toHaveValue("0");
@@ -2520,7 +2533,7 @@ describe("Edit units with children, on the household's page", () => {
       },
     );
     const dialog = await dialogNamed("Edit units of GIX");
-    await dialog.findByRole("group", { name: "Units now" });
+    await dialog.findByLabelText("You");
     await user.click(dialog.getByRole("button", { name: "Add" }));
     const rows = within(dialog.getByRole("group", { name: "Units to add" }));
     // Empty, each one: an empty row changes nothing.
@@ -2552,7 +2565,7 @@ describe("Edit units with children, on the household's page", () => {
     owners();
     const { calls, user } = open({ mode: "edit", line: lineFixture() });
     const dialog = await dialogNamed("Edit units of GIX");
-    await dialog.findByRole("group", { name: "Units now" });
+    await dialog.findByLabelText("You");
     await user.click(dialog.getByRole("button", { name: "Take off" }));
     const rows = within(
       dialog.getByRole("group", { name: "Units to take off" }),
@@ -2589,6 +2602,7 @@ describe("Edit units with children, on the household's page", () => {
     const rows = within(
       await dialog.findByRole("group", { name: "Units now" }),
     );
+    await rows.findByLabelText("You");
     for (const [name, figure] of [
       ["You", "9"],
       ["Mira", "2"],
@@ -2627,7 +2641,7 @@ describe("Edit units with children, on the household's page", () => {
     owners();
     const { calls, user } = open({ mode: "edit", line: lineFixture() });
     const dialog = await dialogNamed("Edit units of GIX");
-    await dialog.findByRole("group", { name: "Units now" });
+    await dialog.findByLabelText("You");
     const save = dialog.getByRole("button", { name: "Save" });
     await user.click(save);
     expect(
@@ -2660,7 +2674,7 @@ describe("Edit units with children, on the household's page", () => {
     expect(calls.record).toEqual([]);
   });
 
-  test("the server's refusal naming a child lands on that child's row", async () => {
+  test("the server's refusal about a child lands on that child's row, by the child's id", async () => {
     childrenOn([MIRA, LEO]);
     owners(() => ({
       household: "12.0000000000",
@@ -2669,13 +2683,31 @@ describe("Edit units with children, on the household's page", () => {
         { child_id: "c-3", units: "0.0000000000" },
       ],
     }));
+    const conflict = (detail: string, extra: Record<string, string> = {}) =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "Conflict",
+          status: 409,
+          detail,
+          ...extra,
+        },
+        { status: 409 },
+      );
     const refusals = [
-      "Mira holds 1 there",
-      "Mira: You held 0 there on that date: pick a later date, or record the buy first",
+      conflict("Mira holds 1 there", { child_id: "c-1" }),
+      conflict(
+        "Mira held 0 there on that date: take off less, or change the date",
+        { child_id: "c-1" },
+      ),
+      // The household's own dated refusal: no field to point at, said under the form.
+      conflict(
+        "Later sales or edits need some of these units: on that date you can take at most 0 there",
+      ),
     ];
     const { user } = open(
       { mode: "edit", line: lineFixture() },
-      { record: () => problem(409, "conflict", refusals.shift()) },
+      { record: () => refusals.shift() },
     );
     const dialog = await dialogNamed("Edit units of GIX");
     const mira = await dialog.findByLabelText("Mira");
@@ -2691,7 +2723,38 @@ describe("Edit units with children, on the household's page", () => {
     await user.type(mira, "0");
     await user.click(dialog.getByRole("button", { name: "Save" }));
     expect(
-      await dialog.findByText(/^Mira: You held 0 there on that date/),
+      await dialog.findByText(
+        "Mira held 0 there on that date: take off less, or change the date",
+      ),
+    ).toBeInTheDocument();
+    expect(mira).toHaveAccessibleDescription(
+      "Mira held 0 there on that date: take off less, or change the date",
+    );
+    await user.type(mira, "0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Later sales or edits need some of these units: on that date you can take at most 0 there",
+    );
+  });
+
+  test("an emptied Set row says so on leaving it, and Nothing changes goes once a figure does", async () => {
+    childrenOn([MIRA]);
+    owners();
+    const { user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    const mira = await dialog.findByLabelText("Mira");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    await user.clear(mira);
+    // A figure changed (cleared): the You row's "nothing changes" no longer holds.
+    expect(
+      dialog.queryByText("Nothing changes: edit at least one figure."),
+    ).not.toBeInTheDocument();
+    await user.tab();
+    expect(
+      dialog.getByText("Enter a number, like 1.2 or 0."),
     ).toBeInTheDocument();
   });
 
@@ -2761,5 +2824,96 @@ describe("Edit units with children, on the household's page", () => {
     await waitFor(() => expect(dialog.getByLabelText("Mira")).toHaveValue("3"));
     expect(dialog.getByLabelText("You")).toHaveValue("0");
     expect(asked).toEqual(["a-broker", "a-wallet"]);
+  });
+});
+
+describe("Edit units with children: the rows start from what is held now", () => {
+  /** What the server holds, changed by the test as saves and Undo would change it. */
+  const held = { you: "12.0000000000", mira: "0.0000000000" };
+  beforeEach(() => {
+    held.you = "12.0000000000";
+    held.mira = "0.0000000000";
+  });
+  const serveHeld = () =>
+    owners(() => ({
+      household: held.you,
+      children: [{ child_id: "c-1", units: held.mira }],
+    }));
+
+  test("reopened after a change made elsewhere: the rows are the fresh figures, never a cached read", async () => {
+    childrenOn([MIRA]);
+    serveHeld();
+    const calls = serve();
+    render(<Reopenable request={{ mode: "edit", line: lineFixture() }} />, {
+      wrapper: TestProviders,
+    });
+    const user = userEvent.setup();
+    let dialog = await dialogNamed("Edit units of GIX");
+    expect(await dialog.findByLabelText("You")).toHaveValue("12");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    // Moved in another tab, say: 2 to Mira.
+    held.you = "10.0000000000";
+    held.mira = "2.0000000000";
+    await user.click(screen.getByRole("button", { name: "Open again" }));
+    dialog = await dialogNamed("Edit units of GIX");
+    await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("10"));
+    expect(dialog.getByLabelText("Mira")).toHaveValue("2");
+    expect(dialog.getByLabelText("You")).toHaveAccessibleDescription("now 10");
+    // Nothing typed, nothing to do: no summary, and Save writes nothing.
+    const save = dialog.getByRole("button", { name: "Save" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    await user.click(save);
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    expect(calls.record).toEqual([]);
+  });
+
+  test("a move, its Undo, then Edit units again: the rows are the units as they are after the Undo", async () => {
+    childrenOn([MIRA]);
+    serveHeld();
+    const calls = serve({
+      record: () => {
+        held.you = "10.0000000000";
+        held.mira = "2.0000000000";
+        return moved();
+      },
+    });
+    server.use(
+      http.post("/api/v1/investments/entries/undo", async ({ request }) => {
+        const { entry_ids } = (await request.json()) as { entry_ids: string[] };
+        calls.undone.push({ ids: entry_ids, owner: null });
+        held.you = "12.0000000000";
+        held.mira = "0.0000000000";
+        return HttpResponse.json(entry_ids.map((id) => deletedFixture(id)));
+      }),
+    );
+    render(<Reopenable request={{ mode: "edit", line: lineFixture() }} />, {
+      wrapper: TestProviders,
+    });
+    const user = userEvent.setup();
+    let dialog = await dialogNamed("Edit units of GIX");
+    const you = await dialog.findByLabelText("You");
+    await user.clear(you);
+    await user.type(you, "10");
+    await user.clear(dialog.getByLabelText("Mira"));
+    await user.type(dialog.getByLabelText("Mira"), "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.undone).toHaveLength(1));
+
+    // Reopened at once: well inside any cache's life.
+    await user.click(screen.getByRole("button", { name: "Open again" }));
+    dialog = await dialogNamed("Edit units of GIX");
+    await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("12"));
+    expect(dialog.getByLabelText("Mira")).toHaveValue("0");
+    const save = dialog.getByRole("button", { name: "Save" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    await user.click(save);
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    expect(calls.record).toHaveLength(1);
   });
 });

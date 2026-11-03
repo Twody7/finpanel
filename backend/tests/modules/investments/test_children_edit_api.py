@@ -412,6 +412,8 @@ async def test_a_move_a_child_cant_afford_is_refused_naming_them(
         headers=await _csrf(logged_in),
     )
     assert (r.status_code, r.json()["detail"]) == (409, "Mira holds 0 there")
+    # Which row it is about, apart from the words.
+    assert r.json()["child_id"] == str(family.mira)
     await _children_on(logged_in, False)
     r = await logged_in.post(f"{BASE}/entries", json=_move(family), headers=await _csrf(logged_in))
     assert (r.status_code, r.json()["detail"]) == (409, ledger.CHILDREN_OFF)
@@ -540,3 +542,42 @@ async def test_a_coin_kraken_sold_out_offers_no_buy(
         await ledger.record_exchange(s, household.id, kraken.id, [])
     coin = _line((await logged_in.get(f"{BASE}/overview")).json(), "BTC")
     assert (coin["sold_out"], coin["can_buy_more"]) == (True, False)
+
+
+async def test_a_shared_buy_and_a_childs_own_account_stay_off_the_households_screens(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient, family: Family
+) -> None:
+    async with _committed(app) as s:
+        savings = await _manual(s, household, "Mira savings", owner=family.mira)
+    await _record(
+        logged_in,
+        {
+            "type": "buy",
+            "instrument_id": str(family.gix.id),
+            "account_id": str(family.broker.id),
+            "day": MOVED.isoformat(),
+            "units": "3",
+            "price": "10",
+            "children": [{"child_id": str(family.mira), "units": "1"}],
+        },
+    )
+    # Recent activity: the household's share of the buy, and Mira's on her page only.
+    recent = (await logged_in.get(f"{BASE}/entries/recent")).json()["items"]
+    assert [(e["units"], e["owner_child_id"]) for e in recent] == [
+        ("2.0000000000", None),
+        ("10.0000000000", None),
+    ]
+    kids = await logged_in.get(f"{BASE}/entries/recent", params={"owner": str(family.mira)})
+    assert [(e["units"], e["owner_child_id"]) for e in kids.json()["items"]] == [
+        ("1.0000000000", str(family.mira))
+    ]
+    # Mira's own account is no household figure: the overview leaves it out, and the accounts
+    # list marks it as hers, which Home's Cash available and the Accounts tab leave out
+    # (`home/balances.ts` `householdAccounts`, tested in balances.test.ts).
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    assert str(savings.id) not in str(body)
+    listed = {a["id"]: a for a in (await logged_in.get("/api/v1/accounts")).json()}
+    assert listed[str(savings.id)]["owner_child_id"] == str(family.mira)
+    assert listed[str(family.broker.id)]["owner_child_id"] is None
+    child = (await logged_in.get(f"{BASE}/overview", params={"owner": str(family.mira)})).json()
+    assert [a["account_id"] for a in child["owned_accounts"]] == [str(savings.id)]
