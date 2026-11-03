@@ -305,3 +305,107 @@ export function EditSummary({
     />
   );
 }
+
+/** One owner's change in Edit units shared with children. */
+export type OwnerChange = {
+  /** Absent: the household's own. */
+  childId?: string;
+  /** As the row names them ("You", "Mira"). */
+  name: string;
+  /** Inside a sentence ("you", "Mira"). */
+  object: string;
+  /** What they hold there now. */
+  now: string;
+  /** The signed change, never zero. */
+  delta: string;
+};
+
+/**
+ * Edit units shared with children (children's UX review §2): a move between two owners ("2
+ * GIX from you to Mira"), one owner's new total (the household's in today's words, a child's
+ * named), or each changed owner's total "at Broker One"; then that cash isn't touched.
+ */
+export function OwnersEditSummary({
+  id,
+  symbol,
+  account,
+  changes,
+  preview,
+}: {
+  id: string;
+  symbol: string;
+  account: string;
+  changes: OwnerChange[];
+  preview: Preview;
+}) {
+  const locale = useLocale();
+  // From the rows' own "now" (the end of today, as the owners read and the overview count),
+  // so the summary never disagrees with the hints: the dry-run's totals also count units
+  // dated tomorrow. The dry-run still checks the save, and dims this while it runs.
+  const afterOf = (c: OwnerChange) => addUnits(c.now, c.delta);
+  const figures = { units: <UnitsFigure />, delta: <Sensitive /> };
+  let said: ReactNode;
+  const [a, b] = changes;
+  if (
+    changes.length === 2 &&
+    a &&
+    b &&
+    compareUnits(addUnits(a.delta, b.delta), "0") === 0
+  ) {
+    const [from, to] = sign(a.delta) < 0 ? [a, b] : [b, a];
+    said = (
+      <Trans
+        i18nKey="investments.summary.move"
+        values={{
+          units: formatUnits(to.delta, locale),
+          symbol,
+          from: from.object,
+          to: to.object,
+        }}
+        components={figures}
+      />
+    );
+  } else if (changes.length === 1 && a) {
+    said = (
+      <Trans
+        i18nKey={
+          a.childId ? "investments.summary.editFor" : "investments.summary.edit"
+        }
+        values={{
+          account,
+          symbol,
+          name: a.name,
+          units: formatUnits(afterOf(a), locale),
+          delta: formatUnits(a.delta, locale, { signDisplay: "exceptZero" }),
+        }}
+        components={figures}
+      />
+    );
+  } else {
+    said = (
+      <>
+        {changes.map((c, i) => (
+          <span key={c.childId ?? "household"}>
+            {i > 0 && SEP}
+            <Trans
+              i18nKey="investments.summary.editOwners"
+              values={{ name: c.name, units: formatUnits(afterOf(c), locale) }}
+              components={figures}
+            />
+          </span>
+        ))}{" "}
+        <Trans i18nKey="investments.summary.at" values={{ account }} />
+      </>
+    );
+  }
+  return (
+    <Summary
+      id={id}
+      dim={preview.stale}
+      parts={[
+        said,
+        <Trans key="untouched" i18nKey="investments.summary.untouched" />,
+      ]}
+    />
+  );
+}

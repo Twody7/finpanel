@@ -1344,6 +1344,7 @@ async def test_preview_returns_the_cash_before_and_after_without_writing(
             "after": "735.4000",
         },
         "converted": False,
+        "children_after": [],
     }
     assert await counts() == before
 
@@ -1357,7 +1358,12 @@ async def test_preview_returns_the_cash_before_and_after_without_writing(
         json={**payload, "price": None, "fees": None, "units": "1.5"},
         headers=await _csrf(logged_in),
     )
-    assert r.json() == {"units_after": "3.5", "cash": None, "converted": False}
+    assert r.json() == {
+        "units_after": "3.5",
+        "cash": None,
+        "converted": False,
+        "children_after": [],
+    }
 
 
 async def test_preview_says_when_the_cost_was_converted(

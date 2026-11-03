@@ -45,6 +45,7 @@ from finpanel.modules.investments.schemas import (
     ListingIn,
     ListingOut,
     OverviewOut,
+    OwnerUnitsOut,
     RecentEntriesOut,
     RecordOut,
     RefreshOut,
@@ -293,6 +294,30 @@ async def logo(
     if if_none_match is not None and etag in (t.strip() for t in if_none_match.split(",")):
         return Response(status_code=304, headers=headers)
     return Response(content=found.content, media_type=found.content_type, headers=headers)
+
+
+@router.get(
+    "/instruments/{instrument_id}/owners",
+    response_model=OwnerUnitsOut,
+    responses={409: {"description": "The account is in a child's name, or an exchange's"}},
+)
+async def owner_units(
+    instrument_id: uuid.UUID,
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> OwnerUnitsOut:
+    """Who holds what of the instrument in one of the household's own accounts: the
+    household's units and each child's (none while children's savings is off), for Edit units
+    to share a change between them."""
+    return await service.owner_units(
+        db,
+        user.household_id,
+        instrument_id,
+        account_id,
+        children_on=await household_service.children_enabled(settings),
+    )
 
 
 @router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])

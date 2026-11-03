@@ -41,6 +41,8 @@ from finpanel.modules.investments.schemas import (
     CashMoveOut,
     CashOut,
     ChangeOut,
+    ChildUnitsAfterOut,
+    ChildUnitsOut,
     DeletedEntry,
     DeletedEntryOut,
     EntryIn,
@@ -54,6 +56,7 @@ from finpanel.modules.investments.schemas import (
     ListingOut,
     OverviewOut,
     OwnedAccountOut,
+    OwnerUnitsOut,
     PreviewCashOut,
     PriceOut,
     RecentEntriesOut,
@@ -312,8 +315,17 @@ async def overview(
                 price=price,
                 value=None if position.value is None else _money(position.value),
                 accounts=line_accounts,
-                # A sold-out line offers History only: buying it again is Trade.
-                can_buy_more=not position.sold_out and any(a.by_hand for a in line_accounts),
+                # A sold-out line offers History only: buying it again is Trade. A coin held at
+                # Kraken alone can be bought into another account (never Kraken's), unless no
+                # price source knows it.
+                can_buy_more=not position.sold_out
+                and (
+                    any(a.by_hand for a in line_accounts)
+                    or (
+                        position.kind != "other"
+                        and any(h.scope.source == "exchange" for h in position.holdings)
+                    )
+                ),
                 next_price_at=(
                     jobs.next_refresh_at(position.kind, at, behind=behind)
                     if position.price is None and not position.sold_out
@@ -696,7 +708,13 @@ async def preview_entry(
             after=_money(plan.cash.after),
         )
     return EntryPreviewOut(
-        units_after=plan.units_after.normalize(), cash=cash, converted=plan.converted
+        units_after=plan.units_after.normalize(),
+        cash=cash,
+        converted=plan.converted,
+        children_after=[
+            ChildUnitsAfterOut(child_id=child_id, units_after=units.normalize())
+            for child_id, units in plan.children_after
+        ],
     )
 
 
@@ -756,6 +774,48 @@ async def list_entries(
         )
         for row in await valuation.owner_entries(session, scopes, owner)
     ]
+
+
+async def owner_units(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    children_on: bool,
+) -> OwnerUnitsOut:
+    """Who holds what of the instrument in one of the household's own accounts, at the end of
+    today (the overview's figure): the household's units and each child's, every child listed
+    (none while children's savings is off). Edit units reads it to split a change between
+    them. An account in a child's name is all theirs (`IN_NAME`), and an exchange's units are
+    its exchange's (`FROM_KRAKEN`); another household's account or instrument is not found."""
+    instrument = await _instrument(session, household_id, instrument_id)
+    account = await banking.get_account(session, account_id, household_id)
+    if account.kind == "exchange":
+        raise Conflict(ledger.FROM_KRAKEN)
+    if account.owner_child_id is not None:
+        await ledger.refuse_in_name(session, household_id, account.owner_child_id)
+    rows = await session.execute(
+        select(LedgerEntry.owner_child_id, func.sum(LedgerEntry.units))
+        .join(Holding, Holding.id == LedgerEntry.holding_id)
+        .where(
+            Holding.account_id == account.id,
+            Holding.instrument_id == instrument.id,
+            Holding.exchange_asset.is_(None),
+            LedgerEntry.day <= valuation.today(),
+        )
+        .group_by(LedgerEntry.owner_child_id)
+    )
+    held = {owner: Decimal(units) for owner, units in rows.tuples()}
+    children = await household_service.child_ids(session, household_id) if children_on else []
+    return OwnerUnitsOut(
+        account_id=account.id,
+        household=held.get(None, ZERO).quantize(UNITS),
+        children=[
+            ChildUnitsOut(child_id=child, units=held.get(child, ZERO).quantize(UNITS))
+            for child in children
+        ],
+    )
 
 
 RECENT_CURSOR = "That page of history is out of date: reload it"

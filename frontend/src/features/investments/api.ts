@@ -25,6 +25,7 @@ export type Entry = S["EntryOut"];
 export type Recorded = S["RecordOut"];
 export type DeletedEntry = S["DeletedEntryOut-Output"];
 export type RecentEntry = S["RecentEntryOut"];
+export type OwnerUnits = S["OwnerUnitsOut"];
 
 /** The household's own figures when `owner` is absent; a child's with their id. */
 const ownerKey = (owner?: string) => owner ?? "household";
@@ -45,6 +46,9 @@ export const investmentsKeys = {
     ["investments", "entries", "recent", ownerKey(owner), limit] as const,
   allTrades: (owner?: string) =>
     ["investments", "entries", "recent", ownerKey(owner), "all"] as const,
+  /** Under "entries" too: a save changes who holds what. */
+  owners: (instrumentId: string, accountId: string) =>
+    ["investments", "entries", "owners", instrumentId, accountId] as const,
 };
 
 /** How often the page reads the overview again: prices arrive on their own during the day. */
@@ -140,6 +144,31 @@ export const useEntries = (
           },
         }),
       ),
+  });
+
+/**
+ * Who holds what of an instrument in one of the household's accounts: the household's units
+ * and each child's (none while children's savings is off), for Edit units' rows.
+ */
+export const useOwnerUnits = (instrumentId: string, accountId: string) =>
+  useQuery({
+    queryKey: investmentsKeys.owners(instrumentId, accountId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/investments/instruments/{instrument_id}/owners", {
+          params: {
+            path: { instrument_id: instrumentId },
+            query: { account_id: accountId },
+          },
+        }),
+      ),
+    enabled: accountId !== "",
+    // Read afresh each time the dialog opens, and kept no longer than it is open: its rows
+    // start from what is held now, never from a copy older than a change made since.
+    refetchOnMount: "always",
+    gcTime: 0,
+    // A failure is said with a Retry: the rows can't be filled without it.
+    retry: false,
   });
 
 /** How many buys and sales a page of "See all history" lists. */

@@ -191,7 +191,10 @@ function TradeForm({
   // Where it goes: the line's by-hand accounts; for a new holding every eligible account.
   const eligible = eligibleAccounts(accounts, owner?.id);
   const held = line ? lineChoices(line, accounts) : [];
-  const choices = line ? held : eligible.map(accountChoice);
+  // A row's Buy on a line held only where nothing is entered by hand (a coin at Kraken): a
+  // new holding in any account it can go into, never the exchange's.
+  const elsewhere = !!line && !searchBuy && type === "buy" && held.length === 0;
+  const choices = line && !elsewhere ? held : eligible.map(accountChoice);
   // A buy from the search of something held may still go to an account that doesn't hold
   // it yet.
   const others =
@@ -211,7 +214,7 @@ function TradeForm({
   // The default once the person starts typing: it never changes under them after that.
   const [kept, setKept] = useState<string>();
   const offered = [...choices, ...others];
-  const remembered = !line ? rememberedAccount() : undefined;
+  const remembered = !line || elsewhere ? rememberedAccount() : undefined;
   const accountId =
     [chosen, kept, newest, remembered].find(
       (id) => id && offered.some((c) => c.id === id),
@@ -482,7 +485,7 @@ function TradeForm({
     try {
       const body = bodyFor((await instrumentNow()).id)!;
       const out = await record.mutateAsync(body);
-      if (!line) rememberAccount(account.id);
+      if (!line || elsewhere) rememberAccount(account.id);
       done(out);
     } catch (err) {
       const refusal = readRefusal(err, t);
@@ -594,12 +597,14 @@ function TradeForm({
   const where = t(
     type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
   );
+  // Where it goes, when there is a choice or a new holding to place.
+  const showWhere = !line || elsewhere || held.length > 1 || others.length > 0;
   const fields = !searching && (given || picked) && !noAccount;
   const summary = fields && showSummary && account && (
     <TradeSummary
       id={summaryId}
       type={type}
-      line={line}
+      line={elsewhere ? undefined : line}
       symbol={symbol}
       kind={kind}
       account={account}
@@ -652,7 +657,7 @@ function TradeForm({
           {switchable && (
             <SideSwitch label={title} side={side} onChange={switchTo} />
           )}
-          {searchBuy && noAccount ? (
+          {(searchBuy || elsewhere) && noAccount ? (
             <Alert tone="info">
               <Trans
                 i18nKey="investments.form.noAccount"
@@ -730,7 +735,11 @@ function TradeForm({
                   ref={dayRef}
                   type="date"
                   label={t("investments.form.date")}
-                  hint={!line ? t("investments.form.dayHint") : undefined}
+                  hint={
+                    !line || elsewhere
+                      ? t("investments.form.dayHint")
+                      : undefined
+                  }
                   max={today}
                   error={errors.day}
                   value={values.day}
@@ -806,7 +815,7 @@ function TradeForm({
                   onBlur={blur("fees")}
                 />
               </div>
-              {(!line || held.length > 1 || others.length > 0) && account && (
+              {showWhere && account && (
                 <AccountField
                   label={where}
                   choices={choices}
@@ -815,7 +824,7 @@ function TradeForm({
                   onChange={setChosen}
                   owner={owner}
                   hint={
-                    !line ? (
+                    !line || elsewhere ? (
                       <Trans
                         i18nKey={
                           offered.length > 1
@@ -846,7 +855,7 @@ function TradeForm({
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("common.cancel")}
             </Button>
-            {!(searchBuy && noAccount) && (
+            {!((searchBuy || elsewhere) && noAccount) && (
               <Button
                 type="submit"
                 loading={busy}

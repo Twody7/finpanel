@@ -222,11 +222,11 @@ def test_child_units_cannot_exceed_the_buy_or_repeat_a_child(
         )
 
 
-@pytest.mark.parametrize("kind", ["sell", "adjust"])
-def test_only_a_buy_is_split(kind: str) -> None:
+def test_a_sale_is_not_split() -> None:
+    # A unit edit is shared with children too: test_ledger_children_edit.
     with pytest.raises(ValidationError):
         EntryIn(
-            type=kind,
+            type="sell",
             instrument_id=uuid.uuid4(),
             account_id=uuid.uuid4(),
             day=DAY,

@@ -3,11 +3,13 @@ import {
   adjustDelta,
   checkChildUnits,
   checkEditUnits,
+  checkOwnerRow,
   checkUnits,
   childrenSum,
   compareUnits,
   isUpcoming,
   nextUtcMidnight,
+  ownerDelta,
   parseNumber,
   plainUnits,
   subUnits,
@@ -210,5 +212,53 @@ test("a child's sale above what they hold names them", () => {
   ).toEqual({
     key: "investments.form.errors.unitsAboveHeldChild",
     values: { name: "Mira", units: "6", account: "Broker A" },
+  });
+});
+
+describe("Edit units shared with children: a row", () => {
+  const held = (units: string, owner?: string) => ({
+    locale: "en-GB",
+    held: { units, label: units, account: "Broker One", owner },
+  });
+
+  test("Set wants a number, zero included", () => {
+    expect(checkOwnerRow("set", "", held("2"))?.key).toBe(
+      "investments.form.errors.ownerSetInvalid",
+    );
+    expect(checkOwnerRow("set", "abc", held("2"))?.key).toBe(
+      "investments.form.errors.ownerSetInvalid",
+    );
+    expect(checkOwnerRow("set", "0", held("2"))).toBeUndefined();
+    // Left as it opened: nothing changes, which is no problem on its own.
+    expect(checkOwnerRow("set", "2", held("2"))).toBeUndefined();
+    expect(checkOwnerRow("set", "0.00000000001", held("2"))?.key).toBe(
+      "investments.form.errors.unitsDecimals",
+    );
+  });
+
+  test("Add and Take off leave an empty row alone and take at most what is held", () => {
+    expect(checkOwnerRow("add", "", held("2"))).toBeUndefined();
+    expect(checkOwnerRow("take", " ", held("2"))).toBeUndefined();
+    expect(checkOwnerRow("add", "0", held("2"))?.key).toBe(
+      "investments.form.errors.addInvalid",
+    );
+    expect(checkOwnerRow("take", "x", held("2"))?.key).toBe(
+      "investments.form.errors.takeInvalid",
+    );
+    expect(checkOwnerRow("take", "3", held("2"))?.key).toBe(
+      "investments.form.errors.takeAboveHeld",
+    );
+    expect(checkOwnerRow("take", "3", held("2", "Mira"))).toEqual({
+      key: "investments.form.errors.takeAboveHeldChild",
+      values: { name: "Mira", units: "2", account: "Broker One" },
+    });
+  });
+
+  test("the change each row says", () => {
+    expect(ownerDelta("set", "8", "10", "en-GB")).toBe("-2");
+    expect(ownerDelta("set", "", "10", "en-GB")).toBe("0");
+    expect(ownerDelta("add", "0.5", "3", "en-GB")).toBe("0.5");
+    expect(ownerDelta("take", "1", "3", "en-GB")).toBe("-1");
+    expect(ownerDelta("add", "", "3", "en-GB")).toBe("0");
   });
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import type { Account } from "@/features/accounts/useAccounts";
 import { TestProviders } from "@/test/providers";
@@ -2346,4 +2347,618 @@ test("History marks Kraken's entries as from Kraken, with a lock where Delete wo
   expect(within(items[1]!).queryByRole("button")).not.toBeInTheDocument();
   // The entry made by hand keeps its Delete.
   expect(within(items[0]!).getByRole("button")).toBeInTheDocument();
+});
+
+// ── Edit units shared with children: one figure per owner on the household's page ─────────
+
+const LEO = { id: "c-3", name: "Leo", holdings: 0, accounts: 0 };
+
+type OwnersAnswer = {
+  household: string;
+  children: { child_id: string; units: string }[];
+};
+
+/** `GET …/owners`: what each owner holds in the account asked about. Records the accounts. */
+function owners(
+  answer: (
+    accountId: string,
+  ) => OwnersAnswer | Response | Promise<Response> = () => ({
+    household: "12.0000000000",
+    children: [
+      { child_id: "c-1", units: "0.0000000000" },
+      { child_id: "c-3", units: "1.0000000000" },
+    ],
+  }),
+) {
+  const asked: string[] = [];
+  server.use(
+    http.get(
+      "/api/v1/investments/instruments/:id/owners",
+      async ({ request }) => {
+        const id = new URL(request.url).searchParams.get("account_id") ?? "";
+        asked.push(id);
+        const out = await answer(id);
+        return out instanceof Response
+          ? out
+          : HttpResponse.json({ account_id: id, ...out });
+      },
+    ),
+  );
+  return asked;
+}
+
+/** The page's part, with a way to open the dialog again in the same session (cache). */
+function Reopenable({ request }: { request: HoldingRequest }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+  ) : (
+    <button type="button" onClick={() => setOpen(true)}>
+      Open again
+    </button>
+  );
+}
+
+/** The two entries a move writes, as the save answers them. */
+const moved = () => ({
+  entries: [
+    entryFixture({ id: "e-you", type: "adjust", units: "-2.0000000000" }),
+    entryFixture({
+      id: "e-mira",
+      type: "adjust",
+      units: "2.0000000000",
+      owner_child_id: "c-1",
+    }),
+  ],
+  cash: null,
+});
+
+describe("Edit units with children, on the household's page", () => {
+  test("children's savings off, or no child: today's form, and nobody is asked who holds what", async () => {
+    childrenOn([MIRA], false);
+    const asked = owners();
+    const off = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    expect(await dialog.findByLabelText("Units you hold now")).toHaveValue(
+      "12",
+    );
+    await off.user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    childrenOn([]);
+    open({ mode: "edit", line: lineFixture() });
+    const none = await dialogNamed("Edit units of GIX");
+    expect(await none.findByLabelText("Units you hold now")).toHaveValue("12");
+    expect(asked).toEqual([]);
+  });
+
+  test("a child's page keeps the one figure, that child's", async () => {
+    childrenOn([MIRA, LEO]);
+    const asked = owners();
+    const { calls, user } = open(
+      { mode: "edit", line: lineFixture() },
+      { owner: { id: "c-1", name: "Mira" } },
+    );
+    const dialog = await dialogNamed("Edit units of GIX · Mira");
+    const total = await dialog.findByLabelText("Units you hold now");
+    await user.clear(total);
+    await user.type(total, "13");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        expect.objectContaining({ units: "1", owner_child_id: "c-1" }),
+      ]),
+    );
+    expect(calls.record[0]).not.toHaveProperty("children");
+    expect(asked).toEqual([]);
+  });
+
+  test("units moved to a child: the rows, the summary, the body, the toast and an Undo of both", async () => {
+    childrenOn([MIRA, LEO]);
+    const asked = owners();
+    const { calls, user } = open(
+      { mode: "edit", line: lineFixture() },
+      {
+        preview: () => ({
+          units_after: "10",
+          cash: null,
+          converted: false,
+          children_after: [{ child_id: "c-1", units_after: "2" }],
+        }),
+        record: moved,
+      },
+    );
+    const dialog = await dialogNamed("Edit units of GIX");
+    const rows = within(
+      await dialog.findByRole("group", { name: "Units now" }),
+    );
+    // The rows wait for a fresh read: the group holds skeletons until then.
+    const you = await rows.findByLabelText("You");
+    expect(you).toHaveValue("12");
+    await waitFor(() => expect(you).toHaveFocus());
+    expect(rows.getByLabelText("Mira")).toHaveValue("0");
+    expect(rows.getByLabelText("Leo")).toHaveValue("1");
+    expect(you).toHaveAccessibleDescription("now 12");
+    expect(rows.getByLabelText("Leo")).toHaveAccessibleDescription("now 1");
+    expect(rows.getByText(/^In all/)).toHaveTextContent("In all 13");
+    expect(asked).toEqual(["a-broker"]);
+
+    await user.clear(you);
+    await user.type(you, "10");
+    await user.clear(rows.getByLabelText("Mira"));
+    await user.type(rows.getByLabelText("Mira"), "2");
+    expect(rows.getByText(/^In all/)).toHaveTextContent("In all 13 → 13");
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        "2 GIX from you to Mira · cash isn't touched",
+      ),
+    );
+    await user.type(dialog.getByLabelText("Note (optional)"), "Birthday");
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        {
+          type: "adjust",
+          instrument_id: "i-gix",
+          account_id: "a-broker",
+          day: "2026-10-24",
+          units: "0",
+          children: [{ child_id: "c-1", units: "2" }],
+          note: "Birthday",
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText(
+        "Saved: 2 GIX moved from you to Mira at Broker One.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls.undone).toEqual([{ ids: ["e-you", "e-mira"], owner: null }]),
+    );
+  });
+
+  test("a child's units alone, with Add: the child's summary and toast", async () => {
+    childrenOn([MIRA, LEO]);
+    owners();
+    const { calls, user } = open(
+      { mode: "edit", line: lineFixture() },
+      {
+        preview: () => ({
+          units_after: "12",
+          cash: null,
+          converted: false,
+          children_after: [{ child_id: "c-3", units_after: "1.5" }],
+        }),
+      },
+    );
+    const dialog = await dialogNamed("Edit units of GIX");
+    await dialog.findByLabelText("You");
+    await user.click(dialog.getByRole("button", { name: "Add" }));
+    const rows = within(dialog.getByRole("group", { name: "Units to add" }));
+    // Empty, each one: an empty row changes nothing.
+    expect(rows.getByLabelText("You")).toHaveValue("");
+    expect(rows.getByLabelText("Leo")).toHaveAttribute("placeholder", "0");
+    await user.type(rows.getByLabelText("Leo"), "0,5");
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        "Leo will hold 1.5 GIX at Broker One (+0.5) · cash isn't touched",
+      ),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        expect.objectContaining({
+          units: "0.5",
+          children: [{ child_id: "c-3", units: "0.5" }],
+        }),
+      ]),
+    );
+    expect(
+      await screen.findByText("Saved: Leo now holds 1.5 GIX at Broker One."),
+    ).toBeInTheDocument();
+  });
+
+  test("Take off from the household alone sends today's body", async () => {
+    childrenOn([MIRA]);
+    owners();
+    const { calls, user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    await dialog.findByLabelText("You");
+    await user.click(dialog.getByRole("button", { name: "Take off" }));
+    const rows = within(
+      dialog.getByRole("group", { name: "Units to take off" }),
+    );
+    await user.type(rows.getByLabelText("You"), "1");
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        "You'll hold 11 GIX at Broker One (−1) · cash isn't touched",
+      ),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        {
+          type: "adjust",
+          instrument_id: "i-gix",
+          account_id: "a-broker",
+          day: "2026-10-24",
+          units: "-1",
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText("Saved: you now hold 11 GIX at Broker One."),
+    ).toBeInTheDocument();
+  });
+
+  test("every owner at once: each one's total, and the split in the toast", async () => {
+    childrenOn([MIRA, LEO]);
+    owners();
+    const { calls, user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    const rows = within(
+      await dialog.findByRole("group", { name: "Units now" }),
+    );
+    await rows.findByLabelText("You");
+    for (const [name, figure] of [
+      ["You", "9"],
+      ["Mira", "2"],
+      ["Leo", "2"],
+    ] as const) {
+      await user.clear(rows.getByLabelText(name));
+      await user.type(rows.getByLabelText(name), figure);
+    }
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        "You 9 · Mira 2 · Leo 2 at Broker One · cash isn't touched",
+      ),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        expect.objectContaining({
+          units: "0",
+          children: [
+            { child_id: "c-1", units: "2" },
+            { child_id: "c-3", units: "1" },
+          ],
+        }),
+      ]),
+    );
+    expect(
+      await screen.findByText(
+        "Saved: at Broker One you hold 9 GIX · Mira 2 · Leo 2.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("checked per row on leaving it, and on Save when nothing changes", async () => {
+    childrenOn([MIRA, LEO]);
+    owners();
+    const { calls, user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    await dialog.findByLabelText("You");
+    const save = dialog.getByRole("button", { name: "Save" });
+    await user.click(save);
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    expect(dialog.getByLabelText("You")).toHaveFocus();
+
+    await user.click(dialog.getByRole("button", { name: "Take off" }));
+    const leo = dialog.getByLabelText("Leo");
+    await user.type(leo, "2");
+    // Not before leaving the row.
+    expect(dialog.queryByText(/take off at most that/)).not.toBeInTheDocument();
+    await user.tab();
+    expect(
+      dialog.getByText("Leo holds 1 at Broker One: take off at most that."),
+    ).toBeInTheDocument();
+    expect(leo).toHaveAccessibleDescription(
+      "Leo holds 1 at Broker One: take off at most that.",
+    );
+
+    await user.click(dialog.getByRole("button", { name: "Set total to" }));
+    const mira = dialog.getByLabelText("Mira");
+    await user.clear(mira);
+    await user.type(mira, "x");
+    await user.click(save);
+    expect(
+      dialog.getByText("Enter a number, like 1.2 or 0."),
+    ).toBeInTheDocument();
+    expect(mira).toHaveFocus();
+    expect(calls.record).toEqual([]);
+  });
+
+  test("the server's refusal about a child lands on that child's row, by the child's id", async () => {
+    childrenOn([MIRA, LEO]);
+    owners(() => ({
+      household: "12.0000000000",
+      children: [
+        { child_id: "c-1", units: "2.0000000000" },
+        { child_id: "c-3", units: "0.0000000000" },
+      ],
+    }));
+    const conflict = (detail: string, extra: Record<string, string> = {}) =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "Conflict",
+          status: 409,
+          detail,
+          ...extra,
+        },
+        { status: 409 },
+      );
+    const refusals = [
+      conflict("Mira holds 1 there", { child_id: "c-1" }),
+      conflict(
+        "Mira held 0 there on that date: take off less, or change the date",
+        { child_id: "c-1" },
+      ),
+      // The household's own dated refusal: no field to point at, said under the form.
+      conflict(
+        "Later sales or edits need some of these units: on that date you can take at most 0 there",
+      ),
+    ];
+    const { user } = open(
+      { mode: "edit", line: lineFixture() },
+      { record: () => refusals.shift() },
+    );
+    const dialog = await dialogNamed("Edit units of GIX");
+    const mira = await dialog.findByLabelText("Mira");
+    await user.clear(mira);
+    await user.type(mira, "0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      await dialog.findByText(
+        "Mira holds 1 at Broker One: take off at most that.",
+      ),
+    ).toBeInTheDocument();
+    expect(mira).toHaveFocus();
+    await user.type(mira, "0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      await dialog.findByText(
+        "Mira held 0 there on that date: take off less, or change the date",
+      ),
+    ).toBeInTheDocument();
+    expect(mira).toHaveAccessibleDescription(
+      "Mira held 0 there on that date: take off less, or change the date",
+    );
+    await user.type(mira, "0");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Later sales or edits need some of these units: on that date you can take at most 0 there",
+    );
+  });
+
+  test("an emptied Set row says so on leaving it, and Nothing changes goes once a figure does", async () => {
+    childrenOn([MIRA]);
+    owners();
+    const { user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    const mira = await dialog.findByLabelText("Mira");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    await user.clear(mira);
+    // A figure changed (cleared): the You row's "nothing changes" no longer holds.
+    expect(
+      dialog.queryByText("Nothing changes: edit at least one figure."),
+    ).not.toBeInTheDocument();
+    await user.tab();
+    expect(
+      dialog.getByText("Enter a number, like 1.2 or 0."),
+    ).toBeInTheDocument();
+  });
+
+  test("while who holds what is read: rows shaped like the fields, and no Save", async () => {
+    childrenOn([MIRA, LEO]);
+    let answer!: () => void;
+    const ready = new Promise<void>((r) => (answer = r));
+    owners(async () => {
+      await ready;
+      return HttpResponse.json({
+        account_id: "a-broker",
+        household: "12.0000000000",
+        children: [],
+      });
+    });
+    open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    const group = await dialog.findByRole("group", { name: "Units now" });
+    expect(group.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    answer();
+    expect(await dialog.findByLabelText("You")).toHaveValue("12");
+    expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  test("a read that fails says so, with Retry", async () => {
+    childrenOn([MIRA]);
+    let fail = true;
+    owners(() =>
+      fail
+        ? problem(500, "internal", "Boom")
+        : { household: "12.0000000000", children: [] },
+    );
+    const { user } = open({ mode: "edit", line: lineFixture() });
+    const dialog = await dialogNamed("Edit units of GIX");
+    expect(
+      await dialog.findByText("Couldn't read who holds what here."),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    fail = false;
+    await user.click(dialog.getByRole("button", { name: "Retry" }));
+    expect(await dialog.findByLabelText("You")).toHaveValue("12");
+  });
+
+  test("another account: its owners are read and every row refilled", async () => {
+    childrenOn([MIRA]);
+    const asked = owners((id) =>
+      id === "a-wallet"
+        ? {
+            household: "0.0000000000",
+            children: [{ child_id: "c-1", units: "3.0000000000" }],
+          }
+        : {
+            household: "12.0000000000",
+            children: [{ child_id: "c-1", units: "0.0000000000" }],
+          },
+    );
+    const { user } = open(
+      { mode: "edit", line: lineFixture() },
+      { accounts: [accountFixture(), wallet] },
+    );
+    const dialog = await dialogNamed("Edit units of GIX");
+    const mira = await dialog.findByLabelText("Mira");
+    await user.clear(mira);
+    await user.type(mira, "5");
+    await user.selectOptions(dialog.getByLabelText("Account"), "a-wallet");
+    await waitFor(() => expect(dialog.getByLabelText("Mira")).toHaveValue("3"));
+    expect(dialog.getByLabelText("You")).toHaveValue("0");
+    expect(asked).toEqual(["a-broker", "a-wallet"]);
+  });
+});
+
+describe("Edit units with children: the rows start from what is held now", () => {
+  /** What the server holds, changed by the test as saves and Undo would change it. */
+  const held = { you: "12.0000000000", mira: "0.0000000000" };
+  beforeEach(() => {
+    held.you = "12.0000000000";
+    held.mira = "0.0000000000";
+  });
+  const serveHeld = () =>
+    owners(() => ({
+      household: held.you,
+      children: [{ child_id: "c-1", units: held.mira }],
+    }));
+
+  test("reopened after a change made elsewhere: the rows are the fresh figures, never a cached read", async () => {
+    childrenOn([MIRA]);
+    serveHeld();
+    const calls = serve();
+    render(<Reopenable request={{ mode: "edit", line: lineFixture() }} />, {
+      wrapper: TestProviders,
+    });
+    const user = userEvent.setup();
+    let dialog = await dialogNamed("Edit units of GIX");
+    expect(await dialog.findByLabelText("You")).toHaveValue("12");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    // Moved in another tab, say: 2 to Mira.
+    held.you = "10.0000000000";
+    held.mira = "2.0000000000";
+    await user.click(screen.getByRole("button", { name: "Open again" }));
+    dialog = await dialogNamed("Edit units of GIX");
+    await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("10"));
+    expect(dialog.getByLabelText("Mira")).toHaveValue("2");
+    expect(dialog.getByLabelText("You")).toHaveAccessibleDescription("now 10");
+    // Nothing typed, nothing to do: no summary, and Save writes nothing.
+    const save = dialog.getByRole("button", { name: "Save" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    await user.click(save);
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    expect(calls.record).toEqual([]);
+  });
+
+  test("a move, its Undo, then Edit units again: the rows are the units as they are after the Undo", async () => {
+    childrenOn([MIRA]);
+    serveHeld();
+    const calls = serve({
+      record: () => {
+        held.you = "10.0000000000";
+        held.mira = "2.0000000000";
+        return moved();
+      },
+    });
+    server.use(
+      http.post("/api/v1/investments/entries/undo", async ({ request }) => {
+        const { entry_ids } = (await request.json()) as { entry_ids: string[] };
+        calls.undone.push({ ids: entry_ids, owner: null });
+        held.you = "12.0000000000";
+        held.mira = "0.0000000000";
+        return HttpResponse.json(entry_ids.map((id) => deletedFixture(id)));
+      }),
+    );
+    render(<Reopenable request={{ mode: "edit", line: lineFixture() }} />, {
+      wrapper: TestProviders,
+    });
+    const user = userEvent.setup();
+    let dialog = await dialogNamed("Edit units of GIX");
+    const you = await dialog.findByLabelText("You");
+    await user.clear(you);
+    await user.type(you, "10");
+    await user.clear(dialog.getByLabelText("Mira"));
+    await user.type(dialog.getByLabelText("Mira"), "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.undone).toHaveLength(1));
+
+    // Reopened at once: well inside any cache's life.
+    await user.click(screen.getByRole("button", { name: "Open again" }));
+    dialog = await dialogNamed("Edit units of GIX");
+    await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("12"));
+    expect(dialog.getByLabelText("Mira")).toHaveValue("0");
+    const save = dialog.getByRole("button", { name: "Save" });
+    expect(save).not.toHaveAttribute("aria-describedby");
+    await user.click(save);
+    expect(
+      dialog.getByText("Nothing changes: edit at least one figure."),
+    ).toBeInTheDocument();
+    expect(calls.record).toHaveLength(1);
+  });
+});
+
+test("a newer read while some rows are typed in: the others follow it, the typed ones stay", async () => {
+  childrenOn([MIRA]);
+  const held = { you: "12.0000000000", mira: "0.0000000000" };
+  owners(() => ({
+    household: held.you,
+    children: [{ child_id: "c-1", units: held.mira }],
+  }));
+  const { calls, user } = open({ mode: "edit", line: lineFixture() });
+  const dialog = await dialogNamed("Edit units of GIX");
+  const you = await dialog.findByLabelText("You");
+  await user.clear(you);
+  await user.type(you, "11");
+
+  // Mira's units change elsewhere; the window is focused again and the owners read anew.
+  held.mira = "3.0000000000";
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+  const mira = dialog.getByLabelText("Mira");
+  await waitFor(() => expect(mira).toHaveAccessibleDescription("now 3"));
+  focusManager.setFocused(undefined);
+  // Her row follows what she holds now: no change of hers nobody typed.
+  expect(mira).toHaveValue("3");
+  expect(you).toHaveValue("11");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 11 GIX at Broker One (−1) · cash isn't touched",
+    ),
+  );
+  expect(dialog.getByText(/^In all/)).toHaveTextContent("In all 15 → 14");
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "adjust",
+        instrument_id: "i-gix",
+        account_id: "a-broker",
+        day: "2026-10-24",
+        units: "-1",
+      },
+    ]),
+  );
 });

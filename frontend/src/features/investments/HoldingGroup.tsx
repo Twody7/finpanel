@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AlertCircle, Link2 } from "lucide-react";
+import { useActiveChildren } from "@/features/children/api";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
 import { abs, compare, sign } from "@/shared/decimal";
@@ -13,6 +14,7 @@ import { Arrow, toneOf } from "./ChangeFigure";
 import { compareUnits } from "./entryForm";
 import type { MenuAction } from "./HoldingDialog";
 import { InstrumentLogo } from "./InstrumentLogo";
+import { useOwner } from "./owner";
 import {
   age,
   closeAge,
@@ -134,6 +136,9 @@ function HoldingLine({
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const [menuOpen, setMenuOpen] = useState(false);
+  const owner = useOwner();
+  const children = useActiveChildren();
+  const sharing = !owner && children.length > 0;
   const now = new Date();
   const { instrument, price } = line;
   const name = instrument.name;
@@ -233,16 +238,17 @@ function HoldingLine({
   const named = { name, symbol: instrument.symbol };
   // History reads the entries, so it is there whenever any were recorded by hand: in an open
   // account, a sold-out line, or an archived account (read-only there). Sell needs units held
-  // by hand in an open account; Edit units an open by-hand account.
+  // by hand in an open account; Edit units an open by-hand account. On the household's page,
+  // while there are children, a line sold out keeps Edit units: units given wholly to a child
+  // can be moved back.
   const readable =
     byHand || soldOut || line.accounts.some((a) => isArchived(a.account_id));
   const canSell =
     !soldOut &&
     line.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
+  const canEdit = byHand && (!soldOut || sharing);
   const actionsOffered = [
-    ...(byHand && !soldOut
-      ? [["edit", "investments.line.editUnits"] as const]
-      : []),
+    ...(canEdit ? [["edit", "investments.line.editUnits"] as const] : []),
     ...(readable ? [["history", "investments.line.history"] as const] : []),
   ] as readonly (readonly [MenuAction, string])[];
   const menu = actionsOffered.map(([action, key]) => ({

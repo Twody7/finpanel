@@ -39,10 +39,11 @@ MAX_KRAKEN_KEY = 200
 
 
 class ChildUnitsIn(BaseModel):
-    """Part of a buy's units that is one child's."""
+    """One child's part of an entry: of a buy, units above zero; of a unit edit, that child's
+    own change, signed and other than zero (`EntryIn` checks the sign by type)."""
 
     child_id: uuid.UUID
-    units: Annotated[Units, Field(gt=0)]
+    units: Units
 
 
 class EntryIn(BaseModel):
@@ -55,6 +56,9 @@ class EntryIn(BaseModel):
     `owner_child_id` makes it a child's (None: the household's). A household buy can give some
     of its units to children (`children`, each child once, at most the buy's units): the ledger
     records one entry per child and one for the household's remainder, and moves the cash once.
+    A household unit edit can change children's units too (`children`, each child's signed
+    change): `units` is then the account's change for every owner together, so the household's
+    own is `units` less the children's, and moving units to a child is `units` 0.
     """
 
     type: Literal["buy", "sell", "adjust"]
@@ -71,7 +75,8 @@ class EntryIn(BaseModel):
     @model_validator(mode="after")
     def _check(self) -> EntryIn:
         if self.type == "adjust":
-            if self.units == 0:
+            # Moving units between owners changes the account's total by nothing.
+            if self.units == 0 and not self.children:
                 raise ValueError("Enter a number of units other than zero")
             if self.price is not None or self.fees is not None:
                 raise ValueError("An adjustment has no price or fees")
@@ -80,14 +85,19 @@ class EntryIn(BaseModel):
         if self.fees is not None and self.price is None:
             raise ValueError("Fees go with a price: enter the price too, or leave fees empty")
         if self.children:
-            if self.type != "buy":
-                raise ValueError("Only a buy is shared with children")
+            if self.type == "sell":
+                raise ValueError("Only a buy or a unit edit is shared with children")
             if self.owner_child_id is not None:
-                raise ValueError("A child's own buy isn't shared again")
+                raise ValueError("A child's own entry isn't shared again")
             if len({c.child_id for c in self.children}) != len(self.children):
                 raise ValueError("Each child appears once")
-            if sum(c.units for c in self.children) > self.units:
-                raise ValueError("The children's units add up to more than the buy")
+            if self.type == "buy":
+                if any(c.units <= 0 for c in self.children):
+                    raise ValueError("Enter each child's units above zero")
+                if sum(c.units for c in self.children) > self.units:
+                    raise ValueError("The children's units add up to more than the buy")
+            elif any(c.units == 0 for c in self.children):
+                raise ValueError("Enter each child's change other than zero")
         return self
 
 
@@ -276,6 +286,11 @@ class PreviewCashOut(BaseModel):
     after: Decimal
 
 
+class ChildUnitsAfterOut(BaseModel):
+    child_id: uuid.UUID
+    units_after: Plain
+
+
 class EntryPreviewOut(BaseModel):
     """What recording the entry would do, worked out the way recording works it out."""
 
@@ -284,6 +299,23 @@ class EntryPreviewOut(BaseModel):
     cash: PreviewCashOut | None
     # True when the cash is the price converted into the account's currency.
     converted: bool
+    # An entry shared with children: what each of them holds there once it is in.
+    children_after: list[ChildUnitsAfterOut] = Field(default_factory=list)
+
+
+class ChildUnitsOut(BaseModel):
+    child_id: uuid.UUID
+    units: Plain
+
+
+class OwnerUnitsOut(BaseModel):
+    """Who holds what of an instrument in one of the household's accounts, at the end of today
+    (the overview's figure): the household's own units, and each child's (every child, oldest
+    first, none while children's savings is off)."""
+
+    account_id: uuid.UUID
+    household: Plain
+    children: list[ChildUnitsOut]
 
 
 class RecordOut(BaseModel):
