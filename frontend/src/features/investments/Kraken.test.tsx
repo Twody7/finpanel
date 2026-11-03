@@ -8,6 +8,7 @@ import type { Line, Overview } from "./api";
 import {
   accountFixture,
   coinLine,
+  entryFixture,
   lineFixture,
   overviewFixture,
 } from "./fixtures";
@@ -84,6 +85,109 @@ test("a line held only at Kraken has no Buy, Sell or menu, and says it is synced
     ),
   );
   expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("a coin held at Kraken alone can be bought into another account, never Kraken", async () => {
+  const recorded: unknown[] = [];
+  server.use(
+    http.post("/api/v1/investments/entries/preview", () =>
+      HttpResponse.json({
+        units_after: "0.5",
+        cash: null,
+        converted: false,
+        children_after: [],
+      }),
+    ),
+    http.post("/api/v1/investments/entries", async ({ request }) => {
+      recorded.push(await request.json());
+      return HttpResponse.json({
+        entries: [entryFixture({ id: "e-w", account_id: "a-wallet" })],
+        cash: null,
+      });
+    }),
+  );
+  const user = renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "crypto",
+          value: "500.00",
+          lines: [krakenOnly({ can_buy_more: true })],
+        },
+      ],
+    }),
+  );
+  const row = await rowOf("Example Coin");
+  // Nothing there to sell by hand, and nothing to edit.
+  expect(
+    within(row).queryByRole("button", { name: "Sell Example Coin · EXC" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    within(row).getByRole("button", { name: "Buy Example Coin · EXC" }),
+  );
+  const dialog = within(await screen.findByRole("dialog", { name: "Buy EXC" }));
+  const where = await dialog.findByLabelText("Bought at");
+  expect(
+    within(where)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Broker One · EUR", "Hardware wallet · EUR"]);
+  await user.selectOptions(where, "a-wallet");
+  await user.type(dialog.getByLabelText("Units"), "0.5");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(
+      document.getElementById(save.getAttribute("aria-describedby") ?? ""),
+    ).toHaveTextContent("New holding: 0.5 EXC at Hardware wallet"),
+  );
+  await user.click(save);
+  await waitFor(() =>
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        type: "buy",
+        account_id: "a-wallet",
+        units: "0.5",
+      }),
+    ]),
+  );
+});
+
+test("a coin at Kraken with nowhere else to go says to add an account first", async () => {
+  server.use(
+    http.get("/api/v1/investments/overview", () =>
+      HttpResponse.json(
+        overviewFixture({
+          groups: [
+            {
+              kind: "crypto",
+              value: "500.00",
+              lines: [krakenOnly({ can_buy_more: true })],
+            },
+          ],
+        }),
+      ),
+    ),
+    http.get("/api/v1/accounts", () => HttpResponse.json([krakenAccount])),
+  );
+  render(
+    <TestProviders>
+      <InvestmentsPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const row = await rowOf("Example Coin");
+  await user.click(
+    within(row).getByRole("button", { name: "Buy Example Coin · EXC" }),
+  );
+  const dialog = within(await screen.findByRole("dialog", { name: "Buy EXC" }));
+  expect(
+    await dialog.findByText(/There's no account to record it in yet/),
+  ).toBeInTheDocument();
+  expect(dialog.queryByLabelText("Units")).not.toBeInTheDocument();
+  expect(
+    dialog.queryByRole("button", { name: "Save" }),
+  ).not.toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 });
 
 test("a line held by hand and at Kraken keeps Buy and Sell, and marks only Kraken's account", async () => {

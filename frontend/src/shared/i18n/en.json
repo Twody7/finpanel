@@ -2769,14 +2769,30 @@
         "childUnitsAbove": "More than the {{units}} bought: enter {{units}} or fewer.",
         "childrenUnitsAbove": "Together that's more than the {{units}} bought.",
         "unitsAboveHeldChild": "{{name}} holds {{units}} at {{account}}: enter {{units}} or fewer.",
-        "takeAboveHeldChild": "{{name}} holds {{units}} at {{account}}: take off at most that."
+        "takeAboveHeldChild": "{{name}} holds {{units}} at {{account}}: take off at most that.",
+        "ownerSetInvalid": "Enter a number, like 1.2 or 0.",
+        "ownersSame": "Nothing changes: edit at least one figure."
       },
       "forChild": "For {{name}}",
       "childrenHint": "Of the units above. The rest is yours.",
       "ownerGroupHousehold": "Household",
       "heldHintChild": "{{name}} holds <units>{{units}}</units> at {{account}}.",
       "whereHintChild": "{{name}} holds it in {{count}} accounts: pick the one this buy went into.",
-      "whereHintSoldChild": "{{name}} holds it in {{count}} accounts: pick the one this sale came from."
+      "whereHintSoldChild": "{{name}} holds it in {{count}} accounts: pick the one this sale came from.",
+      "owners": {
+        "legend": {
+          "set": "Units now",
+          "add": "Units to add",
+          "take": "Units to take off"
+        },
+        "you": "You",
+        "youObject": "you",
+        "now": "now <units>{{units}}</units>",
+        "inAll": "In all <units>{{units}}</units>",
+        "inAllChanged": "In all <units>{{before}}</units> → <units>{{after}}</units>",
+        "readFailed": "Couldn't read who holds what here.",
+        "retry": "Retry"
+      }
     },
     "summary": {
       "hold": "You'll hold <units>{{units}}</units> {{symbol}}",
@@ -2801,7 +2817,10 @@
       "forChild": "<units>{{units}}</units> for {{name}}",
       "childHold": "{{name}} will hold <units>{{units}}</units> {{symbol}}",
       "childHoldNone": "{{name}} will hold none at {{account}}",
-      "childNewHolding": "New for {{name}}: <units>{{units}}</units> {{symbol}} at {{account}}"
+      "childNewHolding": "New for {{name}}: <units>{{units}}</units> {{symbol}} at {{account}}",
+      "move": "<units>{{units}}</units> {{symbol}} from {{from}} to {{to}}",
+      "editFor": "{{name}} will hold <units>{{units}}</units> {{symbol}} at {{account}} (<delta>{{delta}}</delta>)",
+      "editOwners": "{{name}} <units>{{units}}</units>"
     },
     "saved": {
       "bought": "Saved: bought {{units}} {{symbol}} on {{date}}.",
@@ -2814,7 +2833,10 @@
       "splitPart": "{{units}} for {{name}}",
       "boughtFor": "Saved: bought {{units}} {{symbol}} for {{name}} on {{date}}.",
       "soldFor": "Saved: sold {{units}} of {{name}}'s {{symbol}} on {{date}}.",
-      "editedFor": "Saved: {{name}} now holds {{units}} {{symbol}} at {{account}}."
+      "editedFor": "Saved: {{name}} now holds {{units}} {{symbol}} at {{account}}.",
+      "moved": "Saved: {{units}} {{symbol}} moved from {{from}} to {{to}} at {{account}}.",
+      "editedSplit": "Saved: at {{account}} you hold {{units}} {{symbol}} · {{parts}}.",
+      "holdsPart": "{{name}} {{units}}"
     },
     "history": {
       "bought": "Bought <units>{{units}}</units>",

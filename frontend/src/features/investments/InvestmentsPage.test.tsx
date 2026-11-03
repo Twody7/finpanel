@@ -873,6 +873,46 @@ test("a line sold out stays listed, muted, with History to correct a mistaken sa
   ).toBeInTheDocument();
 });
 
+test("with children, a line sold out keeps Edit units, to move units back from a child", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: ["home", "expenses", "plan", "investments", "children"],
+        },
+      ]),
+    ),
+    http.get("/api/v1/household/children", () =>
+      HttpResponse.json({
+        enabled: true,
+        children: [{ id: "c-1", name: "Mira", holdings: 1, accounts: 0 }],
+      }),
+    ),
+  );
+  const { user } = renderPage(
+    overviewFixture({
+      groups: [{ kind: "etf", value: "0.0000", lines: [soldOutLine()] }],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  await user.click(
+    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "Edit units",
+      "History",
+    ]),
+  );
+});
+
 test("a priced line with no exchange rate says so, not that it has no price", async () => {
   renderPage(
     overviewFixture({

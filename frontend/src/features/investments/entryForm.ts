@@ -272,3 +272,33 @@ export function checkEditUnits(
         });
   return undefined;
 }
+
+/**
+ * One owner's row of Edit units shared with children (children's UX review §2): Set wants a
+ * figure for every row (left as it opened, it changes nothing); Add and Take off leave an
+ * empty row unchanged, and Take off takes at most what that owner holds there.
+ */
+export function checkOwnerRow(
+  how: How,
+  text: string,
+  ctx: { locale: string; held: Held },
+) {
+  const parsed = parseNumber(text, ctx.locale);
+  if ("problem" in parsed && parsed.problem === "decimals")
+    return problem("unitsDecimals");
+  if (how === "set")
+    return "value" in parsed ? undefined : problem("ownerSetInvalid");
+  if (!text.trim()) return undefined;
+  return checkEditUnits(how, text, ctx);
+}
+
+/** A row's signed change: "0" when it says none, or says nothing that can be read. */
+export function ownerDelta(
+  how: How,
+  text: string,
+  held: string,
+  locale: string,
+) {
+  const typed = valueOf(parseNumber(text, locale));
+  return typed === null ? "0" : adjustDelta(how, typed, held);
+}

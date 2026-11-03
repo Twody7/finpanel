@@ -2,6 +2,11 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions } from "@/features/accounts/DialogActions";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import {
+  useActiveChildren,
+  useChildren,
+  useChildrenPageOn,
+} from "@/features/children/api";
 import { todayIso } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -36,6 +41,7 @@ import {
   usePlainFigures,
   useSavedToast,
 } from "./holdingParts";
+import { OwnersEditForm } from "./OwnersEditForm";
 import { useOwner } from "./owner";
 import { UpcomingPanel } from "./UpcomingPanel";
 
@@ -54,6 +60,12 @@ const LABEL: Record<How, string> = {
 export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
   const accounts = useAccounts();
   const title = useEditTitle(props.line);
+  const owner = useOwner();
+  const children = useActiveChildren();
+  // Whether there are children to share with is known before the form shows, so it never
+  // swaps under the person's first keystrokes.
+  const childrenPage = useChildrenPageOn();
+  const childrenRead = useChildren({ enabled: childrenPage && !owner });
   if (accounts.isError)
     return (
       <AccountsFailed
@@ -62,7 +74,19 @@ export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
         onClose={props.onClose}
       />
     );
-  if (!accounts.data) return null;
+  if (!accounts.data || (childrenPage && !owner && childrenRead.isPending))
+    return null;
+  // The household's page with children to share with: a figure per owner (children's UX
+  // review §2). A child's page, or no children, keeps the one figure.
+  if (!owner && children.length > 0)
+    return (
+      <OwnersEditForm
+        {...props}
+        accounts={accounts.data}
+        childList={children}
+        title={title}
+      />
+    );
   return <EditForm {...props} accounts={accounts.data} />;
 }
 
