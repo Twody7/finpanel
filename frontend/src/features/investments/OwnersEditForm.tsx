@@ -113,7 +113,12 @@ export function OwnersEditForm({
   const [typed, setTyped] = useState<Record<string, boolean>>({});
   // The account the rows were filled in for, and the read they were filled from: until a
   // fresh read of its owners is in, they wait.
-  const [filled, setFilled] = useState<{ account: string; read: number }>();
+  // (A read is told apart by its answer: an unchanged answer keeps its identity, a new one
+  // doesn't.)
+  const [filled, setFilled] = useState<{
+    account: string;
+    read: OwnerUnits;
+  }>();
   const [day, setDay] = useState(today);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -164,18 +169,27 @@ export function OwnersEditForm({
   const fresh = !!data && !owners.isFetching;
   useEffect(() => {
     if (!fresh || !data) return;
-    if (
-      filled?.account === data.account_id &&
-      filled.read === owners.dataUpdatedAt
-    )
-      return;
-    const read = { account: data.account_id, read: owners.dataUpdatedAt };
-    // A newer read of the same account (the window refocused) refills the rows only while
-    // nobody has typed in them: what someone typed stays.
+    if (filled?.account === data.account_id && filled.read === data) return;
+    const read = { account: data.account_id, read: data };
+    // A newer read of the same account (the window refocused): what someone typed stays, and
+    // every row they didn't type in follows it, so its "now" never moves away from its figure
+    // into a change nobody typed.
     if (
       filled?.account === data.account_id &&
       Object.values(typed).some(Boolean)
     ) {
+      const fresh = fill(how, data);
+      setTexts((x) =>
+        Object.fromEntries(
+          rowsOf(data).map((r) => [
+            r.key,
+            typed[r.key] ? (x[r.key] ?? "") : (fresh[r.key] ?? ""),
+          ]),
+        ),
+      );
+      setErrors((x) =>
+        Object.fromEntries(Object.entries(x).filter(([key]) => typed[key])),
+      );
       setFilled(read);
       return;
     }
@@ -185,7 +199,7 @@ export function OwnersEditForm({
     setFilled(read);
     // `fill`, `how` and `typed` are read as they are when the owners arrive.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fresh, data, owners.dataUpdatedAt]);
+  }, [fresh, data]);
   const ready = !!data && filled?.account === data.account_id;
   // The first time the rows are there, the household's takes focus (the dialog opened before).
   const [focused, setFocused] = useState(false);

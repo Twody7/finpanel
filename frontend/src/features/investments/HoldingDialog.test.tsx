@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import type { Account } from "@/features/accounts/useAccounts";
 import { TestProviders } from "@/test/providers";
@@ -2916,4 +2917,48 @@ describe("Edit units with children: the rows start from what is held now", () =>
     ).toBeInTheDocument();
     expect(calls.record).toHaveLength(1);
   });
+});
+
+test("a newer read while some rows are typed in: the others follow it, the typed ones stay", async () => {
+  childrenOn([MIRA]);
+  const held = { you: "12.0000000000", mira: "0.0000000000" };
+  owners(() => ({
+    household: held.you,
+    children: [{ child_id: "c-1", units: held.mira }],
+  }));
+  const { calls, user } = open({ mode: "edit", line: lineFixture() });
+  const dialog = await dialogNamed("Edit units of GIX");
+  const you = await dialog.findByLabelText("You");
+  await user.clear(you);
+  await user.type(you, "11");
+
+  // Mira's units change elsewhere; the window is focused again and the owners read anew.
+  held.mira = "3.0000000000";
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+  const mira = dialog.getByLabelText("Mira");
+  await waitFor(() => expect(mira).toHaveAccessibleDescription("now 3"));
+  focusManager.setFocused(undefined);
+  // Her row follows what she holds now: no change of hers nobody typed.
+  expect(mira).toHaveValue("3");
+  expect(you).toHaveValue("11");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 11 GIX at Broker One (−1) · cash isn't touched",
+    ),
+  );
+  expect(dialog.getByText(/^In all/)).toHaveTextContent("In all 15 → 14");
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "adjust",
+        instrument_id: "i-gix",
+        account_id: "a-broker",
+        day: "2026-10-24",
+        units: "-1",
+      },
+    ]),
+  );
 });
