@@ -5,7 +5,9 @@ each child's. In an account in a child's name everything is that child's: its en
 stored with no owner of their own (the account decides, `valuation.owner_of`), and a sale or an
 edit there counts all of the holding's units. A household buy can be shared with children:
 one entry per child plus the household's remainder, each with its share of the fees and the
-cash, and a single move of the account's cash for the whole buy.
+cash, and a single move of the account's cash for the whole buy. A household unit edit can be
+shared the same way: each child's own change, and the household's the rest of the account's,
+so units move from the household to a child (or back) in one save, and no cash moves.
 
 Cash moves only on a manual account kept as broker or exchange cash (`CASH_KINDS`, the cash
 finpanel keeps itself) and only when a price is given: a wallet or any other manual account
@@ -230,8 +232,17 @@ async def units_held(
     return Decimal(total)
 
 
-def _hold_none() -> Conflict:
-    return Conflict(f"You hold {plain(ZERO)} there")
+def _hold_none(who: str | None = None) -> Conflict:
+    return Conflict(_holds(who, ZERO))
+
+
+def _holds(who: str | None, units: Decimal) -> str:
+    """ "You hold 2 there", or for a child named in a shared edit "Mira holds 2 there"."""
+    return f"You hold {plain(units)} there" if who is None else f"{who} holds {plain(units)} there"
+
+
+def _said_of(who: str | None, message: str) -> str:
+    return message if who is None else f"{who}: {message}"
 
 
 @dataclass(frozen=True)
@@ -283,24 +294,32 @@ async def _refuse_below_zero(
     units: Decimal,
     *,
     in_name_of: uuid.UUID | None = None,
+    who: str | None = None,
 ) -> None:
     """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
-    most what is held then and still leaves later sales and edits what they took."""
+    most what is held then and still leaves later sales and edits what they took. `who` names
+    a child whose part of a shared edit it is: the refusal says whose units ran short."""
     if units >= 0:
         return
     held = await _running(session, holding_id, owner_child_id, day, in_name_of=in_name_of)
     if held.least + units >= 0:
         return
     if held.total + units < 0:
-        raise Conflict(f"You hold {plain(held.total)} there")
+        raise Conflict(_holds(who, held.total))
     if held.on_day + units < 0:
         raise Conflict(
-            f"You held {plain(held.on_day)} there on that date: pick a later date, or record "
-            "the buy first"
+            _said_of(
+                who,
+                f"You held {plain(held.on_day)} there on that date: pick a later date, or "
+                "record the buy first",
+            )
         )
     raise Conflict(
-        "Later sales or edits need some of these units: on that date you can take at most "
-        f"{plain(held.least)} there"
+        _said_of(
+            who,
+            "Later sales or edits need some of these units: on that date you can take at most "
+            f"{plain(held.least)} there",
+        )
     )
 
 
@@ -430,8 +449,8 @@ class _Plan:
     cash: Decimal | None
     cash_before: Decimal | None
     cash_after: Decimal | None
-    # Who gets which units, signed: (owner stored on the entry, units). One pair, or for a
-    # buy shared with children the household's remainder (left out when nothing remains)
+    # Who gets which units, signed: (owner stored on the entry, units). One pair, or for an
+    # entry shared with children the household's remainder (left out when nothing remains)
     # and each child's.
     shares: tuple[tuple[uuid.UUID | None, Decimal], ...]
 
@@ -450,14 +469,15 @@ async def _check_owners(
         raise Conflict(CHILDREN_OFF)
     if account.owner is not None:
         if entry.owner_child_id != account.owner:
-            await _refuse_in_name(session, household_id, account.owner)
+            await refuse_in_name(session, household_id, account.owner)
         return
     for child_id in [entry.owner_child_id, *(c.child_id for c in entry.children)]:
         if child_id is not None:
             await household_service.get_child(session, household_id, child_id)
 
 
-async def _refuse_in_name(session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID) -> None:
+async def refuse_in_name(session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID) -> None:
+    """Refuse what would split an account in a child's name: everything in it is theirs."""
     child = await household_service.get_child(session, household_id, owner)
     raise Conflict(IN_NAME.format(name=child.name))
 
@@ -472,7 +492,36 @@ def _shares(
         return ((entry.owner_child_id, units),)
     rest = units - sum(c.units for c in entry.children)
     children = tuple((c.child_id, c.units) for c in entry.children)
-    return (((None, rest),) if rest > 0 else ()) + children
+    # A buy's remainder is the household's when some is left; an edit's, when it changes.
+    kept = rest != 0 if entry.type == "adjust" else rest > 0
+    return (((None, rest),) if kept else ()) + children
+
+
+def _shared_edit(account: _Account, entry: EntryIn) -> bool:
+    """A unit edit in a household account that changes children's units too."""
+    return entry.type == "adjust" and bool(entry.children) and account.owner is None
+
+
+async def _refuse_shares_below_zero(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    holding: Holding | None,
+    day: date,
+    shares: tuple[tuple[uuid.UUID | None, Decimal], ...],
+) -> None:
+    """A shared edit takes from each owner only what that owner holds, on every day from its
+    date on; a refusal names the child it is about."""
+    for owner, part in shares:
+        if part >= 0:
+            continue
+        who = (
+            None
+            if owner is None
+            else (await household_service.get_child(session, household_id, owner)).name
+        )
+        if holding is None:
+            raise _hold_none(who)
+        await _refuse_below_zero(session, holding.id, owner, day, part, who=who)
 
 
 async def _plan(
@@ -491,15 +540,20 @@ async def _plan(
     units = -entry.units if entry.type == "sell" else entry.units
     cash = await _cash_amount(session, account, instrument, entry, rates)
     holding = await _find_holding(session, account.id, instrument.id)
-    if units < 0 and holding is None:
-        raise _hold_none()
     shares = _shares(account, entry, units)
+    shared_edit = _shared_edit(account, entry)
+    if units < 0 and holding is None and not shared_edit:
+        raise _hold_none()
     # What the view's owner holds: the household's (or the entry's child's) part.
     mine = entry.owner_child_id
     held = ZERO
     if holding is not None:
         held = await units_held(session, holding.id, mine, in_name_of=account.owner)
-        # Only a sale or an edit takes units, and neither is ever shared.
+    if shared_edit:
+        # Each owner's part on its own: the household's and every child's.
+        await _refuse_shares_below_zero(session, household_id, holding, entry.day, shares)
+    elif holding is not None:
+        # A sale or an edit takes units; a sale is never shared, nor a buy's units taken.
         await _refuse_below_zero(
             session, holding.id, mine, entry.day, units, in_name_of=account.owner
         )
@@ -542,6 +596,8 @@ class Preview:
     units_after: Decimal
     cash: PreviewCash | None
     converted: bool
+    # An entry shared with children: each child's units in the account once it is in.
+    children_after: tuple[tuple[uuid.UUID, Decimal], ...] = ()
 
 
 async def preview(
@@ -562,10 +618,20 @@ async def preview(
         cash = PreviewCash(
             plan.account.id, plan.account.currency, plan.cash_before, plan.cash_after
         )
+    children_after: list[tuple[uuid.UUID, Decimal]] = []
+    if entry.children and plan.account.owner is None:
+        for owner, part in plan.shares:
+            if owner is None:
+                continue
+            had = (
+                ZERO if plan.holding is None else await units_held(session, plan.holding.id, owner)
+            )
+            children_after.append((owner, had + part))
     return Preview(
         plan.held + _mine(plan, entry),
         cash,
         converted=cash is not None and plan.instrument.currency != plan.account.currency,
+        children_after=tuple(children_after),
     )
 
 
@@ -581,9 +647,10 @@ async def record(
     """Record an entry (a buy, a sale or a unit edit), finding or creating the holding, and
     move the broker cash a priced buy or sale moves. Every refusal comes before anything is
     written. `rates` lets a buy before the first rates download them (`_cash_amount`).
-    `children_on` says children's savings is on: a child's entry or a shared buy needs it.
+    `children_on` says children's savings is on: a child's entry or a shared one needs it.
     A buy shared with children writes one entry per owner, each with its share of the fees and
-    the cash, and moves the cash once for the whole buy."""
+    the cash, and moves the cash once for the whole buy. A shared unit edit writes one entry
+    per owner whose units change, and moves no cash."""
     plan = await _plan(session, household_id, entry, rates, children_on=children_on)
     account, instrument, cash = plan.account, plan.instrument, plan.cash
     holding = plan.holding or await _holding(session, account.id, instrument.id)
@@ -715,7 +782,7 @@ async def _check_import_owners(
         raise Conflict(CHILDREN_OFF)
     for owner in sorted(owners):
         if account.owner is not None and owner != account.owner:
-            await _refuse_in_name(session, household_id, account.owner)
+            await refuse_in_name(session, household_id, account.owner)
         await household_service.get_child(session, household_id, owner)
 
 
@@ -1274,7 +1341,7 @@ async def restore_entry(
             raise Conflict(CHILDREN_OFF)
         if account.owner is not None and deleted.owner_child_id != account.owner:
             # Never another child's entry inside a child's account.
-            await _refuse_in_name(session, household_id, account.owner)
+            await refuse_in_name(session, household_id, account.owner)
         await household_service.get_child(session, household_id, deleted.owner_child_id)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
     if await session.get(LedgerEntry, deleted.id) is not None:

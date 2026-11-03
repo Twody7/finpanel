@@ -1861,6 +1861,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/instruments/{instrument_id}/owners": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Owner Units
+     * @description Who holds what of the instrument in one of the household's own accounts: the
+     *     household's units and each child's (none while children's savings is off), for Edit units
+     *     to share a change between them.
+     */
+    get: operations["owner_units_api_v1_investments_instruments__instrument_id__owners_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/instruments/{instrument_id}/entries": {
     parameters: {
       query?: never;
@@ -2809,9 +2831,20 @@ export interface components {
     ChildRemovedOut: {
       moved: components["schemas"]["MovedOut"];
     };
+    /** ChildUnitsAfterOut */
+    ChildUnitsAfterOut: {
+      /**
+       * Child Id
+       * Format: uuid
+       */
+      child_id: string;
+      /** Units After */
+      units_after: string;
+    };
     /**
      * ChildUnitsIn
-     * @description Part of a buy's units that is one child's.
+     * @description One child's part of an entry: of a buy, units above zero; of a unit edit, that child's
+     *     own change, signed and other than zero (`EntryIn` checks the sign by type).
      */
     ChildUnitsIn: {
       /**
@@ -2821,6 +2854,16 @@ export interface components {
       child_id: string;
       /** Units */
       units: number | string;
+    };
+    /** ChildUnitsOut */
+    ChildUnitsOut: {
+      /**
+       * Child Id
+       * Format: uuid
+       */
+      child_id: string;
+      /** Units */
+      units: string;
     };
     /** ChildrenOut */
     ChildrenOut: {
@@ -3150,6 +3193,9 @@ export interface components {
      *     `owner_child_id` makes it a child's (None: the household's). A household buy can give some
      *     of its units to children (`children`, each child once, at most the buy's units): the ledger
      *     records one entry per child and one for the household's remainder, and moves the cash once.
+     *     A household unit edit can change children's units too (`children`, each child's signed
+     *     change): `units` is then the account's change for every owner together, so the household's
+     *     own is `units` less the children's, and moving units to a child is `units` 0.
      */
     EntryIn: {
       /**
@@ -3254,6 +3300,8 @@ export interface components {
       cash: components["schemas"]["PreviewCashOut"] | null;
       /** Converted */
       converted: boolean;
+      /** Children After */
+      children_after?: components["schemas"]["ChildUnitsAfterOut"][];
     };
     /**
      * EverydayCashOut
@@ -4049,6 +4097,23 @@ export interface components {
       cash: components["schemas"]["CashOut"] | null;
       /** Holdings Value */
       holdings_value: string;
+    };
+    /**
+     * OwnerUnitsOut
+     * @description Who holds what of an instrument in one of the household's accounts, at the end of today
+     *     (the overview's figure): the household's own units, and each child's (every child, oldest
+     *     first, none while children's savings is off).
+     */
+    OwnerUnitsOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Household */
+      household: string;
+      /** Children */
+      children: components["schemas"]["ChildUnitsOut"][];
     };
     /** PasswordOnly */
     PasswordOnly: {
@@ -8521,6 +8586,46 @@ export interface operations {
       };
       /** @description No logo kept for this listing */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  owner_units_api_v1_investments_instruments__instrument_id__owners_get: {
+    parameters: {
+      query: {
+        account_id: string;
+      };
+      header?: never;
+      path: {
+        instrument_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OwnerUnitsOut"];
+        };
+      };
+      /** @description The account is in a child's name, or an exchange's */
+      409: {
         headers: {
           [name: string]: unknown;
         };
