@@ -1,5 +1,14 @@
 import type { Category } from "@/features/categories/useCategories";
-import type { Counts, Summary, Txn, TxnPage, Year } from "./api";
+import type {
+  BillLinkOut,
+  BillLinkUndo,
+  Counts,
+  PlannedBill,
+  Summary,
+  Txn,
+  TxnPage,
+  Year,
+} from "./api";
 
 let n = 0;
 export const id = (prefix = "id") => `${prefix}-${++n}`;
@@ -121,3 +130,74 @@ export const SYNCED_ACCOUNT = {
   archived_at: null,
   in_expenses: true,
 };
+
+/** A yearly bill added by hand, not yet linked to a payment. Invented. */
+export const BILL: PlannedBill = {
+  id: "b-car",
+  label: "Car insurance",
+  amount: "480.00",
+  currency: "EUR",
+  schedule: { frequency: "yearly", due_month: 3 },
+};
+
+/** The payment that settles BILL: booked money out, still to categorise. */
+export const billPayment = (o: Partial<Txn> = {}): Txn =>
+  txn({
+    id: "t-ins",
+    effective_date: "2026-03-12",
+    booking_date: "2026-03-12",
+    amount: "-487.3000",
+    description: "INSURER EXAMPLE SA",
+    counterparty_name: "INSURER EXAMPLE SA",
+    remittance_information: "POLICY 0042",
+    counts_in_month: "2026-03",
+    ...o,
+  });
+
+/** What linking BILL answers: the rule it became, and the snapshot Undo sends back. */
+export const linkOut = (
+  o: { undo?: BillLinkUndo | null; applied_ids?: string[] } = {},
+): BillLinkOut => ({
+  saved: {
+    rule: {
+      id: BILL.id,
+      pattern: "insurer example sa",
+      action: "categorise",
+      category_ids: ["c-health"],
+      is_recurring: true,
+      enabled: true,
+      paused: false,
+      matched_this_year: 1,
+      matched_year: 2026,
+      last_match: "2026-03-12",
+      created_at: "2026-03-01T00:00:00Z",
+      month_shift: { months_earlier: 0, next_month_from_day: null },
+      label: BILL.label,
+      schedule: BILL.schedule,
+    },
+    applied: o.applied_ids?.length ?? 0,
+    adopted: 0,
+    applied_ids: o.applied_ids ?? [],
+    years: [],
+  },
+  undo:
+    o.undo === undefined
+      ? {
+          bill: {
+            id: BILL.id,
+            pattern: null,
+            label: BILL.label,
+            is_recurring: true,
+            enabled: true,
+            schedule: BILL.schedule,
+            category_ids: [],
+            month_shift: { months_earlier: 0, next_month_from_day: null },
+            amount: null,
+            planned_amount: "480.00",
+            planned_currency: "EUR",
+          },
+          merged_into: null,
+          entries: [],
+        }
+      : o.undo,
+});

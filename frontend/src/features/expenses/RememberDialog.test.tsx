@@ -7,10 +7,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { server } from "@/test/server";
+import { problem, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
-import type { Rule } from "./api";
-import { txn } from "./fixtures";
+import type { Rule, Txn } from "./api";
+import { BILL, billPayment, linkOut, txn } from "./fixtures";
 import { RememberDialog } from "./RememberDialog";
 
 const row = txn({
@@ -1921,6 +1921,279 @@ describe("a recurring bill's schedule", () => {
       expect(patched?.schedule).toEqual({
         frequency: "quarterly",
         due_month: 2,
+      }),
+    );
+  });
+});
+
+describe("linking a recurring bill to its payment", () => {
+  const payment = billPayment();
+  const linkMode = (row: Txn = payment) => ({
+    kind: "link" as const,
+    bill: BILL,
+    row,
+  });
+  function captureLink(
+    answer: () => Response = () => HttpResponse.json(linkOut()),
+  ) {
+    const box: { body?: Record<string, unknown>; path?: string } = {};
+    server.use(
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+      http.post("/api/v1/rules/bills/:id/link", async ({ request, params }) => {
+        box.body = (await request.json()) as Record<string, unknown>;
+        box.path = String(params.id);
+        return answer();
+      }),
+    );
+    return box;
+  }
+
+  test("link mode is titled for the bill, prefilled, and shows only what a link uses", async () => {
+    captureLink();
+    renderDialog(linkMode());
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create rule for Car insurance",
+    });
+    expect(
+      within(dialog).getByText(
+        "Payments that match count as Car insurance from now on.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText("Matches when the description contains"),
+    ).toHaveValue("insurer example sa");
+    expect(within(dialog).getByLabelText("Name (optional)")).toHaveValue(
+      "Car insurance",
+    );
+    // A link matches text only, is always recurring, and has exactly one category.
+    expect(within(dialog).queryByLabelText("Amount")).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: /use this entry/i }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("switch", { name: "Recurring bill" }),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Offer another category" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("radio", { name: "Every year" }),
+    ).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: "March" })).toBeChecked();
+    // Expense categories only: no income, Transfer or Exclude.
+    await within(dialog).findByRole("option", { name: "🍽️ Food" });
+    const options = within(
+      within(dialog).getByLabelText("Category"),
+    ).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Choose a category",
+      "🍽️ Food",
+      "🏠 Rent",
+      "❤️‍🩹 Health",
+      "🩺 Child health",
+    ]);
+  });
+
+  test("an uncategorised payment asks for the category on Save, then links it", async () => {
+    const box = captureLink();
+    const user = renderDialog(linkMode());
+    await user.click(await screen.findByRole("button", { name: "Save rule" }));
+    const category = screen.getByLabelText("Category");
+    expect(
+      await screen.findByText("Choose the bill's category."),
+    ).toBeVisible();
+    expect(category).toHaveFocus();
+    expect(box.body).toBeUndefined();
+    await user.selectOptions(category, "c-health");
+    expect(screen.queryByText("Choose the bill's category.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(box.body).toEqual({
+        transaction_id: "t-ins",
+        rule_id: null,
+        pattern: "insurer example sa",
+        category_ids: ["c-health"],
+        label: "Car insurance",
+        schedule: { frequency: "yearly", due_month: 3 },
+        month_shift: { months_earlier: 0, next_month_from_day: null },
+        apply: true,
+      }),
+    );
+    expect(box.path).toBe("b-car");
+    expect(
+      await screen.findByText("Linked to Car insurance"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  test("a payment already in an expense category starts with it", async () => {
+    const box = captureLink();
+    const user = renderDialog(
+      linkMode(
+        billPayment({ classification: "categorised", category_id: "c-rent" }),
+      ),
+    );
+    const category = await screen.findByLabelText("Category");
+    await waitFor(() => expect(category).toHaveValue("c-rent"));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(box.body?.category_ids).toEqual(["c-rent"]));
+  });
+
+  test("a pattern the payment doesn't contain is named when left, and stops the save", async () => {
+    const box = captureLink();
+    const user = renderDialog(
+      linkMode(
+        billPayment({ classification: "categorised", category_id: "c-health" }),
+      ),
+    );
+    const pattern = await screen.findByLabelText(
+      "Matches when the description contains",
+    );
+    await user.clear(pattern);
+    await user.type(pattern, "insurer other");
+    expect(screen.queryByText(/doesn't contain these words/)).toBeNull();
+    await user.tab();
+    const message =
+      "This payment doesn't contain these words. Keep words from “insurer example sa”.";
+    expect(await screen.findByText(message)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(pattern).toHaveFocus();
+    expect(box.body).toBeUndefined();
+    await user.clear(pattern);
+    await user.type(pattern, "insurer example");
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  test("the server's refusal of the pattern shows on the field, not in an alert", async () => {
+    captureLink(() =>
+      problem(422, "unprocessable", "The pattern doesn't match this payment"),
+    );
+    const user = renderDialog(
+      linkMode(
+        billPayment({ classification: "categorised", category_id: "c-health" }),
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "Save rule" }));
+    expect(
+      await screen.findByText(
+        "This payment doesn't contain these words. Keep words from “insurer example sa”.",
+      ),
+    ).toBeVisible();
+    // The field's own error is the only alert: nothing in the dialog's error box.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /doesn't contain these words/,
+    );
+    expect(
+      screen.getByLabelText("Matches when the description contains"),
+    ).toHaveFocus();
+  });
+
+  test("a bill already linked shows the server's message in the dialog's alert", async () => {
+    captureLink(() =>
+      problem(409, "conflict", "Already the recurring bill Car insurance"),
+    );
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TestProviders>
+        <RememberDialog
+          open
+          onClose={onClose}
+          month="2026-03"
+          mode={linkMode(
+            billPayment({
+              classification: "categorised",
+              category_id: "c-health",
+            }),
+          )}
+        />
+      </TestProviders>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Save rule" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Already the recurring bill Car insurance",
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("a link with no snapshot to undo says so with no Undo", async () => {
+    captureLink(() => HttpResponse.json(linkOut({ undo: null })));
+    const user = renderDialog(
+      linkMode(
+        billPayment({ classification: "categorised", category_id: "c-health" }),
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "Save rule" }));
+    expect(
+      await screen.findByText("Linked to Car insurance"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("the toast counts the other entries the rule took", async () => {
+    captureLink(() =>
+      HttpResponse.json(linkOut({ applied_ids: ["t-ins", "t-a", "t-b"] })),
+    );
+    const user = renderDialog(
+      linkMode(
+        billPayment({ classification: "categorised", category_id: "c-health" }),
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "Save rule" }));
+    expect(
+      await screen.findByText(
+        "Linked to Car insurance · applied to 2 other entries",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("merge mode edits the rule that categorised the payment, with the bill's name and schedule", async () => {
+    const box = captureLink();
+    const rule: Rule = {
+      ...savedRule,
+      id: "r-ins",
+      pattern: "insurer example",
+      category_ids: ["c-health"],
+      label: "Insurer",
+      month_shift: { months_earlier: 1, next_month_from_day: null },
+    };
+    const user = renderDialog({
+      kind: "merge",
+      bill: BILL,
+      rule,
+      row: billPayment({
+        classification: "categorised",
+        category_id: "c-health",
+        triage_source: "rule",
+        rule: { id: "r-ins", pattern: "insurer example", label: "Insurer" },
+      }),
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit rule for Car insurance",
+    });
+    expect(
+      within(dialog).getByText(
+        "The rule “Insurer” already categorises this payment. Saving makes it Car insurance.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText("Matches when the description contains"),
+    ).toHaveValue("insurer example");
+    expect(within(dialog).getByLabelText("Name (optional)")).toHaveValue(
+      "Car insurance",
+    );
+    expect(within(dialog).getByLabelText("Counts in")).toHaveValue("earlier");
+    await user.click(within(dialog).getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(box.body).toMatchObject({
+        transaction_id: "t-ins",
+        rule_id: "r-ins",
+        pattern: "insurer example",
+        category_ids: ["c-health"],
+        label: "Car insurance",
+        schedule: { frequency: "yearly", due_month: 3 },
+        month_shift: { months_earlier: 1, next_month_from_day: null },
       }),
     );
   });

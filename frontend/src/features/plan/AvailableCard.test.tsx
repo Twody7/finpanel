@@ -1,6 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { formatMoney } from "@/shared/format";
 import { http, HttpResponse, server } from "@/test/server";
+import { billPayment, linkOut } from "@/features/expenses/fixtures";
 import { planFixture } from "./fixtures";
 import { renderPlan } from "./testing";
 
@@ -287,7 +288,7 @@ test("a paid bill shows what was paid and cannot be edited", async () => {
   expect(within(region).getByText(/0 to come · 1 paid/i)).toBeInTheDocument();
 });
 
-test("with no bills it points to the rules", async () => {
+test("with no bills due it says so and points to Admin's Monthly plan", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>
       HttpResponse.json(planFixture({ bills: [] })),
@@ -295,9 +296,10 @@ test("with no bills it points to the rules", async () => {
   );
   renderPlan();
   const region = await card();
+  expect(within(region).getByText(/^No bills due this month\./)).toBeVisible();
   expect(
-    within(region).getByRole("link", { name: /expenses → rules/i }),
-  ).toHaveAttribute("href", "/expenses/rules");
+    within(region).getByRole("link", { name: "Admin → Monthly plan" }),
+  ).toHaveAttribute("href", "/admin/plan");
 });
 
 test("one-off amounts are added with a name and an amount", async () => {
@@ -514,4 +516,202 @@ test("two unnamed bills on one text are told apart by their amounts", async () =
     expect(within(region).getByRole("checkbox", { name })).toBeInTheDocument();
     expect(within(region).getByText(name)).toBeInTheDocument();
   }
+});
+
+describe("bills with a schedule, and linking a payment", () => {
+  const scheduled = (o: Partial<ReturnType<typeof bill>> = {}) => ({
+    ...bill(),
+    rule_id: "b-car",
+    label: "Car insurance",
+    category_id: null,
+    estimate: "480.00",
+    amount: "480.00",
+    months: 0,
+    schedule: { frequency: "yearly" as const, due_month: 3 },
+    planned: true,
+    basis: "entered" as const,
+    ...o,
+  });
+  const PLANNED = {
+    id: "b-car",
+    label: "Car insurance",
+    amount: "480.00",
+    currency: "EUR",
+    schedule: { frequency: "yearly", due_month: 3 },
+  };
+  const withBills = (bills: ReturnType<typeof bill>[], o = {}) =>
+    server.use(
+      http.get("/api/v1/plan/:month", () =>
+        HttpResponse.json(planFixture({ bills, ...o })),
+      ),
+    );
+  const PAYMENT = billPayment({
+    effective_date: "2026-10-12",
+    booking_date: "2026-10-12",
+    counts_in_month: "2026-10",
+  });
+  const confirmed = {
+    status: "planned" as const,
+    transfers: confirmedTransfers(),
+  };
+
+  test("a scheduled bill says when it's due and what its estimate rests on", async () => {
+    withBills([
+      bill(),
+      scheduled({ planned: false, basis: "last_payment", months: 1 }),
+      scheduled({
+        rule_id: "b-tax",
+        label: "Quarterly tax",
+        schedule: { frequency: "quarterly", due_month: 2 },
+        planned: false,
+        basis: "entered",
+      }),
+    ]);
+    renderPlan();
+    const region = await card();
+    expect(
+      within(region).getByText("Every year · March · Estimate: last payment"),
+    ).toBeInTheDocument();
+    expect(
+      within(region).getByText(
+        "Every 3 months · Feb, May, Aug, Nov · Amount you entered",
+      ),
+    ).toBeInTheDocument();
+    // A monthly bill reads as it always has.
+    expect(
+      within(region).getByText("Estimate, based on 6 months"),
+    ).toBeInTheDocument();
+  });
+
+  test("a bill added by hand offers Link payment, under its name", async () => {
+    server.use(
+      http.get("/api/v1/rules/bills", () => HttpResponse.json([PLANNED])),
+    );
+    withBills([bill(), scheduled()]);
+    renderPlan();
+    const region = await card();
+    const button = await within(region).findByRole("button", {
+      name: "Link payment to Car insurance",
+    });
+    expect(button).toHaveTextContent("Link payment");
+    expect(
+      within(region).getAllByRole("button", { name: /link payment/i }),
+    ).toHaveLength(1);
+  });
+
+  test("a confirmed plan still offers Link payment on its read-only line", async () => {
+    server.use(
+      http.get("/api/v1/rules/bills", () => HttpResponse.json([PLANNED])),
+    );
+    withBills([scheduled()], confirmed);
+    renderPlan();
+    const region = await card();
+    expect(within(region).queryByRole("textbox")).toBeNull();
+    expect(
+      await within(region).findByRole("button", {
+        name: "Link payment to Car insurance",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a bill linked since the plan was confirmed has no Link payment", async () => {
+    // The frozen line still says planned; the bill is no longer one added by hand.
+    withBills([scheduled()], confirmed);
+    renderPlan();
+    const region = await card();
+    await within(region).findByText("Car insurance");
+    await waitFor(() =>
+      expect(
+        within(region).queryByRole("button", { name: /link payment/i }),
+      ).toBeNull(),
+    );
+  });
+
+  test("Link payment opens the month's payments for that bill", async () => {
+    server.use(
+      http.get("/api/v1/rules/bills", () => HttpResponse.json([PLANNED])),
+      http.get("/api/v1/rules/bills/:id/candidates", () =>
+        HttpResponse.json([]),
+      ),
+    );
+    withBills([scheduled()]);
+    const { user } = renderPlan();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Link payment to Car insurance",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Link payment to Car insurance",
+    });
+    expect(
+      await within(dialog).findByText("No money out in October yet."),
+    ).toBeVisible();
+  });
+
+  test("a finished link closes both dialogs, says so and moves focus to the bills heading", async () => {
+    let posted = false;
+    server.use(
+      http.get("/api/v1/rules/bills", () =>
+        HttpResponse.json(posted ? [] : [PLANNED]),
+      ),
+      http.get("/api/v1/rules/bills/:id/candidates", () =>
+        HttpResponse.json([
+          {
+            ...PAYMENT,
+            classification: "categorised",
+            category_id: "c-health",
+          },
+        ]),
+      ),
+      http.post("/api/v1/rules/preview", () =>
+        HttpResponse.json({
+          pattern: "insurer example sa",
+          matches: 1,
+          unsorted_in_month: 0,
+          samples: [],
+          already_sorted: 0,
+          already_sorted_samples: [],
+          overlaps: [],
+          moves_month: 0,
+          adoptable: [],
+          adoptable_ids: [],
+          adoptable_total: 0,
+        }),
+      ),
+      http.post("/api/v1/rules/bills/:id/link", () => {
+        posted = true;
+        return HttpResponse.json(linkOut());
+      }),
+    );
+    withBills([scheduled()]);
+    const { user } = renderPlan();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Link payment to Car insurance",
+      }),
+    );
+    const picker = await screen.findByRole("dialog", {
+      name: "Link payment to Car insurance",
+    });
+    await user.click(
+      await within(picker).findByRole("button", { name: /INSURER EXAMPLE SA/ }),
+    );
+    const rule = await screen.findByRole("dialog", {
+      name: "Create rule for Car insurance",
+    });
+    await user.click(within(rule).getByRole("button", { name: "Save rule" }));
+    expect(
+      await screen.findByText("Linked to Car insurance"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("heading", { name: "Bills this month" }),
+    ).toHaveFocus();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /link payment/i }),
+      ).toBeNull(),
+    );
+  });
 });

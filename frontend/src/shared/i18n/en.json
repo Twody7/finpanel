@@ -2241,7 +2241,17 @@
       "savedTook_one": "Rule saved · took over {{count}} entry you categorised by hand",
       "savedTook_other": "Rule saved · took over {{count}} entries you categorised by hand",
       "tookOver_one": "took over {{count}} entry you categorised by hand",
-      "tookOver_other": "took over {{count}} entries you categorised by hand"
+      "tookOver_other": "took over {{count}} entries you categorised by hand",
+      "linkTitle": "Create rule for {{bill}}",
+      "linkIntro": "Payments that match count as {{bill}} from now on.",
+      "mergeTitle": "Edit rule for {{bill}}",
+      "mergeIntro": "The rule “{{rule}}” already categorises this payment. Saving makes it {{bill}}.",
+      "chooseCategory": "Choose a category",
+      "categoryMissing": "Choose the bill's category.",
+      "notInPayment": "This payment doesn't contain these words. Keep words from “{{text}}”.",
+      "linked": "Linked to {{bill}}",
+      "linkedApplied_one": "Linked to {{bill}} · applied to {{count}} other entry",
+      "linkedApplied_other": "Linked to {{bill}} · applied to {{count}} other entries"
     },
     "search": {
       "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
@@ -2356,6 +2366,8 @@
     "estimate_other": "Estimate, based on {{count}} months",
     "noHistory": "No history yet: enter what you expect",
     "yourAmount": "Your amount · estimate {{amount}}",
+    "estimateLast": "Estimate: last payment",
+    "entered": "Amount you entered",
     "amountLabel": "{{label}} amount",
     "useEstimate": "Use the estimate for {{label}}",
     "amountInvalid": "Enter an amount like 2000 or 2000.50.",
@@ -2403,7 +2415,9 @@
       "count": "{{toCome}} to come · {{paid}} paid",
       "paid": "Paid · already out of the balance",
       "notExpected": "Not expected this month",
-      "empty": "No recurring bills yet. Mark a rule as recurring in <link>Expenses → Rules</link> to count it here."
+      "empty": "No bills due this month. Add or schedule recurring bills in <link>Admin → Monthly plan</link>.",
+      "link": "Link payment",
+      "linkLabel": "Link payment to {{name}}"
     },
     "oneOffs": {
       "title": "One-off amounts",
@@ -2542,6 +2556,15 @@
       "deleteBody": "It stops counting in the Monthly plan. Plans already confirmed keep it.",
       "deleteConfirm": "Delete bill",
       "deleted": "Deleted {{name}}"
+    },
+    "link": {
+      "title": "Link payment to {{name}}",
+      "intro": "Money out in {{month}}, closest to {{amount}} first.",
+      "listLabel": "Payments in {{month}}",
+      "notListed": "Not listed? Link it from the entry's ⋯ menu in Expenses.",
+      "empty": "No money out in {{month}} yet.",
+      "emptyHint": "Link the bill once its payment arrives.",
+      "loadError": "Couldn't load {{month}}'s payments"
     }
   },
   "investments": {
