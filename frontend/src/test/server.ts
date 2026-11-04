@@ -113,6 +113,7 @@ export const handlers = [
     }),
   ),
   http.get("/api/v1/rules", () => HttpResponse.json([])),
+  http.get("/api/v1/rules/bills", () => HttpResponse.json([])),
   http.get("/api/v1/categories", () => HttpResponse.json(CATEGORIES)),
   http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
   // Monthly plan defaults, so Home and Admin never hit an unhandled request. `current` and

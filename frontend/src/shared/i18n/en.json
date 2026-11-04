@@ -2151,6 +2151,16 @@
       "noneBody": "Import monthly totals from a spreadsheet to fill in months your bank connection doesn’t cover.",
       "orientation": "Layout"
     },
+    "schedule": {
+      "howOften": "How often",
+      "monthly": "Every month",
+      "quarterly": "Every 3 months",
+      "yearly": "Every year",
+      "dueIn": "Due in",
+      "alsoDue": "Also due in {{months}}.",
+      "pickMonth": "Pick the month it's due.",
+      "summary": "{{frequency}} · {{months}}"
+    },
     "remember": {
       "title": "New rule",
       "editTitle": "Edit rule",
