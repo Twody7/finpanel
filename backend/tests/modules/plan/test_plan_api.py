@@ -10,10 +10,20 @@ from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.service import list_accounts
+from finpanel.modules.expenses import rules
+from finpanel.modules.expenses.schemas import PlannedBillIn, RuleIn, Schedule
 from finpanel.modules.household.models import Household
 from finpanel.modules.plan import months
 from finpanel.modules.plan.models import MonthlyPlan, PlanTransfer
-from tests.modules.plan.conftest import add_tx, balance, bank_account, committed, csrf, role
+from tests.modules.plan.conftest import (
+    add_tx,
+    balance,
+    bank_account,
+    category,
+    committed,
+    csrf,
+    role,
+)
 
 THIS = months.text(months.of(date.today()))
 LAST = months.text(months.add(months.of(date.today()), -1))
@@ -209,3 +219,137 @@ async def test_a_confirmed_plan_keeps_the_lines_it_was_frozen_with(
     assert view["status"] == "planned" and view["rounding_step"] == "10"
     assert _amounts(view) == old
     assert view["breakdown"] == {**confirmed["breakdown"], "remainder": "23.69"}
+
+
+async def _bill_rule(
+    app: FastAPI,
+    household: Household,
+    pattern: str,
+    name: str,
+    amount: str,
+    on: date,
+    **fields: object,
+) -> None:
+    async with committed(app) as s:
+        joint = (await list_accounts(s, household.id))[0].account
+        cat = await category(s, household, name)
+        await add_tx(s, joint, amount, on, counterparty=pattern.upper(), remittance="B")
+        await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern=pattern,
+                action="categorise",
+                category_ids=[cat],
+                is_recurring=True,
+                **fields,  # type: ignore[arg-type]
+            ),
+        )
+
+
+async def test_the_plan_lists_a_bill_only_in_a_month_it_is_due(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    this = months.first(THIS)
+    last_payment = months.add(this, -3)
+    await _bill_rule(
+        app,
+        household,
+        "quarterly tax",
+        "Tax",
+        "-310",
+        last_payment.replace(day=5),
+        schedule=Schedule(frequency="quarterly", due_month=this.month),
+    )
+    due = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    (bill,) = due["bills"]
+    assert Decimal(bill["amount"]) == Decimal("310") and bill["label"] == "quarterly tax"
+    assert Decimal(due["breakdown"]["bills_to_come"]) == Decimal("310")
+    off = (await logged_in.get(f"/api/v1/plan/{LAST}")).json()
+    assert off["bills"] == []
+    assert Decimal(off["breakdown"]["bills_to_come"]) == Decimal("0")
+
+
+async def test_a_month_with_monthly_bills_only_reads_as_before(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    this = months.first(THIS)
+    await _bill_rule(
+        app, household, "volt co", "Power", "-60", months.add(this, -3).replace(day=10)
+    )
+    for back in (2, 1):
+        await _more(app, household, "VOLT CO", months.add(this, -back))
+    view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    (bill,) = view["bills"]
+    assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert bill["planned"] is False
+    assert (Decimal(bill["estimate"]), bill["months"], bill["paid"]) == (Decimal("60"), 3, False)
+    assert Decimal(view["breakdown"]["bills_to_come"]) == Decimal("60")
+    assert Decimal(view["breakdown"]["available"]) == Decimal("1340")
+
+
+async def _more(app: FastAPI, household: Household, counterparty: str, month: date) -> None:
+    async with committed(app) as s:
+        joint = (await list_accounts(s, household.id))[0].account
+        await add_tx(
+            s, joint, "-60", month.replace(day=10), counterparty=counterparty, remittance="B"
+        )
+        await rules.apply_rules(s, household.id)
+
+
+async def test_a_plan_frozen_before_schedules_still_loads(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    this = months.first(THIS)
+    await _bill_rule(
+        app, household, "volt co", "Power", "-60", months.add(this, -1).replace(day=10)
+    )
+    h = await csrf(logged_in)
+    confirmed = await logged_in.post(
+        f"/api/v1/plan/{THIS}/confirm", headers=h, json={"acknowledge_open_previous": True}
+    )
+    assert confirmed.status_code == 200, confirmed.json()
+    async with committed(app) as s:
+        plan = (await s.execute(select(MonthlyPlan))).scalar_one()
+        frozen = dict(plan.frozen or {})
+        frozen["bills"] = [
+            {k: v for k, v in b.items() if k not in ("schedule", "planned")}
+            for b in frozen["bills"]
+        ]
+        plan.frozen = frozen
+    view = await logged_in.get(f"/api/v1/plan/{THIS}")
+    assert view.status_code == 200
+    (bill,) = view.json()["bills"]
+    assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert bill["planned"] is False
+
+
+async def test_an_override_on_a_bill_added_by_hand_works(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    async with committed(app) as s:
+        planned = await rules.create_planned_bill(
+            s,
+            household.id,
+            household.id,
+            PlannedBillIn(label="Car insurance", amount=Decimal("480")),
+        )
+    h = await csrf(logged_in)
+    put = await logged_in.put(
+        f"/api/v1/plan/{THIS}/lines/{planned.id}",
+        headers=h,
+        json={"amount": "500", "included": True},
+    )
+    assert put.status_code == 200, put.json()
+    (bill,) = put.json()["bills"]
+    assert (bill["overridden"], Decimal(bill["amount"]), bill["planned"]) == (
+        True,
+        Decimal("500"),
+        True,
+    )
+    assert bill["category_id"] is None

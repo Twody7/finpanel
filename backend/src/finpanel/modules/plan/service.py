@@ -106,6 +106,7 @@ class _Live:
 
 def _income(e: expenses.Expectation, o: PlanLine | None) -> IncomeLineOut:
     overridden = o is not None and o.amount is not None
+    assert e.category_id is not None  # an income comes from a rule with a category
     return IncomeLineOut(
         rule_id=e.rule_id,
         label=e.label,
@@ -129,6 +130,8 @@ def _bill(e: expenses.Expectation, o: PlanLine | None) -> BillLineOut:
         label=e.label,
         named=e.named,
         rule_amount=e.rule_amount,
+        schedule=e.schedule,
+        planned=e.planned,
         category_id=e.category_id,
         estimate=e.estimate,
         months=e.months,
@@ -163,7 +166,9 @@ async def _live(
     )
     lines = await _lines(session, plan)
     overrides = {ln.rule_id: ln for ln in lines if ln.rule_id is not None}
-    expected = await expenses.recurring_expectations(session, household_id, month)
+    expected = [
+        e for e in await expenses.recurring_expectations(session, household_id, month) if e.due
+    ]
     incomes = [_income(e, overrides.get(e.rule_id)) for e in expected if e.kind == "income"]
     bills = [_bill(e, overrides.get(e.rule_id)) for e in expected if e.kind == "bill"]
     one_offs = [
@@ -572,7 +577,7 @@ async def set_line(
 ) -> None:
     plan = await _editable(session, household_id, month, ctx)
     expected = await expenses.recurring_expectations(session, household_id, month)
-    e = next((x for x in expected if x.rule_id == rule_id), None)
+    e = next((x for x in expected if x.rule_id == rule_id and x.due), None)
     if e is None:
         raise NotFound("No recurring income or bill comes from that rule")
     line = (
