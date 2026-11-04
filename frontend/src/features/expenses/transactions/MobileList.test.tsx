@@ -759,7 +759,7 @@ test("the sheet offers Link to recurring bill first, and it opens the chooser", 
   ).toBeInTheDocument();
 });
 
-test("the sheet has no Link to recurring bill without a bill, or on a pending row", async () => {
+test("the sheet has no Link to recurring bill without a bill", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   await user.click(
     await screen.findByRole("button", { name: /Corner Grocer/ }),
@@ -767,5 +767,22 @@ test("the sheet has no Link to recurring bill without a bill, or on a pending ro
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
   expect(
     within(sheet).queryByRole("button", { name: "Link to recurring bill" }),
+  ).toBeNull();
+});
+
+test("a pending row's sheet has no Link to recurring bill, even with a bill", async () => {
+  server.use(http.get("/api/v1/rules/bills", () => HttpResponse.json([BILL])));
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  // A booked row's sheet offers it: the bills are read.
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
+  const booked = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  await within(booked).findByRole("button", { name: "Link to recurring bill" });
+  await user.click(within(booked).getByRole("button", { name: "Close" }));
+  await user.click(await screen.findByRole("button", { name: /Café Central/ }));
+  const pending = await screen.findByRole("dialog", { name: "Café Central" });
+  expect(
+    within(pending).queryByRole("button", { name: "Link to recurring bill" }),
   ).toBeNull();
 });
