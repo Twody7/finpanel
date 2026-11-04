@@ -118,7 +118,8 @@ async def link(
     bill_id: uuid.UUID,
     body: BillLinkIn,
 ) -> BillLinkOut:
-    bill = await rules.planned_bill(session, household_id, bill_id)
+    # Locked as an undo locks it, so a second link of the same bill waits for the first.
+    bill = await rules.planned_bill(session, household_id, bill_id, for_update=True)
     found = await tx.rows_by_ids(session, household_id, [body.transaction_id])
     if not found:
         raise NotFound("Transaction not found")
@@ -132,6 +133,12 @@ async def link(
     ):
         # Else the rule would let go of it at its next save.
         raise Unprocessable("The pattern doesn't match this payment")
+    if body.rule_id is None and entry.rule_id is not None:
+        # A rule sorted it: the bill goes into that rule, or not at all.
+        sorter = await session.get(CategorisationRule, entry.rule_id)
+        if sorter is not None and sorter.is_recurring:
+            raise Conflict(f"Already the recurring bill {sorter.label or sorter.pattern}")
+        raise Unprocessable("This payment is categorised by a rule: link it into that rule")
     target = (
         await _merge_target(session, household_id, bill, entry, body.rule_id)
         if body.rule_id is not None
@@ -174,11 +181,16 @@ async def link(
                 label=body.label if body.label is not None else bill.label,
                 schedule=body.schedule,
                 month_shift=body.month_shift,
+                # The bill's rule matches the text alone.
+                amount=None,
                 apply=body.apply,
                 adopt_ids=body.adopt_ids,
             ),
             changed=changed,
         )
+        # What the person entered stands until the first payment counts.
+        target.planned_amount = bill.planned_amount
+        target.planned_currency = bill.planned_currency
         await session.delete(bill)
         await session.flush()
         rule_id = target.id
@@ -243,8 +255,13 @@ async def unlink(
         raise Unprocessable("This is no link's undo")
     if merged is None:
         linked = await _locked(session, household_id, bill.id)
-        if linked is None or linked.pattern is None:
-            # Never linked here, or undone already.
+        if (
+            linked is None
+            or linked.pattern is None
+            or not linked.is_recurring
+            or linked.planned_amount is None
+        ):
+            # Never linked here, undone already, or a rule no bill went into.
             raise NotFound("Bill not found")
         target = linked
     else:
@@ -252,6 +269,18 @@ async def unlink(
         if found is None or found.pattern is None:
             raise NotFound("Rule not found")
         target = found
+        # The client carries the undo: it puts back only what a rule may hold.
+        if not merged.is_recurring and merged.schedule.frequency != "monthly":
+            raise Unprocessable("Only a recurring bill has a schedule")
+        await rules._checked_schedule(
+            session,
+            merged.schedule,
+            is_recurring=merged.is_recurring,
+            action=target.action,
+            category_ids=merged.category_ids,
+        )
+        assert merged.pattern is not None  # refused above
+        merged = merged.model_copy(update={"pattern": rules._pattern(merged.pattern)})
         again = await session.get(CategorisationRule, bill.id)
         if again is not None:
             if again.household_id != household_id:

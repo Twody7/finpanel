@@ -333,16 +333,16 @@ class RuleSnapshot(BaseModel):
 
     id: uuid.UUID
     # None for a bill added by hand.
-    pattern: str | None
-    label: str | None
+    pattern: Annotated[str, Field(max_length=200)] | None
+    label: RuleLabel
     is_recurring: bool
     enabled: bool
     schedule: Schedule
-    category_ids: list[uuid.UUID]
+    category_ids: list[uuid.UUID] = Field(max_length=9)
     month_shift: MonthShift
     amount: RuleAmount | None
-    planned_amount: Decimal | None
-    planned_currency: str | None
+    planned_amount: BillAmount | None
+    planned_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None
 
 
 # The most entries a link's undo carries; a link that changed more offers no Undo.

@@ -302,10 +302,14 @@ async def create_planned_bill(
 
 
 async def planned_bill(
-    session: AsyncSession, household_id: uuid.UUID, bill_id: uuid.UUID
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    bill_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> CategorisationRule:
-    """A bill added by hand and not linked yet, or 404."""
-    rule = await session.get(CategorisationRule, bill_id)
+    """A bill added by hand and not linked yet, or 404; locked with `for_update`."""
+    rule = await session.get(CategorisationRule, bill_id, with_for_update=for_update)
     if rule is None or rule.household_id != household_id or rule.pattern is not None:
         raise NotFound("Bill not found")
     return rule

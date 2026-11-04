@@ -794,7 +794,9 @@ async def test_undo_refuses_another_households_ids(
             RuleIn(pattern="corner grocer", action="categorise", category_ids=[cat]),
         )
     # The household is a singleton, so another household is one whose id is not ours: from
-    # there, our linked bill, our rule and our bill's id all belong to someone else.
+    # there, our linked bill and our rule belong to someone else. A merge's undo looks the rule
+    # up before the bill, so `stray` stops at the rule: the branch where the rule is found and
+    # the bill's id is another household's would need a second household, and is not covered.
     merge = {**undo, "merged_into": {**undo["bill"], "id": str(rule.id), "pattern": "x"}}
     stray = {
         **undo,
@@ -824,3 +826,194 @@ async def test_undo_refuses_another_households_ids(
     # Nothing was written: the bill is still linked and the entry still its.
     assert await _state(app, tx_id) == ("categorised", cat, "rule", uuid.UUID(bill))
     assert (await logged_in.get("/api/v1/rules/bills")).json() == []
+
+
+async def test_undo_puts_back_an_adopted_entry(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        cat = await category(s, household, "Insurance")
+        chosen = await add_tx(s, a, "-487.30", date(2027, 3, 4), counterparty=INSURER)
+        # Sorted by hand into the rule's own category: the month shift lets the rule adopt it.
+        adopted = await add_tx(
+            s,
+            a,
+            "-470.00",
+            date(2026, 3, 4),
+            counterparty=INSURER,
+            classification="categorised",
+            category_id=cat,
+            triage_source="manual",
+        )
+    r = await _link(
+        logged_in,
+        bill,
+        _body(chosen.id, cat, month_shift={"months_earlier": 1}, adopt_ids=[str(adopted.id)]),
+    )
+    assert r.status_code == 200, r.json()
+    assert await _state(app, adopted.id) == ("categorised", cat, "rule", uuid.UUID(bill))
+    assert await _months(app, adopted.id) == (date(2026, 2, 1), "rule", None, None)
+
+    assert (await _unlink(logged_in, r.json()["undo"])).status_code == 204
+    assert await _state(app, adopted.id) == ("categorised", cat, "manual", None)
+    assert await _months(app, adopted.id) == (None, None, None, None)
+
+
+async def test_undo_refuses_a_label_too_long(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    undo = (await _link(logged_in, bill, _body(tx_id, cat))).json()["undo"]
+    r = await _unlink(logged_in, {**undo, "bill": {**undo["bill"], "label": "x" * 81}})
+    assert r.status_code == 422
+    assert await _state(app, tx_id) == ("categorised", cat, "rule", uuid.UUID(bill))
+
+
+async def test_undo_refuses_a_schedule_on_a_rule_that_is_no_bill(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="insurer example", action="categorise", category_ids=[cat]),
+        )
+    undo = (await _link(logged_in, bill, _body(tx_id, cat, rule_id=str(rule.id)))).json()["undo"]
+    forged = {
+        **undo,
+        "merged_into": {
+            **undo["merged_into"],
+            "schedule": {"frequency": "yearly", "due_month": 3},
+        },
+    }
+    r = await _unlink(logged_in, forged)
+    assert r.status_code == 422
+    (still,) = (await logged_in.get("/api/v1/rules")).json()
+    assert (still["is_recurring"], still["label"]) == (True, "Car insurance")
+
+
+async def test_undo_of_a_link_needs_a_linked_bill(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    undo = (await _link(logged_in, bill, _body(tx_id, cat))).json()["undo"]
+    async with committed(app) as s:
+        food = await category(s, household, "Food")
+        ordinary, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="corner grocer", action="categorise", category_ids=[food]),
+        )
+    before = (await logged_in.get("/api/v1/rules")).json()
+    r = await _unlink(logged_in, {**undo, "bill": {**undo["bill"], "id": str(ordinary.id)}})
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Bill not found"
+    assert (await logged_in.get("/api/v1/rules")).json() == before
+
+
+async def test_a_payment_another_recurring_bill_sorted_is_refused_without_a_merge(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern="insurer",
+                action="categorise",
+                category_ids=[cat],
+                is_recurring=True,
+                label="Home cover",
+            ),
+        )
+    r = await _link(logged_in, bill, _body(tx_id, cat))
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Already the recurring bill Home cover"
+    assert len((await logged_in.get("/api/v1/rules/bills")).json()) == 1
+
+
+async def test_a_payment_a_rule_sorted_links_only_into_that_rule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="insurer", action="categorise", category_ids=[cat]),
+        )
+    r = await _link(logged_in, bill, _body(tx_id, cat))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "This payment is categorised by a rule: link it into that rule"
+    assert await _state(app, tx_id) == ("categorised", cat, "rule", rule.id)
+    assert len((await logged_in.get("/api/v1/rules/bills")).json()) == 1
+
+
+async def test_a_merge_drops_the_rules_exact_amount_until_undone(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern="insurer example",
+                action="categorise",
+                category_ids=[cat],
+                amount={"value": "-487.30", "currency": household.base_currency},
+            ),
+        )
+    assert (await _state(app, tx_id))[3] == rule.id
+    r = await _link(logged_in, bill, _body(tx_id, cat, rule_id=str(rule.id)))
+    assert r.status_code == 200, r.json()
+    assert r.json()["saved"]["rule"]["amount"] is None
+    (merged,) = (await logged_in.get("/api/v1/rules")).json()
+    assert merged["amount"] is None
+
+    assert (await _unlink(logged_in, r.json()["undo"])).status_code == 204
+    (back,) = (await logged_in.get("/api/v1/rules")).json()
+    assert Decimal(back["amount"]["value"]) == Decimal("-487.30")
+    assert back["amount"]["currency"] == household.base_currency
+
+
+async def test_a_merge_keeps_the_bills_planned_amount_until_undone(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="insurer example", action="categorise", category_ids=[cat]),
+        )
+    r = await _link(logged_in, bill, _body(tx_id, cat, rule_id=str(rule.id)))
+    assert r.status_code == 200, r.json()
+    async with committed(app) as s:
+        # March 2026 is due and before the first payment: the bill's own amount stands.
+        (before_paid,) = await service.recurring_expectations(s, household.id, date(2026, 3, 1))
+        assert (before_paid.rule_id, before_paid.basis) == (rule.id, "entered")
+        assert before_paid.estimate == Decimal("480.00")
+
+    assert (await _unlink(logged_in, r.json()["undo"])).status_code == 204
+    async with committed(app) as s:
+        row = await s.get(CategorisationRule, rule.id)
+        assert row is not None
+        assert (row.planned_amount, row.planned_currency) == (None, None)
