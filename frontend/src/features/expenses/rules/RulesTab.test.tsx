@@ -11,6 +11,7 @@ const rule = (o: Record<string, unknown> = {}) => ({
   action: "categorise",
   category_ids: ["c-food"],
   month_shift: { months_earlier: 0, next_month_from_day: null },
+  schedule: { frequency: "monthly", due_month: null },
   is_recurring: false,
   enabled: true,
   paused: false,
@@ -322,4 +323,48 @@ test("two rules on one text sit together, the one for any amount first, told apa
       name: `More actions for streamly at ${minus999}`,
     }),
   ).toBeInTheDocument();
+});
+
+test("the Recurring column shows the schedule on two lines, and a monthly rule as before", async () => {
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([
+        rule({ id: "r1", pattern: "monthly one", is_recurring: true }),
+        rule({
+          id: "r2",
+          pattern: "quarterly one",
+          is_recurring: true,
+          schedule: { frequency: "quarterly", due_month: 2 },
+        }),
+        rule({
+          id: "r3",
+          pattern: "yearly one",
+          is_recurring: true,
+          schedule: { frequency: "yearly", due_month: 3 },
+        }),
+        rule({
+          id: "r4",
+          pattern: "plain",
+          schedule: { frequency: "monthly", due_month: null },
+        }),
+      ]),
+    ),
+  );
+  renderExpenses("/expenses/rules?month=2026-09");
+  const table = await screen.findByRole("table", { name: "Rules" });
+  await within(table).findByText("Every 3 months");
+  const rows = within(table).getAllByRole("row");
+  const cell = (pattern: string) =>
+    rows.find((r) => within(r).queryByText(pattern))!;
+  expect(
+    within(cell("quarterly one")).getByText("Every 3 months"),
+  ).toBeVisible();
+  expect(
+    within(cell("quarterly one")).getByText("Feb, May, Aug, Nov"),
+  ).toBeVisible();
+  expect(within(cell("yearly one")).getByText("Every year")).toBeVisible();
+  expect(within(cell("yearly one")).getByText("Mar")).toBeVisible();
+  expect(within(cell("monthly one")).getByText("Recurring")).toBeVisible();
+  expect(within(cell("monthly one")).queryByText(/Every/)).toBeNull();
+  expect(within(cell("plain")).queryByText("Recurring")).toBeNull();
 });

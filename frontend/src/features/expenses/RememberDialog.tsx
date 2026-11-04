@@ -31,6 +31,13 @@ import {
 } from "./api";
 import { matchText } from "./normalise";
 import { ruleAmount, ruleName } from "./rules/ruleName";
+import {
+  MONTHLY_DRAFT,
+  toDraft,
+  toSchedule,
+  type ScheduleDraft,
+} from "./rules/schedule";
+import { ScheduleFields } from "./rules/ScheduleFields";
 import { useRuleMutations } from "./rules/useRuleMutations";
 import { useDebounced } from "./useDebounced";
 
@@ -79,6 +86,7 @@ function initial(mode: RememberMode): {
   action: Action;
   categoryIds: string[];
   recurring: boolean;
+  schedule: ScheduleDraft;
   shiftKind: ShiftKind;
   earlier: string;
   day: string;
@@ -108,6 +116,7 @@ function initial(mode: RememberMode): {
             ]
           : [],
       recurring: mode.rule.is_recurring,
+      schedule: toDraft(mode.rule.schedule),
       label: mode.rule.label ?? "",
       ...(mode.rule.amount
         ? amountParts(mode.rule.amount.value)
@@ -124,6 +133,7 @@ function initial(mode: RememberMode): {
     action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
+    schedule: MONTHLY_DRAFT,
     shiftKind: "own",
     earlier: DEFAULT_EARLIER,
     day: DEFAULT_DAY,
@@ -195,12 +205,18 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const toast = useToast();
   const navigate = useNavigateFn();
   const words = displayLocale(i18n.language, useLocale());
-  const categories = (useCategories().data ?? []).filter((c) => !c.archived_at);
+  const allCategories = useCategories().data ?? [];
+  const categories = allCategories.filter((c) => !c.archived_at);
   const [start] = useState(() => initial(mode));
   const [pattern, setPattern] = useState(start.pattern);
   const [action, setAction] = useState<Action>(start.action);
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
   const [recurring, setRecurring] = useState(start.recurring);
+  // The schedule draft survives the controls hiding (Recurring off, another category), so it
+  // comes back with them; what is sent follows `scheduleShown`.
+  const [schedule, setSchedule] = useState(start.schedule);
+  const [scheduleChecked, setScheduleChecked] = useState(false);
+  const scheduleRef = useRef<HTMLDivElement>(null);
   const [shiftKind, setShiftKind] = useState<ShiftKind>(start.shiftKind);
   // One value per choice, so switching back and forth keeps what was typed.
   const [earlier, setEarlier] = useState(start.earlier);
@@ -385,6 +401,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       setFocusShift((n) => n + 1);
       return;
     }
+    if (scheduleMissing) {
+      setScheduleChecked(true);
+      scheduleRef.current
+        ?.querySelector<HTMLElement>(
+          '[role="radiogroup"][aria-labelledby$="-due"] [tabindex="0"]',
+        )
+        ?.focus();
+      return;
+    }
     setError(undefined);
     if (!shifted) return void save();
     if (previewCurrent || preview.isError) {
@@ -404,6 +429,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   ];
   const firstValue =
     action === "categorise" ? `c:${categoryIds[0] ?? ""}` : action;
+  // Only a recurring bill in one expense category has a schedule.
+  const chosen = categoryIds.filter(Boolean);
+  const scheduleShown =
+    recurring &&
+    action === "categorise" &&
+    chosen.length === 1 &&
+    allCategories.find((c) => c.id === chosen[0])?.kind !== "income";
+  const scheduleToSend = scheduleShown ? toSchedule(schedule) : MONTHLY_DRAFT;
+  const scheduleMissing = scheduleShown && scheduleToSend === null;
 
   function setFirst(value: string) {
     // The shift fields go with a category and come back with it: an error they showed
@@ -470,6 +504,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       action,
       category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
       is_recurring: recurring,
+      schedule: scheduleToSend ?? MONTHLY_DRAFT,
       apply,
       month_shift,
       label: label.trim() || null,
@@ -752,17 +787,19 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 />
               </div>
             ))}
-            {action === "categorise" && categoryIds.length < 9 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Plus aria-hidden className="h-4 w-4" />}
-                className="self-start"
-                onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
-              >
-                {t("expenses.remember.another")}
-              </Button>
-            )}
+            {action === "categorise" &&
+              categoryIds.length < 9 &&
+              !(scheduleShown && schedule.frequency !== "monthly") && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Plus aria-hidden className="h-4 w-4" />}
+                  className="self-start"
+                  onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
+                >
+                  {t("expenses.remember.another")}
+                </Button>
+              )}
           </div>
           {action === "categorise" && (
             <div className="flex flex-col gap-2">
@@ -845,6 +882,26 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             <p className="mt-1 pl-14 text-xs text-text-muted">
               {t("expenses.remember.recurringHint")}
             </p>
+            {scheduleShown && (
+              <div
+                ref={scheduleRef}
+                className="mt-3 flex flex-col gap-4 sm:pl-14"
+              >
+                <ScheduleFields
+                  idPrefix={`${bodyId}-schedule`}
+                  value={schedule}
+                  onChange={(d) => {
+                    edit(setSchedule)(d);
+                    if (toSchedule(d)) setScheduleChecked(false);
+                  }}
+                  error={
+                    scheduleChecked && scheduleMissing
+                      ? t("expenses.schedule.pickMonth")
+                      : undefined
+                  }
+                />
+              </div>
+            )}
           </div>
           <Switch
             label={t("expenses.remember.apply")}

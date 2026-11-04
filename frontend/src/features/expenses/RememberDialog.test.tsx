@@ -53,6 +53,7 @@ test("prefills the pattern, previews it live and saves a rule", async () => {
             last_match: "2026-09-27",
             created_at: "2026-09-30T00:00:00Z",
             month_shift: { months_earlier: 0, next_month_from_day: null },
+            schedule: { frequency: "monthly", due_month: null },
           },
           applied: 4,
           adopted: 0,
@@ -238,6 +239,7 @@ test("editing a rule patches it and previews without counting the rule itself", 
       is_recurring: false,
       apply: true,
       month_shift: { months_earlier: 0, next_month_from_day: null },
+      schedule: { frequency: "monthly", due_month: null },
       label: null,
       amount: null,
     }),
@@ -1440,6 +1442,7 @@ const namedRule = {
   last_match: "2026-09-27",
   created_at: "2026-09-30T00:00:00Z",
   month_shift: { months_earlier: 0, next_month_from_day: null },
+  schedule: { frequency: "monthly", due_month: null },
   label: "Films subscription",
   amount: { value: "-9.9900", currency: "EUR" },
 };
@@ -1786,4 +1789,139 @@ test("an overlapping rule is named by its name, or by its text and amount", asyn
   expect(
     screen.getByText("Overlaps the rule “Music plan”"),
   ).toBeInTheDocument();
+});
+
+describe("a recurring bill's schedule", () => {
+  const MONTHLY = { frequency: "monthly", due_month: null };
+  function captureCreate() {
+    const box: { body?: Record<string, unknown> } = {};
+    server.use(
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+      http.post("/api/v1/rules", async ({ request }) => {
+        box.body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          {
+            rule: savedRule,
+            applied: 0,
+            adopted: 0,
+            applied_ids: [],
+            years: [],
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    return box;
+  }
+  const open = (mode: Parameters<typeof renderDialog>[0]) => {
+    const user = renderDialog(mode);
+    return user;
+  };
+
+  test("a bill category and Recurring on show How often; every year in March is sent", async () => {
+    const box = captureCreate();
+    const user = open(createMode());
+    await screen.findByRole("button", { name: "Save rule" });
+    expect(screen.queryByText("How often")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Recurring bill" }));
+    expect(screen.getByText("How often")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Every year" }));
+    await user.click(screen.getByRole("radio", { name: "March" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(box.body?.schedule).toEqual({
+        frequency: "yearly",
+        due_month: 3,
+      }),
+    );
+  });
+
+  test("a non-monthly draft with no month asks for one and sends nothing", async () => {
+    const box = captureCreate();
+    const user = open(createMode());
+    await user.click(
+      await screen.findByRole("switch", { name: "Recurring bill" }),
+    );
+    await user.click(screen.getByRole("radio", { name: "Every 3 months" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(await screen.findByText("Pick the month it's due.")).toBeVisible();
+    expect(box.body).toBeUndefined();
+    await user.click(screen.getByRole("radio", { name: "February" }));
+    expect(screen.queryByText("Pick the month it's due.")).toBeNull();
+  });
+
+  test("an income category, or Recurring off, shows no schedule and sends monthly", async () => {
+    const box = captureCreate();
+    const user = open(createMode("c-salary"));
+    await user.click(
+      await screen.findByRole("switch", { name: "Recurring bill" }),
+    );
+    expect(screen.queryByText("How often")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(box.body?.schedule).toEqual(MONTHLY));
+  });
+
+  test("the choice is kept but sent as monthly while Recurring is off", async () => {
+    const box = captureCreate();
+    const user = open(createMode());
+    const sw = await screen.findByRole("switch", { name: "Recurring bill" });
+    await user.click(sw);
+    await user.click(screen.getByRole("radio", { name: "Every year" }));
+    await user.click(screen.getByRole("radio", { name: "March" }));
+    await user.click(sw);
+    expect(screen.queryByText("How often")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(box.body?.schedule).toEqual(MONTHLY));
+    await user.click(sw);
+    expect(screen.getByRole("radio", { name: "March" })).toBeChecked();
+  });
+
+  test("Offer another category is hidden while a non-monthly schedule is chosen", async () => {
+    const user = open(createMode());
+    await user.click(
+      await screen.findByRole("switch", { name: "Recurring bill" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Offer another category" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Every year" }));
+    expect(
+      screen.queryByRole("button", { name: "Offer another category" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("editing starts from the rule's schedule", async () => {
+    let patched: Record<string, unknown> | undefined;
+    server.use(
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+      http.patch("/api/v1/rules/r1", async ({ request }) => {
+        patched = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          rule: savedRule,
+          applied: 0,
+          adopted: 0,
+          applied_ids: [],
+          years: [],
+        });
+      }),
+    );
+    const user = open({
+      kind: "edit",
+      rule: {
+        ...savedRule,
+        is_recurring: true,
+        schedule: { frequency: "quarterly", due_month: 2 },
+      },
+    });
+    expect(await screen.findByText("How often")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Every 3 months" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "February" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(patched?.schedule).toEqual({
+        frequency: "quarterly",
+        due_month: 2,
+      }),
+    );
+  });
 });
