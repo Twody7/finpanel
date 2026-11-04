@@ -1209,10 +1209,11 @@
       },
       "expected": {
         "title": "Expected incomes and bills",
-        "description": "Rules marked as recurring in Expenses. Each estimate is the average of the last 6 months that had entries.",
+        "description": "Recurring rules from Expenses, and bills added here. A bill only counts in the months it's due.",
         "manage": "Manage rules",
         "name": "Name",
         "kind": "Kind",
+        "when": "When",
         "estimate": "Estimate",
         "basedOn": "Based on",
         "income": "Income",
@@ -1220,7 +1221,12 @@
         "months_one": "1 month",
         "months_other": "{{count}} months",
         "noHistory": "No history yet",
-        "empty": "No recurring rules yet. Mark a rule as recurring in Expenses → Rules to have it counted here."
+        "empty": "No recurring bills yet. Add one, or mark a rule as recurring in Expenses → Rules.",
+        "add": "Add recurring bill",
+        "edit": "Edit {{name}}",
+        "noPayment": "No payment linked yet",
+        "lastPayment": "Last payment",
+        "entered": "Amount you entered"
       }
     }
   },
@@ -2520,6 +2526,22 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    },
+    "bill": {
+      "addTitle": "Add recurring bill",
+      "editTitle": "Edit recurring bill",
+      "name": "Name",
+      "nameRequired": "Give it a name.",
+      "amount": "Amount ({{currency}})",
+      "amountHint": "What you expect to pay each time.",
+      "amountInvalid": "Enter an amount above zero, like 480 or 480.50.",
+      "setByRule": "Set by its rule in <link>Expenses → Rules</link>.",
+      "add": "Add",
+      "delete": "Delete",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "It stops counting in the Monthly plan. Plans already confirmed keep it.",
+      "deleteConfirm": "Delete bill",
+      "deleted": "Deleted {{name}}"
     }
   },
   "investments": {

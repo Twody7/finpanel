@@ -22,7 +22,7 @@ import { OneOffs } from "./OneOffs";
 import { isConfirmed, isFrozen } from "./planState";
 
 /** A sentence with one <link>label</link> in it (Trans drops a link component given no children). */
-function linkSentence(text: string, link: (label: string) => ReactNode) {
+export function linkSentence(text: string, link: (label: string) => ReactNode) {
   const m = /^([\s\S]*)<link>([\s\S]*)<\/link>([\s\S]*)$/.exec(text);
   if (!m) return text;
   return (
