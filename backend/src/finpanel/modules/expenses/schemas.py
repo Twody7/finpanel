@@ -88,6 +88,32 @@ class Schedule(BaseModel):
         return self
 
 
+BillLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+BillAmount = Annotated[Decimal, Field(gt=0, lt=MAX_ENTRY_AMOUNT, decimal_places=2)]
+
+
+class PlannedBillIn(BaseModel):
+    """A recurring bill added by hand, before any payment of it is seen."""
+
+    label: BillLabel
+    amount: BillAmount
+    schedule: Schedule = Field(default_factory=Schedule)
+
+
+class PlannedBillPatch(BaseModel):
+    label: BillLabel | None = None
+    amount: BillAmount | None = None
+    schedule: Schedule | None = None
+
+
+class PlannedBillOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    amount: Decimal
+    currency: str
+    schedule: Schedule
+
+
 class RuleIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     action: RuleAction

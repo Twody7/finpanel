@@ -11,6 +11,9 @@ from finpanel.core.deps import current_user, require_csrf
 from finpanel.modules.auth.models import User
 from finpanel.modules.expenses import rules
 from finpanel.modules.expenses.schemas import (
+    PlannedBillIn,
+    PlannedBillOut,
+    PlannedBillPatch,
     RuleIn,
     RuleOut,
     RulePatch,
@@ -43,6 +46,43 @@ async def create(
     years = await rules.saved_years(db, user.household_id, rule.id, applied)
     await db.commit()
     return _saved(rule, applied, years)
+
+
+@router.get("/bills", response_model=list[PlannedBillOut])
+async def list_bills(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> list[PlannedBillOut]:
+    return await rules.planned_bills(db, user.household_id)
+
+
+@router.post(
+    "/bills",
+    response_model=PlannedBillOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def create_bill(
+    body: PlannedBillIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> PlannedBillOut:
+    bill = await rules.create_planned_bill(db, user.household_id, user.id, body)
+    await db.commit()
+    return bill
+
+
+@router.patch(
+    "/bills/{bill_id}", response_model=PlannedBillOut, dependencies=[Depends(require_csrf)]
+)
+async def patch_bill(
+    bill_id: uuid.UUID,
+    body: PlannedBillPatch,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> PlannedBillOut:
+    bill = await rules.update_planned_bill(db, user.household_id, user.id, bill_id, body)
+    await db.commit()
+    return bill
 
 
 @router.post("/preview", response_model=RulePreviewOut, dependencies=[Depends(require_csrf)])

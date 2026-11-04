@@ -417,6 +417,8 @@ async def recurring_expectations(
     out: list[Expectation] = []
     for rule in found:
         rid, category_id = rule.id, rule.category_id
+        if category_id is None:
+            continue  # a bill added by hand: the plan reads it in a later change
         income = kinds.get(category_id) == "income"
         sign = Decimal(1) if income else Decimal(-1)
         recent = [v for (r, _), v in newest_first if r == rid][:ESTIMATE_MONTHS]
