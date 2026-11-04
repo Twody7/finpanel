@@ -274,3 +274,52 @@ def test_known_revisions_and_head_match_the_migrations_folder(pg_url: str) -> No
         return str(rev)
 
     assert asyncio.run(_current()) == migrations.head_revision()
+
+
+def test_the_schedules_migration_keeps_rules_monthly_and_round_trips(pg_url: str) -> None:
+    """0011 gives every existing rule the monthly schedule and no planned amount."""
+    cfg = _config(pg_url)
+    command.downgrade(cfg, "0010")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000d0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO categorisation_rule (id, household_id, pattern, action, is_recurring, "
+            "enabled, months_earlier) VALUES ('00000000-0000-7000-8000-0000000000d1', "
+            "'00000000-0000-7000-8000-0000000000d0', 'insurer example', 'categorise', "
+            "true, true, 0)",
+        )
+        command.upgrade(cfg, "0011")
+        assert _sql(
+            pg_url,
+            "SELECT frequency, due_month IS NULL, planned_amount IS NULL, planned_currency IS NULL "
+            "FROM categorisation_rule WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        ) == [("monthly", True, True, True)]
+        # A bill added by hand has no pattern; a downgrade drops it.
+        _sql(
+            pg_url,
+            "INSERT INTO categorisation_rule (id, household_id, pattern, action, is_recurring, "
+            "enabled, months_earlier, label, planned_amount, planned_currency) VALUES "
+            "('00000000-0000-7000-8000-0000000000d2', '00000000-0000-7000-8000-0000000000d0', "
+            "NULL, 'categorise', true, true, 0, 'Quarterly tax', 100, 'EUR')",
+        )
+        command.downgrade(cfg, "0010")
+        assert _sql(
+            pg_url,
+            "SELECT pattern FROM categorisation_rule "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        ) == [("insurer example",)]
+        command.upgrade(cfg, "0011")
+    finally:
+        _sql(
+            pg_url,
+            "DELETE FROM categorisation_rule "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
+        command.upgrade(cfg, "head")

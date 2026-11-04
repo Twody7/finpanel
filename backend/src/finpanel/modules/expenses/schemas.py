@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
+Frequency = Literal["monthly", "quarterly", "yearly"]
 # The transaction list runs newest first by default.
 Order = Literal["asc", "desc"]
 
@@ -74,6 +75,19 @@ class MonthShift(BaseModel):
         return self
 
 
+class Schedule(BaseModel):
+    """How often a recurring bill falls due, and the month it counts from."""
+
+    frequency: Frequency = "monthly"
+    due_month: int | None = Field(default=None, ge=1, le=12)
+
+    @model_validator(mode="after")
+    def _month(self) -> Schedule:
+        if (self.frequency == "monthly") != (self.due_month is None):
+            raise ValueError("Pick the month it's due")
+        return self
+
+
 class RuleIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     action: RuleAction
@@ -87,6 +101,7 @@ class RuleIn(BaseModel):
     # Optional: only entries of exactly this signed amount, in its currency.
     amount: RuleAmount | None = None
     label: RuleLabel = None
+    schedule: Schedule = Field(default_factory=Schedule)
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -106,6 +121,7 @@ class RulePatch(BaseModel):
     # Changed only when sent; sent as null, cleared (`model_fields_set` tells the two apart).
     amount: RuleAmount | None = None
     label: RuleLabel = None
+    schedule: Schedule | None = None
 
 
 class RuleOut(BaseModel):
@@ -126,6 +142,7 @@ class RuleOut(BaseModel):
     month_shift: MonthShift
     amount: RuleAmount | None = None
     label: str | None = None
+    schedule: Schedule
 
 
 class RuleSavedYear(BaseModel):

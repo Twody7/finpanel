@@ -195,3 +195,69 @@ async def test_a_rules_amount_and_label_round_trip_over_http(
         json={"pattern": "village butcher", "action": "exclude", "label": "x" * 81},
     )
     assert too_long.status_code == 422
+
+
+async def _post_rule(client: httpx.AsyncClient, body: dict[str, object]) -> httpx.Response:
+    return await client.post("/api/v1/rules", headers=await csrf(client), json=body)
+
+
+async def test_a_rule_saves_and_returns_its_schedule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cover = await category(s, household, "Cover")
+    yearly = {"frequency": "yearly", "due_month": 3}
+    created = await _post_rule(
+        logged_in,
+        {
+            "pattern": "Insurer Example",
+            "action": "categorise",
+            "category_ids": [str(cover)],
+            "is_recurring": True,
+            "schedule": yearly,
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["rule"]["schedule"] == yearly
+    assert (await logged_in.get("/api/v1/rules")).json()[0]["schedule"] == yearly
+
+
+async def test_only_a_recurring_bill_has_a_schedule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cover = await category(s, household, "Cover")
+        pay = await category(s, household, "Pay", kind="income")
+    quarterly = {"frequency": "quarterly", "due_month": 2}
+    bodies = [
+        {"action": "categorise", "category_ids": [str(cover)], "is_recurring": False},
+        {"action": "categorise", "category_ids": [str(pay)], "is_recurring": True},
+        {"action": "exclude", "category_ids": [], "is_recurring": True},
+    ]
+    for i, body in enumerate(bodies):
+        r = await _post_rule(logged_in, {"pattern": f"Thing {i}", "schedule": quarterly, **body})
+        assert r.status_code == 422
+        assert r.json()["detail"] == "Only a recurring bill has a schedule"
+
+
+async def test_turning_recurring_off_resets_the_schedule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cover = await category(s, household, "Cover")
+    created = await _post_rule(
+        logged_in,
+        {
+            "pattern": "Insurer Example",
+            "action": "categorise",
+            "category_ids": [str(cover)],
+            "is_recurring": True,
+            "schedule": {"frequency": "yearly", "due_month": 3},
+        },
+    )
+    rule_id = created.json()["rule"]["id"]
+    patched = await logged_in.patch(
+        f"/api/v1/rules/{rule_id}", headers=await csrf(logged_in), json={"is_recurring": False}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["rule"]["schedule"] == {"frequency": "monthly", "due_month": None}

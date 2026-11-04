@@ -18,6 +18,8 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
+from finpanel.modules.expenses import schedule
+from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.matching import RuleSpec, amount_fits, best_match, matches
 from finpanel.modules.expenses.models import CategorisationRule, CategorisationRuleOption
 from finpanel.modules.expenses.normalise import display_description, match_text, normalise
@@ -32,6 +34,7 @@ from finpanel.modules.expenses.schemas import (
     RulePreviewIn,
     RulePreviewOut,
     RuleSavedYear,
+    Schedule,
     _check_options,
 )
 
@@ -73,10 +76,17 @@ async def _rules(session: AsyncSession, household_id: uuid.UUID) -> list[Categor
             await session.execute(
                 select(CategorisationRule)
                 .where(CategorisationRule.household_id == household_id)
+                # A bill added by hand has no pattern: it matches nothing and is no rule here.
+                .where(CategorisationRule.pattern.is_not(None))
                 .order_by(CategorisationRule.pattern)
             )
         ).scalars()
     )
+
+
+def _pat(r: CategorisationRule) -> str:
+    assert r.pattern is not None  # `_rules` leaves pattern-less bills out
+    return r.pattern
 
 
 def _amount(r: CategorisationRule) -> RuleAmount | None:
@@ -93,6 +103,7 @@ def _out(
     year: int,
 ) -> RuleOut:
     count, last = usage.get(r.id, (0, None))
+    assert r.pattern is not None  # `_rules` leaves pattern-less bills out
     return RuleOut(
         id=r.id,
         pattern=r.pattern,
@@ -110,6 +121,7 @@ def _out(
         ),
         amount=_amount(r),
         label=r.label,
+        schedule=schedule.of(r),
     )
 
 
@@ -141,7 +153,7 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
     return [
         RuleSpec(
             r.id,
-            r.pattern,
+            _pat(r),
             r.action,
             tuple(opts[r.id]),
             r.created_at,
@@ -180,7 +192,7 @@ async def recurring_rules(session: AsyncSession, household_id: uuid.UUID) -> lis
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
     return [
-        RecurringRule(r.id, r.label or r.pattern, r.label is not None, opts[r.id][0], _amount(r))
+        RecurringRule(r.id, r.label or _pat(r), r.label is not None, opts[r.id][0], _amount(r))
         for r in rs
         if len(opts[r.id]) == 1 and opts[r.id][0] not in archived
     ]
@@ -420,6 +432,25 @@ async def _check_categories(session: AsyncSession, ids: Sequence[uuid.UUID]) -> 
             raise Conflict(f"'{known[cid].name}' is archived; restore it to use it in a rule")
 
 
+async def _checked_schedule(
+    session: AsyncSession,
+    wanted: Schedule,
+    *,
+    is_recurring: bool,
+    action: str,
+    category_ids: Sequence[uuid.UUID],
+) -> Schedule:
+    """The schedule a rule may keep: monthly unless it is a recurring bill (R8 resets it)."""
+    if not is_recurring:
+        return Schedule()
+    if wanted.frequency == "monthly":
+        return wanted
+    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    if action != "categorise" or len(category_ids) != 1 or kinds.get(category_ids[0]) == "income":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    return wanted
+
+
 async def _replace_options(
     session: AsyncSession, rule_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> None:
@@ -487,6 +518,15 @@ async def create_rule(
 ) -> tuple[RuleOut, AppliedIds]:
     pattern = _pattern(body.pattern)
     await _check_categories(session, body.category_ids)
+    if not body.is_recurring and body.schedule.frequency != "monthly":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    wanted = await _checked_schedule(
+        session,
+        body.schedule,
+        is_recurring=body.is_recurring,
+        action=body.action,
+        category_ids=body.category_ids,
+    )
     rule = CategorisationRule(
         household_id=household_id,
         pattern=pattern,
@@ -498,6 +538,8 @@ async def create_rule(
         amount=body.amount.value if body.amount else None,
         amount_currency=body.amount.currency if body.amount else None,
         label=body.label,
+        frequency=wanted.frequency,
+        due_month=wanted.due_month,
     )
     async with _unique_guard(session):
         session.add(rule)
@@ -536,6 +578,16 @@ async def update_rule(
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     await _check_categories(session, [c for c in category_ids if c not in current])
+    is_recurring = body.is_recurring if body.is_recurring is not None else rule.is_recurring
+    if body.schedule is not None and not is_recurring and body.schedule.frequency != "monthly":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    wanted = await _checked_schedule(
+        session,
+        body.schedule if body.schedule is not None else schedule.of(rule),
+        is_recurring=is_recurring,
+        action=action,
+        category_ids=category_ids,
+    )
     async with _unique_guard(session):
         if body.pattern is not None:
             rule.pattern = _pattern(body.pattern)
@@ -544,6 +596,8 @@ async def update_rule(
             rule.is_recurring = body.is_recurring
         if body.enabled is not None:
             rule.enabled = body.enabled
+        rule.frequency = wanted.frequency
+        rule.due_month = wanted.due_month
         if body.month_shift is not None:
             rule.months_earlier = body.month_shift.months_earlier
             rule.next_month_from_day = body.month_shift.next_month_from_day
@@ -723,11 +777,11 @@ async def preview(
         and not _taken(r, body, previewed)
     ]
     overlaps = [
-        RuleOverlapOut(id=r.id, pattern=r.pattern, amount=_amount(r), label=r.label)
+        RuleOverlapOut(id=r.id, pattern=_pat(r), amount=_amount(r), label=r.label)
         for r in await _rules(session, household_id)
         if r.id != body.exclude_rule_id
         and pattern
-        and (matches(r.pattern, pattern) or matches(pattern, r.pattern))
+        and (matches(_pat(r), pattern) or matches(pattern, _pat(r)))
     ]
     return RulePreviewOut(
         pattern=pattern,
