@@ -31,6 +31,9 @@ type Props = {
   onRemember: (row: Txn, option: PickerOption) => void;
   onClear: (row: Txn) => void;
   onCountMonth: (row: Txn) => void;
+  /** Whether the sheet offers "Link to recurring bill" for this entry. */
+  canLinkBill?: (row: Txn) => boolean;
+  onLinkBill?: (row: Txn) => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
   /** A row to put focus on once (an entry just added from the empty month); the first row
@@ -61,6 +64,8 @@ export function MobileList({
   onRemember,
   onClear,
   onCountMonth,
+  canLinkBill,
+  onLinkBill,
   onSearch,
   focusRow,
   onRowFocused,
@@ -402,6 +407,18 @@ export function MobileList({
             offer, no gap. */}
         {sheetRow && (
           <div className="grid grid-cols-2 gap-2 empty:hidden">
+            {!sheetPending && onLinkBill && canLinkBill?.(sheetRow) && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onLinkBill(sheetRow);
+                }}
+                className={SHEET_ACTION}
+              >
+                {t("expenses.menu.linkBill")}
+              </Button>
+            )}
             {!sheetPending && sheetRow.status === "booked" && (
               <Button
                 variant="secondary"

@@ -1930,7 +1930,12 @@
       "remember": "Create rule",
       "unpair": "Unpair",
       "clear": "Clear",
-      "countInMonth": "Count in another month"
+      "countInMonth": "Count in another month",
+      "linkBill": "Link to recurring bill"
+    },
+    "chooseBill": {
+      "title": "Link to recurring bill",
+      "listLabel": "Recurring bills"
     },
     "summary": {
       "spent": "Spent",

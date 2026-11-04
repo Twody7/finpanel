@@ -25,9 +25,12 @@ import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { BulkBar } from "./BulkBar";
 import { MonthDialog } from "./MonthDialog";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
+import { canLinkBill } from "./canLinkBill";
+import { ChooseBillDialog } from "./ChooseBillDialog";
 import {
   expensesKeys,
   useCounts,
+  usePlannedBills,
   useRules,
   useSummary,
   type Outcome,
@@ -191,6 +194,9 @@ export function TriageTable({
   // The row whose in-app web results are open (only when a Brave key is set).
   const [searchRow, setSearchRow] = useState<Txn>();
   const rules = useRules().data;
+  const bills = usePlannedBills().data;
+  const [linkRow, setLinkRow] = useState<Txn>();
+  const linkable = (row: Txn) => canLinkBill(row, bills, rules);
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -919,6 +925,16 @@ export function TriageTable({
           mode={remember.mode}
         />
       )}
+      {linkRow && bills && (
+        <ChooseBillDialog
+          key={linkRow.id}
+          open
+          onClose={() => setLinkRow(undefined)}
+          bills={bills}
+          row={linkRow}
+          month={month}
+        />
+      )}
       {searchRow && (
         <WebSearchDialog
           key={searchRow.id}
@@ -1018,6 +1034,8 @@ export function TriageTable({
             onPick={(row, o) => void pick(o, false, row)}
             onRemember={(row, o) => void pick(o, true, row)}
             onClear={(row) => void actions.clear(row).catch(fail)}
+            canLinkBill={linkable}
+            onLinkBill={setLinkRow}
             onCountMonth={setMonthRow}
             onSearch={setSearchRow}
             focusRow={listed ? focusEntry : undefined}
@@ -1291,6 +1309,7 @@ export function TriageTable({
                 onClear={() => void actions.clear(r).catch(fail)}
                 onEditRule={() => editRuleOf(r)}
                 onRemember={() => rememberFromMenu(r)}
+                onLinkBill={linkable(r) ? () => setLinkRow(r) : undefined}
                 onCountIn={() => setMonthRow(r)}
                 onSearch={setSearchRow}
                 onEditEntry={() => setEditingEntry(r)}

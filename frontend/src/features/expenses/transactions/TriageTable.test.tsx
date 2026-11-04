@@ -3,7 +3,7 @@ import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
+import { BILL, counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
 
@@ -2215,5 +2215,161 @@ describe("count in another month", () => {
     expect(within(tr).getByText("+€1,500.00")).not.toHaveClass("text-success");
     expect(picker).toBeEnabled();
     expect(within(tr).getByRole("checkbox")).toBeEnabled();
+  });
+});
+
+describe("link to recurring bill", () => {
+  const bills = [
+    BILL,
+    {
+      id: "b-tax",
+      label: "Quarterly tax",
+      amount: "120.00",
+      currency: "EUR",
+      schedule: { frequency: "quarterly", due_month: 2 },
+    },
+  ];
+  const baseRule = {
+    id: "r1",
+    pattern: "edp",
+    action: "categorise",
+    category_ids: ["c-food"],
+    month_shift: { months_earlier: 0, next_month_from_day: null },
+    schedule: { frequency: "monthly", due_month: null },
+    is_recurring: false,
+    enabled: true,
+    paused: false,
+    matched_this_year: 3,
+    matched_year: 2026,
+    last_match: "2026-09-01",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const preview = {
+    pattern: "corner grocer",
+    matches: 1,
+    unsorted_in_month: 1,
+    samples: [],
+    already_sorted: 0,
+    already_sorted_samples: [],
+    overlaps: [],
+    moves_month: 0,
+    adoptable: [],
+    adoptable_ids: [],
+    adoptable_total: 0,
+  };
+
+  function setup(entries = rows, rules: object[] = [baseRule], list = bills) {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page(entries, { total: entries.length })),
+      ),
+      http.get("/api/v1/rules/bills", () => HttpResponse.json(list)),
+      http.get("/api/v1/rules", () => HttpResponse.json(rules)),
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    );
+    return renderExpenses("/expenses?month=2026-09&view=all");
+  }
+
+  async function menuOf(
+    user: ReturnType<typeof userEvent.setup>,
+    description: string,
+  ) {
+    await user.click(
+      await screen.findByRole("button", {
+        name: new RegExp(`More actions for ${description}`),
+      }),
+    );
+    return screen.findByRole("menu");
+  }
+
+  test("a booked money-out entry offers it right before Count in another month", async () => {
+    const { user } = setup();
+    const menu = await menuOf(user, "Corner Grocer");
+    const names = within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
+    expect(names).toContain("Link to recurring bill");
+    expect(names.indexOf("Link to recurring bill")).toBe(
+      names.indexOf("Count in another month") - 1,
+    );
+  });
+
+  test("an entry with a rule offers it after Edit rule", async () => {
+    const { user } = setup();
+    const menu = await menuOf(user, "EDP");
+    const names = within(menu)
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
+    expect(names.indexOf("Link to recurring bill")).toBeGreaterThan(
+      names.findIndex((n) => n?.startsWith("Edit rule")),
+    );
+  });
+
+  test.each([
+    ["no recurring bill exists", { list: [] as typeof bills }],
+    ["it is money in", { row: { amount: "42.1000" } }],
+    ["it is excluded", { row: { classification: "excluded" as const } }],
+  ])("is hidden when %s", async (_name, o) => {
+    const entry = txn({
+      id: "t9",
+      description: "Odd One",
+      ...("row" in o ? o.row : {}),
+    });
+    const { user } = setup([entry], [baseRule], "list" in o ? o.list : bills);
+    const menu = await menuOf(user, "Odd One");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeNull();
+  });
+
+  test("is hidden when the entry's rule is already a recurring bill", async () => {
+    const { user } = setup(rows, [{ ...baseRule, is_recurring: true }]);
+    const menu = await menuOf(user, "EDP");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeNull();
+  });
+
+  test("choosing a bill opens the rule dialog in link mode", async () => {
+    const { user } = setup();
+    await user.click(
+      within(await menuOf(user, "Corner Grocer")).getByRole("menuitem", {
+        name: "Link to recurring bill",
+      }),
+    );
+    const chooser = await screen.findByRole("dialog", {
+      name: "Link to recurring bill",
+    });
+    await user.click(
+      within(chooser).getByRole("button", { name: /Quarterly tax/ }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Create rule for Quarterly tax",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a rule-sorted entry opens merge mode", async () => {
+    const { user } = setup();
+    await user.click(
+      within(await menuOf(user, "EDP")).getByRole("menuitem", {
+        name: "Link to recurring bill",
+      }),
+    );
+    const chooser = await screen.findByRole("dialog", {
+      name: "Link to recurring bill",
+    });
+    await user.click(
+      within(chooser).getByRole("button", { name: /Car insurance/ }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Edit rule for Car insurance",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Create rule for Car insurance" }),
+    ).toBeNull();
   });
 });
