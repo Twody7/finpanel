@@ -330,6 +330,50 @@ async def rule_snapshot(session: AsyncSession, rule: CategorisationRule) -> Rule
     )
 
 
+def is_hand_added(snap: RuleSnapshot) -> bool:
+    """Whether a snapshot holds a bill added by hand, as the table's check wants one (R1)."""
+    return (
+        snap.pattern is None
+        and snap.label is not None
+        and bool(snap.label.strip())
+        and snap.planned_amount is not None
+        and snap.planned_amount > 0
+        and snap.planned_currency is not None
+        and snap.is_recurring
+        and snap.amount is None
+        and not snap.category_ids
+    )
+
+
+async def put_back(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    snap: RuleSnapshot,
+    rule: CategorisationRule | None,
+) -> None:
+    """A rule as an undo snapshot holds it: `rule`'s fields and options written back, or,
+    with no `rule`, a bill a merge deleted inserted again under its own id."""
+    new = rule is None
+    if rule is None:
+        rule = CategorisationRule(id=snap.id, household_id=household_id, action="categorise")
+    async with _unique_guard(session):
+        if new:
+            session.add(rule)
+        rule.pattern = snap.pattern
+        rule.label = snap.label
+        rule.is_recurring = snap.is_recurring
+        rule.enabled = snap.enabled
+        rule.frequency = snap.schedule.frequency
+        rule.due_month = snap.schedule.due_month
+        rule.months_earlier = snap.month_shift.months_earlier
+        rule.next_month_from_day = snap.month_shift.next_month_from_day
+        rule.amount = snap.amount.value if snap.amount else None
+        rule.amount_currency = snap.amount.currency if snap.amount else None
+        rule.planned_amount = snap.planned_amount
+        rule.planned_currency = snap.planned_currency
+    await _replace_options(session, rule.id, snap.category_ids)
+
+
 async def update_planned_bill(
     session: AsyncSession,
     household_id: uuid.UUID,

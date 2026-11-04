@@ -266,6 +266,7 @@ async def test_the_plan_lists_a_bill_only_in_a_month_it_is_due(
     due = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
     (bill,) = due["bills"]
     assert Decimal(bill["amount"]) == Decimal("310") and bill["label"] == "quarterly tax"
+    assert bill["basis"] == "last_payment"
     assert Decimal(due["breakdown"]["bills_to_come"]) == Decimal("310")
     off = (await logged_in.get(f"/api/v1/plan/{LAST}")).json()
     assert off["bills"] == []
@@ -285,7 +286,7 @@ async def test_a_month_with_monthly_bills_only_reads_as_before(
     view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
     (bill,) = view["bills"]
     assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
-    assert bill["planned"] is False
+    assert (bill["planned"], bill["basis"]) == (False, "average")
     assert (Decimal(bill["estimate"]), bill["months"], bill["paid"]) == (Decimal("60"), 3, False)
     assert Decimal(view["breakdown"]["bills_to_come"]) == Decimal("60")
     assert Decimal(view["breakdown"]["available"]) == Decimal("1340")
@@ -317,7 +318,7 @@ async def test_a_plan_frozen_before_schedules_still_loads(
         plan = (await s.execute(select(MonthlyPlan))).scalar_one()
         frozen = dict(plan.frozen or {})
         frozen["bills"] = [
-            {k: v for k, v in b.items() if k not in ("schedule", "planned")}
+            {k: v for k, v in b.items() if k not in ("schedule", "planned", "basis")}
             for b in frozen["bills"]
         ]
         plan.frozen = frozen
@@ -325,7 +326,7 @@ async def test_a_plan_frozen_before_schedules_still_loads(
     assert view.status_code == 200
     (bill,) = view.json()["bills"]
     assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
-    assert bill["planned"] is False
+    assert (bill["planned"], bill["basis"]) == (False, "average")
 
 
 async def test_an_override_on_a_bill_added_by_hand_works(
@@ -353,3 +354,4 @@ async def test_an_override_on_a_bill_added_by_hand_works(
         True,
     )
     assert bill["category_id"] is None
+    assert bill["basis"] == "entered"

@@ -13,10 +13,17 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
+from finpanel.core.errors import NotFound
 from finpanel.modules.banking.models import Account, BankTransaction
 from finpanel.modules.expenses import linking, rules, service
 from finpanel.modules.expenses.models import CategorisationRule
-from finpanel.modules.expenses.schemas import RuleIn, RulePatch
+from finpanel.modules.expenses.schemas import (
+    BillLinkUndo,
+    MonthShift,
+    RuleIn,
+    RulePatch,
+    RuleSnapshot,
+)
 from finpanel.modules.household.models import Household
 from finpanel.modules.plan import months
 from tests.modules.expenses.conftest import add_tx, bank_account, category, committed, csrf
@@ -573,3 +580,247 @@ async def test_a_transfer_or_an_excluded_entry_cannot_be_linked(
     assert r.status_code == 422
     assert len((await logged_in.get("/api/v1/rules/bills")).json()) == 1
     assert await _state(app, row.id) == (classification, None, "manual", None)
+
+
+async def _unlink(client: httpx.AsyncClient, undo: dict[str, Any]) -> httpx.Response:
+    return await client.post("/api/v1/rules/bills/unlink", headers=await csrf(client), json=undo)
+
+
+async def _months(app: FastAPI, tx_id: uuid.UUID) -> tuple[Any, ...]:
+    async with app.state.session_factory() as s:
+        t = await s.get(BankTransaction, tx_id)
+        assert t is not None
+        return (t.counts_in_month, t.counts_in_source, t.suggested_rule_id, t.transfer_peer_id)
+
+
+async def test_undo_puts_the_bill_and_the_entry_back(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    before = (await logged_in.get("/api/v1/rules/bills")).json()
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        cat = await category(s, household, "Insurance")
+        food = await category(s, household, "Food")
+        chosen = await add_tx(
+            s,
+            a,
+            "-487.30",
+            date(2027, 3, 4),
+            counterparty=INSURER,
+            classification="categorised",
+            category_id=food,
+            triage_source="manual",
+            counts_in_month=date(2027, 2, 1),
+            counts_in_source="manual",
+        )
+        older = await add_tx(s, a, "-470.00", date(2026, 3, 4), counterparty=INSURER)
+    r = await _link(logged_in, bill, _body(chosen.id, cat, month_shift={"months_earlier": 1}))
+    assert r.status_code == 200, r.json()
+    assert await _months(app, older.id) == (date(2026, 2, 1), "rule", None, None)
+    undo = r.json()["undo"]
+
+    r = await _unlink(logged_in, undo)
+    assert r.status_code == 204, r.text
+    assert (await logged_in.get("/api/v1/rules/bills")).json() == before
+    assert await _state(app, chosen.id) == ("categorised", food, "manual", None)
+    assert await _months(app, chosen.id) == (date(2027, 2, 1), "manual", None, None)
+    assert await _state(app, older.id) == (None, None, None, None)
+    assert await _months(app, older.id) == (None, None, None, None)
+    assert all(
+        rule["pattern"] != "insurer example"
+        for rule in (await logged_in.get("/api/v1/rules")).json()
+    )
+    async with committed(app) as s:
+        row = await s.get(CategorisationRule, uuid.UUID(bill))
+        assert row is not None
+        assert (row.pattern, row.months_earlier, row.next_month_from_day) == (None, 0, None)
+        assert await rules.rule_snapshot(s, row) == RuleSnapshot.model_validate(undo["bill"])
+        (bill_now,) = await service.recurring_expectations(s, household.id, date(2027, 3, 1))
+        assert (bill_now.rule_id, bill_now.planned, bill_now.settled) == (
+            uuid.UUID(bill),
+            True,
+            None,
+        )
+        logged = (
+            await s.execute(select(AuditLog).where(AuditLog.action == "rule.bill_unlinked"))
+        ).scalar_one()
+        assert logged.target_id == bill
+        assert logged.metadata_ == {"rule_id": bill, "merged": False, "entries": 2}
+
+
+async def test_undo_twice_finds_no_bill_and_writes_nothing(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    undo = (await _link(logged_in, bill, _body(tx_id, cat))).json()["undo"]
+    assert (await _unlink(logged_in, undo)).status_code == 204
+    # Sorted by hand since: a second undo must leave it alone.
+    async with committed(app) as s:
+        row = await s.get(BankTransaction, tx_id)
+        assert row is not None
+        row.classification, row.category_id, row.triage_source = "categorised", cat, "manual"
+    r = await _unlink(logged_in, undo)
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Bill not found"
+    assert await _state(app, tx_id) == ("categorised", cat, "manual", None)
+
+
+async def test_undo_of_a_merge_restores_the_rule_and_the_bill(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        cat = await category(s, household, "Insurance")
+        car = await category(s, household, "Car")
+        chosen = await add_tx(s, a, "-487.30", date(2027, 3, 4), counterparty=INSURER)
+        late = await add_tx(s, a, "-470.00", date(2026, 3, 28), counterparty=INSURER)
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern="insurer",
+                action="categorise",
+                category_ids=[cat],
+                month_shift=MonthShift(next_month_from_day=25),
+            ),
+        )
+        await rules.update_rule(
+            s, household.id, household.id, rule.id, RulePatch(enabled=False, apply=False)
+        )
+    assert await _months(app, late.id) == (date(2026, 4, 1), "rule", None, None)
+    rules_before = (await logged_in.get("/api/v1/rules")).json()
+    bills_before = (await logged_in.get("/api/v1/rules/bills")).json()
+    r = await _link(
+        logged_in,
+        bill,
+        _body(
+            chosen.id,
+            car,
+            rule_id=str(rule.id),
+            pattern="insurer example",
+            month_shift={"months_earlier": 1},
+        ),
+    )
+    assert r.status_code == 200, r.json()
+    assert await _state(app, late.id) == ("categorised", car, "rule", rule.id)
+    assert await _months(app, late.id) == (date(2026, 2, 1), "rule", None, None)
+
+    r = await _unlink(logged_in, r.json()["undo"])
+    assert r.status_code == 204, r.text
+    (after,) = (await logged_in.get("/api/v1/rules")).json()
+    assert [after] == rules_before
+    assert (after["label"], after["is_recurring"], after["enabled"]) == (None, False, False)
+    assert after["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert after["category_ids"] == [str(cat)]
+    assert after["month_shift"] == {"months_earlier": 0, "next_month_from_day": 25}
+    assert (await logged_in.get("/api/v1/rules/bills")).json() == bills_before
+    assert bills_before[0]["id"] == bill
+    assert await _state(app, chosen.id) == ("categorised", cat, "rule", rule.id)
+    assert await _state(app, late.id) == ("categorised", cat, "rule", rule.id)
+    assert await _months(app, late.id) == (date(2026, 4, 1), "rule", None, None)
+    assert await _months(app, chosen.id) == (None, None, None, None)
+    async with committed(app) as s:
+        logged = (
+            await s.execute(select(AuditLog).where(AuditLog.action == "rule.bill_unlinked"))
+        ).scalar_one()
+        assert logged.metadata_["merged"] is True
+        assert logged.metadata_["rule_id"] == str(rule.id)
+
+
+async def test_undo_of_a_merge_whose_bill_is_back_is_a_conflict(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="insurer example", action="categorise", category_ids=[cat]),
+        )
+    undo = (await _link(logged_in, bill, _body(tx_id, cat, rule_id=str(rule.id)))).json()["undo"]
+    assert (await _unlink(logged_in, undo)).status_code == 204
+    async with committed(app) as s:
+        await rules.update_rule(s, household.id, household.id, rule.id, RulePatch(label="Kept"))
+    r = await _unlink(logged_in, undo)
+    assert r.status_code == 409
+    (kept,) = (await logged_in.get("/api/v1/rules")).json()
+    assert kept["label"] == "Kept"
+
+
+async def test_undo_detaches_entries_sorted_after_the_link(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    r = await _link(logged_in, bill, _body(tx_id, cat, month_shift={"months_earlier": 1}))
+    assert r.status_code == 200, r.json()
+    async with committed(app) as s:
+        account = (await s.execute(select(Account))).scalar_one()
+        later = await add_tx(s, account, "-492.00", date(2028, 3, 3), counterparty=INSURER)
+        await rules.apply_rules(s, household.id, ids=[later.id])
+        await rules.refresh_rule_months(s, household.id, ids=[later.id])
+    assert await _state(app, later.id) == ("categorised", cat, "rule", uuid.UUID(bill))
+    assert await _months(app, later.id) == (date(2028, 2, 1), "rule", None, None)
+
+    assert (await _unlink(logged_in, r.json()["undo"])).status_code == 204
+    # It keeps its category and its month, now as the person's own choice.
+    assert await _state(app, later.id) == ("categorised", cat, "manual", None)
+    assert await _months(app, later.id) == (date(2028, 2, 1), "manual", None, None)
+    assert await _state(app, tx_id) == (None, None, None, None)
+    (still,) = (await logged_in.get("/api/v1/rules/bills")).json()
+    assert still["id"] == bill
+    async with committed(app) as s:
+        (bill_now,) = await service.recurring_expectations(s, household.id, date(2028, 3, 1))
+        assert (bill_now.planned, bill_now.basis, bill_now.settled) == (True, "entered", None)
+
+
+async def test_undo_refuses_another_households_ids(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    undo = (await _link(logged_in, bill, _body(tx_id, cat))).json()["undo"]
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="corner grocer", action="categorise", category_ids=[cat]),
+        )
+    # The household is a singleton, so another household is one whose id is not ours: from
+    # there, our linked bill, our rule and our bill's id all belong to someone else.
+    merge = {**undo, "merged_into": {**undo["bill"], "id": str(rule.id), "pattern": "x"}}
+    stray = {
+        **undo,
+        "bill": {**undo["bill"], "id": str(rule.id)},
+        "merged_into": {**undo["bill"], "id": str(uuid.uuid4()), "pattern": "x"},
+    }
+    for bad in (undo, merge, stray):
+        async with app.state.session_factory() as s:
+            with pytest.raises(NotFound):
+                await linking.unlink(
+                    s, uuid.uuid4(), household.id, BillLinkUndo.model_validate(bad)
+                )
+    # Over HTTP: an id nobody has, a merge into a rule nobody has, an unknown category.
+    unknown_entry = {
+        **undo["entries"][0],
+        "classification": "categorised",
+        "category_id": str(uuid.uuid4()),
+        "triage_source": "manual",
+    }
+    for bad in (
+        {**undo, "bill": {**undo["bill"], "id": str(uuid.uuid4())}},
+        {**undo, "merged_into": {**undo["bill"], "id": str(uuid.uuid4()), "pattern": "x"}},
+        {**undo, "entries": [unknown_entry]},
+    ):
+        r = await _unlink(logged_in, bad)
+        assert r.status_code == 404, (bad, r.json())
+    # Nothing was written: the bill is still linked and the entry still its.
+    assert await _state(app, tx_id) == ("categorised", cat, "rule", uuid.UUID(bill))
+    assert (await logged_in.get("/api/v1/rules/bills")).json() == []

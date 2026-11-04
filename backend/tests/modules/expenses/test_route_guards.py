@@ -38,6 +38,7 @@ def _routes(app: FastAPI) -> list[tuple[str, str]]:
         # Linking a bill to its payment, and the payments it may link to.
         ("GET", "/rules/bills/{bill_id}/candidates"),
         ("POST", "/rules/bills/{bill_id}/link"),
+        ("POST", "/rules/bills/unlink"),
         # In-app web results for one entry (Brave Search).
         ("GET", "/transactions/{transaction_id}/web-search"),
     ):

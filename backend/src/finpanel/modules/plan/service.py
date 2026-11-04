@@ -132,6 +132,7 @@ def _bill(e: expenses.Expectation, o: PlanLine | None) -> BillLineOut:
         rule_amount=e.rule_amount,
         schedule=e.schedule,
         planned=e.planned,
+        basis=e.basis,
         category_id=e.category_id,
         estimate=e.estimate,
         months=e.months,

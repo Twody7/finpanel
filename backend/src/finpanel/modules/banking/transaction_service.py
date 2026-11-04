@@ -1094,8 +1094,14 @@ async def attribute_to_rules(
     await session.flush()
 
 
-async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
-    """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
+async def detach_rule(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, *, release: bool = False
+) -> None:
+    """Before a rule is deleted: what it sorted stays sorted, now owned by the household.
+
+    `release` also lets go of the rule, as its deletion would: for a rule that stays but
+    must no longer count what it sorted (a bill whose link is undone).
+    """
     # First: the triage_source update below clears the rule link this where clause needs.
     await session.execute(
         update(T)
@@ -1109,6 +1115,19 @@ async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: u
         .values(triage_source="manual")
         .execution_options(synchronize_session=False)
     )
+    if release:
+        await session.execute(
+            update(T)
+            .where(T.household_id == household_id, T.rule_id == rule_id)
+            .values(rule_id=None)
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(T)
+            .where(T.household_id == household_id, T.suggested_rule_id == rule_id)
+            .values(suggested_rule_id=None)
+            .execution_options(synchronize_session=False)
+        )
     await session.flush()
 
 

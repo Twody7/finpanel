@@ -109,6 +109,8 @@ class BillLineOut(BaseModel):
     rule_amount: RuleAmount | None = None
     schedule: Schedule = Field(default_factory=Schedule)
     planned: bool = False
+    # What the estimate rests on, as on ExpectationOut.
+    basis: Literal["average", "last_payment", "entered", "none"] = "average"
     category_id: uuid.UUID | None
     estimate: Decimal
     months: int

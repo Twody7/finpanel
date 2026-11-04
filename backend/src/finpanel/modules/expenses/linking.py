@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.matching import matches
@@ -219,3 +220,77 @@ async def link(
             else None
         ),
     )
+
+
+async def _locked(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID
+) -> CategorisationRule | None:
+    """This household's rule with that id, locked so a second undo waits for the first."""
+    rule = await session.get(CategorisationRule, rule_id, with_for_update=True)
+    return rule if rule is not None and rule.household_id == household_id else None
+
+
+async def unlink(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: BillLinkUndo
+) -> None:
+    """Undo a link (R5): the bill and, in a merge, the rule it went into, as they were, and
+    the entries the link changed. What the bill's rule sorted since stays sorted, as the
+    person's own choice, and no longer counts as the bill's."""
+    bill, merged = body.bill, body.merged_into
+    if not rules.is_hand_added(bill) or (
+        merged is not None and (merged.pattern is None or merged.id == bill.id)
+    ):
+        raise Unprocessable("This is no link's undo")
+    if merged is None:
+        linked = await _locked(session, household_id, bill.id)
+        if linked is None or linked.pattern is None:
+            # Never linked here, or undone already.
+            raise NotFound("Bill not found")
+        target = linked
+    else:
+        found = await _locked(session, household_id, merged.id)
+        if found is None or found.pattern is None:
+            raise NotFound("Rule not found")
+        target = found
+        again = await session.get(CategorisationRule, bill.id)
+        if again is not None:
+            if again.household_id != household_id:
+                raise NotFound("Bill not found")
+            raise Conflict("The bill is back already")
+    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    wanted = {s.category_id for s in body.entries if s.category_id is not None}
+    if not (wanted | set(merged.category_ids if merged else [])) <= known:
+        raise NotFound("Category not found")
+
+    # The rules first: the entries' months are refreshed below by the shift each had.
+    if merged is None:
+        await rules.put_back(session, household_id, bill, target)
+        # What it sorted after the link: kept as the person's choice, no longer the bill's.
+        await tx.detach_rule(session, household_id, bill.id, release=True)
+    else:
+        await rules.put_back(session, household_id, merged, target)
+        await rules.put_back(session, household_id, bill, None)
+    if body.entries:
+        await tx.restore(
+            session,
+            household_id,
+            [tx.Snapshot(**s.model_dump()) for s in body.entries],
+            valid_rule_ids=set(await rules.rule_map(session, household_id)),
+        )
+    await rules.refresh_rule_months(session, household_id, ids=[s.id for s in body.entries])
+    if merged is not None:
+        # What it sorted after the link follows its shift as it was.
+        await rules.refresh_rule_months(session, household_id, rule_id=merged.id)
+    await audit(
+        session,
+        "rule.bill_unlinked",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(bill.id),
+        metadata={
+            "rule_id": str(target.id),
+            "merged": merged is not None,
+            "entries": len(body.entries),
+        },
+    )
+    await session.flush()

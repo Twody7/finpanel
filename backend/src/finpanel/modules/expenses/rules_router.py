@@ -15,6 +15,7 @@ from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
     BillLinkIn,
     BillLinkOut,
+    BillLinkUndo,
     PlannedBillIn,
     PlannedBillOut,
     PlannedBillPatch,
@@ -111,6 +112,21 @@ async def link_bill(
     linked = await linking.link(db, user.household_id, user.id, bill_id, body)
     await db.commit()
     return linked
+
+
+@router.post(
+    "/bills/unlink",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def unlink_bill(
+    body: BillLinkUndo,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    await linking.unlink(db, user.household_id, user.id, body)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/preview", response_model=RulePreviewOut, dependencies=[Depends(require_csrf)])
