@@ -313,6 +313,55 @@ class TriageSnapshot(BaseModel):
         return self
 
 
+class BillLinkIn(BaseModel):
+    """Link a bill added by hand to the payment that settles it: the bill becomes a rule."""
+
+    transaction_id: uuid.UUID
+    # The rule that already sorted that payment, to merge the bill into instead.
+    rule_id: uuid.UUID | None = None
+    pattern: str = Field(min_length=1, max_length=200)
+    category_ids: list[uuid.UUID] = Field(min_length=1, max_length=1)
+    label: RuleLabel = None
+    schedule: Schedule
+    month_shift: MonthShift = Field(default_factory=MonthShift)
+    apply: bool = True
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+
+
+class RuleSnapshot(BaseModel):
+    """A rule as it stood before a link: what undo puts back."""
+
+    id: uuid.UUID
+    # None for a bill added by hand.
+    pattern: str | None
+    label: str | None
+    is_recurring: bool
+    schedule: Schedule
+    category_ids: list[uuid.UUID]
+    month_shift: MonthShift
+    amount: RuleAmount | None
+    planned_amount: Decimal | None
+    planned_currency: str | None
+
+
+# The most entries a link's undo carries; a link that changed more offers no Undo.
+UNDO_ENTRIES = 1000
+
+
+class BillLinkUndo(BaseModel):
+    bill: RuleSnapshot
+    # In a merge, the rule the bill went into.
+    merged_into: RuleSnapshot | None
+    # Each entry the link changed, once, as it was before.
+    entries: list[TriageSnapshot] = Field(max_length=UNDO_ENTRIES)
+
+
+class BillLinkOut(BaseModel):
+    saved: RuleSavedOut
+    # None when the link changed more entries than an undo carries.
+    undo: BillLinkUndo | None
+
+
 class MonthIn(BaseModel):
     month: str | None = Field(default=None, pattern=MONTH_PATTERN)
 

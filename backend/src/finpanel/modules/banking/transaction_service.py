@@ -5,10 +5,10 @@ categories are income, or how totals are presented. That meaning lives in module
 which reaches this table only through these functions.
 
 Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
-month stats, sorted counts, rule usage) sees only the accounts shown in Expenses
-(`account.in_expenses`). Everything else here (lookups by id, rule candidates and previews,
-transfer candidates, the plan's outgoing rows and rule totals, import month counts, deletes)
-sees every account.
+month stats, sorted counts, rule usage, a bill's link candidates) sees only the accounts shown
+in Expenses (`account.in_expenses`). Everything else here (lookups by id, rule candidates and
+previews, transfer candidates, the plan's outgoing rows and rule totals, import month counts,
+deletes) sees every account.
 """
 
 from __future__ import annotations
@@ -382,6 +382,21 @@ async def booked_rows(
         T.status == "booked",
         T.effective_date >= date_from,
         T.effective_date <= date_to,
+    )
+
+
+async def month_money_out(
+    session: AsyncSession, household_id: uuid.UUID, month: date
+) -> list[TxRow]:
+    """Booked money out that counts in `month` (a first day), in the accounts Expenses shows,
+    newest first."""
+    return await _rows(
+        session,
+        T.household_id == household_id,
+        shown_in_expenses(household_id),
+        REPORTING_MONTH == month,
+        T.status == "booked",
+        T.amount < 0,
     )
 
 
