@@ -1297,6 +1297,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/rules/bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Bills */
+    get: operations["list_bills_api_v1_rules_bills_get"];
+    put?: never;
+    /** Create Bill */
+    post: operations["create_bill_api_v1_rules_bills_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/rules/bills/{bill_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Patch Bill */
+    patch: operations["patch_bill_api_v1_rules_bills__bill_id__patch"];
+    trace?: never;
+  };
+  "/rules/bills/{bill_id}/candidates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Bill Candidates */
+    get: operations["bill_candidates_api_v1_rules_bills__bill_id__candidates_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/rules/bills/{bill_id}/link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Link Bill */
+    post: operations["link_bill_api_v1_rules_bills__bill_id__link_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/rules/bills/unlink": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unlink Bill */
+    post: operations["unlink_bill_api_v1_rules_bills_unlink_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/rules/preview": {
     parameters: {
       query?: never;
@@ -2348,11 +2434,20 @@ export interface components {
        */
       named: boolean;
       rule_amount?: components["schemas"]["RuleAmount-Output"] | null;
+      schedule?: components["schemas"]["Schedule"];
       /**
-       * Category Id
-       * Format: uuid
+       * Planned
+       * @default false
        */
-      category_id: string;
+      planned: boolean;
+      /**
+       * Basis
+       * @default average
+       * @enum {string}
+       */
+      basis: "average" | "last_payment" | "entered" | "none";
+      /** Category Id */
+      category_id: string | null;
       /** Estimate */
       estimate: string;
       /** Months */
@@ -2367,6 +2462,53 @@ export interface components {
       paid: boolean;
       /** Paid Amount */
       paid_amount: string | null;
+    };
+    /**
+     * BillLinkIn
+     * @description Link a bill added by hand to the payment that settles it: the bill becomes a rule.
+     */
+    BillLinkIn: {
+      /**
+       * Transaction Id
+       * Format: uuid
+       */
+      transaction_id: string;
+      /** Rule Id */
+      rule_id?: string | null;
+      /** Pattern */
+      pattern: string;
+      /** Category Ids */
+      category_ids: string[];
+      /** Label */
+      label?: string | null;
+      schedule: components["schemas"]["Schedule"];
+      month_shift?: components["schemas"]["MonthShift"];
+      /**
+       * Apply
+       * @default true
+       */
+      apply: boolean;
+      /** Adopt Ids */
+      adopt_ids?: string[];
+    };
+    /** BillLinkOut */
+    BillLinkOut: {
+      saved: components["schemas"]["RuleSavedOut"];
+      undo: components["schemas"]["BillLinkUndo-Output"] | null;
+    };
+    /** BillLinkUndo */
+    "BillLinkUndo-Input": {
+      bill: components["schemas"]["RuleSnapshot-Input"];
+      merged_into: components["schemas"]["RuleSnapshot-Input"] | null;
+      /** Entries */
+      entries: components["schemas"]["TriageSnapshot"][];
+    };
+    /** BillLinkUndo */
+    "BillLinkUndo-Output": {
+      bill: components["schemas"]["RuleSnapshot-Output"];
+      merged_into: components["schemas"]["RuleSnapshot-Output"] | null;
+      /** Entries */
+      entries: components["schemas"]["TriageSnapshot"][];
     };
     /** Body_admin_restore_api_v1_backup_restore_post */
     Body_admin_restore_api_v1_backup_restore_post: {
@@ -3366,15 +3508,22 @@ export interface components {
        * @enum {string}
        */
       kind: "income" | "bill";
-      /**
-       * Category Id
-       * Format: uuid
-       */
-      category_id: string;
+      /** Category Id */
+      category_id: string | null;
       /** Estimate */
       estimate: string;
       /** Months */
       months: number;
+      schedule: components["schemas"]["Schedule"];
+      /**
+       * Basis
+       * @enum {string}
+       */
+      basis: "average" | "last_payment" | "entered" | "none";
+      /** Planned */
+      planned: boolean;
+      /** Planned Amount */
+      planned_amount: string | null;
     };
     /** GdriveStatusOut */
     GdriveStatusOut: {
@@ -4261,6 +4410,40 @@ export interface components {
       /** Expectations */
       expectations: components["schemas"]["ExpectationOut"][];
     };
+    /**
+     * PlannedBillIn
+     * @description A recurring bill added by hand, before any payment of it is seen.
+     */
+    PlannedBillIn: {
+      /** Label */
+      label: string;
+      /** Amount */
+      amount: number | string;
+      schedule?: components["schemas"]["Schedule"];
+    };
+    /** PlannedBillOut */
+    PlannedBillOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Label */
+      label: string;
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      schedule: components["schemas"]["Schedule"];
+    };
+    /** PlannedBillPatch */
+    PlannedBillPatch: {
+      /** Label */
+      label?: string | null;
+      /** Amount */
+      amount?: number | string | null;
+      schedule?: components["schemas"]["Schedule"] | null;
+    };
     /** PollOut */
     PollOut: {
       /**
@@ -4590,6 +4773,7 @@ export interface components {
       amount?: components["schemas"]["RuleAmount-Input"] | null;
       /** Label */
       label?: string | null;
+      schedule?: components["schemas"]["Schedule"];
     };
     /** RuleOut */
     RuleOut: {
@@ -4628,6 +4812,7 @@ export interface components {
       amount?: components["schemas"]["RuleAmount-Output"] | null;
       /** Label */
       label?: string | null;
+      schedule: components["schemas"]["Schedule"];
     };
     /** RuleOverlapOut */
     RuleOverlapOut: {
@@ -4665,6 +4850,7 @@ export interface components {
       amount?: components["schemas"]["RuleAmount-Input"] | null;
       /** Label */
       label?: string | null;
+      schedule?: components["schemas"]["Schedule"] | null;
     };
     /** RulePreviewIn */
     RulePreviewIn: {
@@ -4756,12 +4942,82 @@ export interface components {
       listed: number;
     };
     /**
+     * RuleSnapshot
+     * @description A rule as it stood before a link: what undo puts back.
+     */
+    "RuleSnapshot-Input": {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pattern */
+      pattern: string | null;
+      /** Label */
+      label: string | null;
+      /** Is Recurring */
+      is_recurring: boolean;
+      /** Enabled */
+      enabled: boolean;
+      schedule: components["schemas"]["Schedule"];
+      /** Category Ids */
+      category_ids: string[];
+      month_shift: components["schemas"]["MonthShift"];
+      amount: components["schemas"]["RuleAmount-Input"] | null;
+      /** Planned Amount */
+      planned_amount: number | string | null;
+      /** Planned Currency */
+      planned_currency: string | null;
+    };
+    /**
+     * RuleSnapshot
+     * @description A rule as it stood before a link: what undo puts back.
+     */
+    "RuleSnapshot-Output": {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pattern */
+      pattern: string | null;
+      /** Label */
+      label: string | null;
+      /** Is Recurring */
+      is_recurring: boolean;
+      /** Enabled */
+      enabled: boolean;
+      schedule: components["schemas"]["Schedule"];
+      /** Category Ids */
+      category_ids: string[];
+      month_shift: components["schemas"]["MonthShift"];
+      amount: components["schemas"]["RuleAmount-Output"] | null;
+      /** Planned Amount */
+      planned_amount: string | null;
+      /** Planned Currency */
+      planned_currency: string | null;
+    };
+    /**
      * SaveUndoIn
      * @description A save to take back: the ids of every entry `POST /investments/entries` answered.
      */
     SaveUndoIn: {
       /** Entry Ids */
       entry_ids: string[];
+    };
+    /**
+     * Schedule
+     * @description How often a recurring bill falls due, and the month it counts from.
+     */
+    Schedule: {
+      /**
+       * Frequency
+       * @default monthly
+       * @enum {string}
+       */
+      frequency: "monthly" | "quarterly" | "yearly";
+      /** Due Month */
+      due_month?: number | null;
     };
     /** SessionInfo */
     SessionInfo: {
@@ -7497,6 +7753,193 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["RuleSavedOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_bills_api_v1_rules_bills_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlannedBillOut"][];
+        };
+      };
+    };
+  };
+  create_bill_api_v1_rules_bills_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlannedBillIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlannedBillOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_bill_api_v1_rules_bills__bill_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlannedBillPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlannedBillOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  bill_candidates_api_v1_rules_bills__bill_id__candidates_get: {
+    parameters: {
+      query: {
+        month: string;
+      };
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  link_bill_api_v1_rules_bills__bill_id__link_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BillLinkIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillLinkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unlink_bill_api_v1_rules_bills_unlink_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BillLinkUndo-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

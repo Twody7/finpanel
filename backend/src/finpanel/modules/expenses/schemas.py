@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
+Frequency = Literal["monthly", "quarterly", "yearly"]
 # The transaction list runs newest first by default.
 Order = Literal["asc", "desc"]
 
@@ -74,6 +75,45 @@ class MonthShift(BaseModel):
         return self
 
 
+class Schedule(BaseModel):
+    """How often a recurring bill falls due, and the month it counts from."""
+
+    frequency: Frequency = "monthly"
+    due_month: int | None = Field(default=None, ge=1, le=12)
+
+    @model_validator(mode="after")
+    def _month(self) -> Schedule:
+        if (self.frequency == "monthly") != (self.due_month is None):
+            raise ValueError("Pick the month it's due")
+        return self
+
+
+BillLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+BillAmount = Annotated[Decimal, Field(gt=0, lt=MAX_ENTRY_AMOUNT, decimal_places=2)]
+
+
+class PlannedBillIn(BaseModel):
+    """A recurring bill added by hand, before any payment of it is seen."""
+
+    label: BillLabel
+    amount: BillAmount
+    schedule: Schedule = Field(default_factory=Schedule)
+
+
+class PlannedBillPatch(BaseModel):
+    label: BillLabel | None = None
+    amount: BillAmount | None = None
+    schedule: Schedule | None = None
+
+
+class PlannedBillOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    amount: Decimal
+    currency: str
+    schedule: Schedule
+
+
 class RuleIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     action: RuleAction
@@ -87,6 +127,7 @@ class RuleIn(BaseModel):
     # Optional: only entries of exactly this signed amount, in its currency.
     amount: RuleAmount | None = None
     label: RuleLabel = None
+    schedule: Schedule = Field(default_factory=Schedule)
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -106,6 +147,7 @@ class RulePatch(BaseModel):
     # Changed only when sent; sent as null, cleared (`model_fields_set` tells the two apart).
     amount: RuleAmount | None = None
     label: RuleLabel = None
+    schedule: Schedule | None = None
 
 
 class RuleOut(BaseModel):
@@ -126,6 +168,7 @@ class RuleOut(BaseModel):
     month_shift: MonthShift
     amount: RuleAmount | None = None
     label: str | None = None
+    schedule: Schedule
 
 
 class RuleSavedYear(BaseModel):
@@ -268,6 +311,56 @@ class TriageSnapshot(BaseModel):
         if self.counts_in_source == "rule" and self.triage_source != "rule":
             raise ValueError("Only a rule's entry carries a rule's month")
         return self
+
+
+class BillLinkIn(BaseModel):
+    """Link a bill added by hand to the payment that settles it: the bill becomes a rule."""
+
+    transaction_id: uuid.UUID
+    # The rule that already sorted that payment, to merge the bill into instead.
+    rule_id: uuid.UUID | None = None
+    pattern: str = Field(min_length=1, max_length=200)
+    category_ids: list[uuid.UUID] = Field(min_length=1, max_length=1)
+    label: RuleLabel = None
+    schedule: Schedule
+    month_shift: MonthShift = Field(default_factory=MonthShift)
+    apply: bool = True
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+
+
+class RuleSnapshot(BaseModel):
+    """A rule as it stood before a link: what undo puts back."""
+
+    id: uuid.UUID
+    # None for a bill added by hand.
+    pattern: Annotated[str, Field(max_length=200)] | None
+    label: RuleLabel
+    is_recurring: bool
+    enabled: bool
+    schedule: Schedule
+    category_ids: list[uuid.UUID] = Field(max_length=9)
+    month_shift: MonthShift
+    amount: RuleAmount | None
+    planned_amount: BillAmount | None
+    planned_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None
+
+
+# The most entries a link's undo carries; a link that changed more offers no Undo.
+UNDO_ENTRIES = 1000
+
+
+class BillLinkUndo(BaseModel):
+    bill: RuleSnapshot
+    # In a merge, the rule the bill went into.
+    merged_into: RuleSnapshot | None
+    # Each entry the link changed, once, as it was before.
+    entries: list[TriageSnapshot] = Field(max_length=UNDO_ENTRIES)
+
+
+class BillLinkOut(BaseModel):
+    saved: RuleSavedOut
+    # None when the link changed more entries than an undo carries.
+    undo: BillLinkUndo | None
 
 
 class MonthIn(BaseModel):

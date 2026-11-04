@@ -1,18 +1,20 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Pencil, Plus } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
+import { scheduleParts } from "@/features/expenses/rules/schedule";
 import { useLocale } from "@/features/household/useLocale";
 import { useSetSetting } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { compare } from "@/shared/decimal";
-import { formatMoney } from "@/shared/format";
+import { displayLocale, formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
+import { IconButton } from "@/shared/ui/IconButton";
 import { Select } from "@/shared/ui/Select";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
@@ -37,6 +39,7 @@ import { RoleReadout } from "./RoleReadout";
 import { RoleValueFields } from "./RoleValueFields";
 import { useRoleDraftSave } from "./useRoleDraftSave";
 import { lineName } from "./lineName";
+import { RecurringBillDialog, type Expectation } from "./RecurringBillDialog";
 
 const STEPS: RoundingStep[] = ["none", "1", "10", "50", "100"];
 
@@ -340,6 +343,12 @@ function RoundingCard({
   );
 }
 
+const BASIS_KEY = {
+  last_payment: "admin.plan.expected.lastPayment",
+  entered: "admin.plan.expected.entered",
+  none: "admin.plan.expected.noHistory",
+} as const;
+
 function ExpectedCard({
   settings,
   locale,
@@ -347,7 +356,11 @@ function ExpectedCard({
   settings: PlanSettings;
   locale: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // Month names follow the display language, money keeps the household's locale.
+  const words = displayLocale(i18n.language, locale);
+  // A bill being edited, or "new" while one is being added.
+  const [editing, setEditing] = useState<Expectation | "new" | null>(null);
   return (
     <Card as="section" aria-labelledby="plan-expected-title">
       <div className="flex flex-col gap-4">
@@ -356,9 +369,19 @@ function ExpectedCard({
           title={t("admin.plan.expected.title")}
           description={t("admin.plan.expected.description")}
           actions={
-            <AppLink to="/expenses/rules" className="link text-sm">
-              {t("admin.plan.expected.manage")}
-            </AppLink>
+            <>
+              <AppLink to="/expenses/rules" className="link text-sm">
+                {t("admin.plan.expected.manage")}
+              </AppLink>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+                onClick={() => setEditing("new")}
+              >
+                {t("admin.plan.expected.add")}
+              </Button>
+            </>
           }
         />
         <Table
@@ -371,7 +394,16 @@ function ExpectedCard({
               key: "name",
               header: t("admin.plan.expected.name"),
               render: (r) => (
-                <span className="font-medium">{lineName(r, locale, t)}</span>
+                <>
+                  <span className="font-medium">{lineName(r, locale, t)}</span>
+                  {r.planned && (
+                    <div className="mt-1">
+                      <Badge tone="warning">
+                        {t("admin.plan.expected.noPayment")}
+                      </Badge>
+                    </div>
+                  )}
+                </>
               ),
             },
             {
@@ -388,6 +420,25 @@ function ExpectedCard({
               ),
             },
             {
+              key: "when",
+              header: t("admin.plan.expected.when"),
+              render: (r) => {
+                const { frequency, months } = scheduleParts(
+                  r.schedule,
+                  words,
+                  t,
+                );
+                return (
+                  <div className="whitespace-nowrap">
+                    <div className="text-sm text-text">{frequency}</div>
+                    {months && (
+                      <div className="text-xs text-text-muted">{months}</div>
+                    )}
+                  </div>
+                );
+              },
+            },
+            {
               key: "estimate",
               header: t("admin.plan.expected.estimate"),
               align: "right",
@@ -402,14 +453,38 @@ function ExpectedCard({
             {
               key: "basedOn",
               header: t("admin.plan.expected.basedOn"),
+              render: (r) => (
+                <span className="text-text-muted">
+                  {r.basis === "average"
+                    ? t("admin.plan.expected.months", { count: r.months })
+                    : t(BASIS_KEY[r.basis])}
+                </span>
+              ),
+            },
+            {
+              key: "actions",
+              header: "",
               render: (r) =>
-                r.months > 0
-                  ? t("admin.plan.expected.months", { count: r.months })
-                  : t("admin.plan.expected.noHistory"),
+                r.kind === "bill" ? (
+                  <IconButton
+                    size="sm"
+                    label={t("admin.plan.expected.edit", {
+                      name: lineName(r, locale, t),
+                    })}
+                    onClick={() => setEditing(r)}
+                    icon={<Pencil aria-hidden="true" className="h-4 w-4" />}
+                  />
+                ) : null,
             },
           ]}
         />
       </div>
+      <RecurringBillDialog
+        open={editing !== null}
+        bill={editing === "new" || editing === null ? undefined : editing}
+        currency={settings.currency}
+        onClose={() => setEditing(null)}
+      />
     </Card>
   );
 }

@@ -18,6 +18,7 @@ from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
+from finpanel.modules.expenses import schedule as schedule_of
 from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.normalise import display_description, search_text
 from finpanel.modules.expenses.rules import month_bounds
@@ -34,6 +35,7 @@ from finpanel.modules.expenses.schemas import (
     RuleAmount,
     RuleOut,
     RuleRefOut,
+    Schedule,
     TransactionOut,
     TransactionPageOut,
     TriageIn,
@@ -369,13 +371,24 @@ class Expectation:
     # are told apart by it.
     rule_amount: RuleAmount | None
     kind: Literal["income", "bill"]
-    category_id: uuid.UUID
-    # Positive: the average of the rule's last six months with entries before this one, by
-    # the month they count in; 0 with no history.
+    # None only for a bill added by hand (`planned`): it has no category until it is linked.
+    category_id: uuid.UUID | None
+    # Positive. `average`: the mean of the rule's last six months with entries before this
+    # one, by the month they count in. `last_payment`: a quarterly or yearly bill's most
+    # recent such month. `entered`: the amount a person typed, when nothing has been paid
+    # yet. `none`: 0, nothing known.
     estimate: Decimal
     months: int
-    # Positive. An income: what counts in this month so far. A bill: what was booked in it,
-    # whatever month it counts in (the money has left). None while nothing has.
+    basis: Literal["average", "last_payment", "entered", "none"]
+    schedule: Schedule
+    # False in a month a quarterly or yearly bill does not fall due: the plan leaves it out.
+    due: bool
+    # A bill added by hand: no pattern, so nothing has been seen to pay it.
+    planned: bool
+    planned_amount: Decimal | None
+    # Positive. An income, or a quarterly or yearly bill: what counts in this month so far.
+    # A monthly bill: what was booked in it, whatever month it counts in (the money has
+    # left). None while nothing has.
     settled: Decimal | None
 
 
@@ -417,11 +430,23 @@ async def recurring_expectations(
     out: list[Expectation] = []
     for rule in found:
         rid, category_id = rule.id, rule.category_id
-        income = kinds.get(category_id) == "income"
+        income = category_id is not None and kinds.get(category_id) == "income"
         sign = Decimal(1) if income else Decimal(-1)
-        recent = [v for (r, _), v in newest_first if r == rid][:ESTIMATE_MONTHS]
-        average = sum(recent, _ZERO) / len(recent) if recent else _ZERO
-        now = (counted if income else booked).get((rid, month))
+        scheduled = rule.schedule.frequency != "monthly"
+        recent = [v for (r, _), v in newest_first if r == rid]
+        entered = rule.planned_amount
+        months_used = 0
+        if scheduled and recent:
+            basis, months_used = "last_payment", 1
+            estimate = _magnitude(recent[0], sign)
+        elif not scheduled and recent:
+            basis, months_used = "average", len(recent[:ESTIMATE_MONTHS])
+            estimate = _magnitude(sum(recent[:ESTIMATE_MONTHS], _ZERO) / months_used, sign)
+        elif entered is not None:
+            basis, estimate = "entered", _magnitude(entered, Decimal(1))
+        else:
+            basis, estimate = "none", _ZERO.quantize(_CENT)
+        now = (counted if income or scheduled else booked).get((rid, month))
         out.append(
             Expectation(
                 rule_id=rid,
@@ -430,8 +455,13 @@ async def recurring_expectations(
                 rule_amount=rule.amount,
                 kind="income" if income else "bill",
                 category_id=category_id,
-                estimate=_magnitude(average, sign),
-                months=len(recent),
+                estimate=estimate,
+                months=months_used,
+                basis=basis,  # type: ignore[arg-type]
+                schedule=rule.schedule,
+                due=schedule_of.is_due(rule.schedule, month),
+                planned=rule.planned,
+                planned_amount=entered,
                 settled=_magnitude(now, sign) if now is not None else None,
             )
         )

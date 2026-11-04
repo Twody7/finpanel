@@ -6,7 +6,13 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.expenses import rules, service
-from finpanel.modules.expenses.schemas import MonthShift, RuleAmount, RuleIn
+from finpanel.modules.expenses.schemas import (
+    MonthShift,
+    PlannedBillIn,
+    RuleAmount,
+    RuleIn,
+    Schedule,
+)
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
 
@@ -182,3 +188,87 @@ async def test_an_expectation_says_whether_its_rule_is_named_and_carries_its_amo
         "Streamly music": (True, RuleAmount(value=Decimal("-4.99"), currency="EUR")),
         "volt co": (False, None),
     }
+
+
+YEARLY_MARCH = Schedule(frequency="yearly", due_month=3)
+
+
+async def test_a_yearly_bill_is_due_only_in_its_month(
+    household: Household, db: AsyncSession
+) -> None:
+    cat = await category(db, household, "Insurance")
+    await _rule(db, household, "insurer example sa", cat, schedule=YEARLY_MARCH)
+    (due,) = await service.recurring_expectations(db, household.id, date(2027, 3, 1))
+    (off,) = await service.recurring_expectations(db, household.id, OCT)
+    assert (due.due, off.due) == (True, False)
+    assert due.schedule == YEARLY_MARCH
+
+
+async def test_a_yearly_bill_estimates_its_last_payment(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    cat = await category(db, household, "Insurance")
+    await add_tx(db, a, "-450", date(2025, 3, 6), counterparty="INSURER EXAMPLE SA", remittance="P")
+    await add_tx(db, a, "-480", date(2026, 3, 6), counterparty="INSURER EXAMPLE SA", remittance="P")
+    await _rule(db, household, "insurer example sa", cat, schedule=YEARLY_MARCH)
+    (e,) = await service.recurring_expectations(db, household.id, date(2027, 3, 1))
+    assert (e.estimate, e.basis, e.months) == (Decimal("480.00"), "last_payment", 1)
+
+
+async def test_a_scheduled_bill_is_paid_by_the_month_it_counts_in(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    cat = await category(db, household, "Insurance")
+    await add_tx(db, a, "-480", date(2027, 4, 1), counterparty="INSURER EXAMPLE SA", remittance="P")
+    await _rule(
+        db,
+        household,
+        "insurer example sa",
+        cat,
+        schedule=YEARLY_MARCH,
+        month_shift=MonthShift(months_earlier=1),
+    )
+    (e,) = await service.recurring_expectations(db, household.id, date(2027, 3, 1))
+    assert e.settled == Decimal("480.00")
+
+
+async def test_a_bill_added_by_hand_expects_the_amount_entered(
+    household: Household, db: AsyncSession
+) -> None:
+    await rules.create_planned_bill(
+        db,
+        household.id,
+        household.id,
+        PlannedBillIn(label="Car insurance", amount=Decimal("480")),
+    )
+    (e,) = await service.recurring_expectations(db, household.id, OCT)
+    assert (e.kind, e.label, e.named, e.planned, e.basis) == (
+        "bill",
+        "Car insurance",
+        True,
+        True,
+        "entered",
+    )
+    assert (e.estimate, e.planned_amount, e.category_id, e.settled) == (
+        Decimal("480.00"),
+        Decimal("480.0000"),
+        None,
+        None,
+    )
+
+
+async def test_a_monthly_rule_with_no_history_has_basis_none(
+    household: Household, db: AsyncSession
+) -> None:
+    cat = await category(db, household, "Power")
+    await _rule(db, household, "volt co", cat)
+    (e,) = await service.recurring_expectations(db, household.id, OCT)
+    assert (e.basis, e.estimate, e.months, e.due, e.planned) == (
+        "none",
+        Decimal("0.00"),
+        0,
+        True,
+        False,
+    )

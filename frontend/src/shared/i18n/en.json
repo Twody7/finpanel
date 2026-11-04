@@ -1209,10 +1209,11 @@
       },
       "expected": {
         "title": "Expected incomes and bills",
-        "description": "Rules marked as recurring in Expenses. Each estimate is the average of the last 6 months that had entries.",
+        "description": "Recurring rules from Expenses, and bills added here. A bill only counts in the months it's due.",
         "manage": "Manage rules",
         "name": "Name",
         "kind": "Kind",
+        "when": "When",
         "estimate": "Estimate",
         "basedOn": "Based on",
         "income": "Income",
@@ -1220,7 +1221,12 @@
         "months_one": "1 month",
         "months_other": "{{count}} months",
         "noHistory": "No history yet",
-        "empty": "No recurring rules yet. Mark a rule as recurring in Expenses → Rules to have it counted here."
+        "empty": "No recurring bills yet. Add one, or mark a rule as recurring in Expenses → Rules.",
+        "add": "Add recurring bill",
+        "edit": "Edit {{name}}",
+        "noPayment": "No payment linked yet",
+        "lastPayment": "Last payment",
+        "entered": "Amount you entered"
       }
     }
   },
@@ -1924,7 +1930,12 @@
       "remember": "Create rule",
       "unpair": "Unpair",
       "clear": "Clear",
-      "countInMonth": "Count in another month"
+      "countInMonth": "Count in another month",
+      "linkBill": "Link to recurring bill"
+    },
+    "chooseBill": {
+      "title": "Link to recurring bill",
+      "listLabel": "Recurring bills"
     },
     "summary": {
       "spent": "Spent",
@@ -2151,6 +2162,16 @@
       "noneBody": "Import monthly totals from a spreadsheet to fill in months your bank connection doesn’t cover.",
       "orientation": "Layout"
     },
+    "schedule": {
+      "howOften": "How often",
+      "monthly": "Every month",
+      "quarterly": "Every 3 months",
+      "yearly": "Every year",
+      "dueIn": "Due in",
+      "alsoDue": "Also due in {{months}}.",
+      "pickMonth": "Pick the month it's due.",
+      "summary": "{{frequency}} · {{months}}"
+    },
     "remember": {
       "title": "New rule",
       "editTitle": "Edit rule",
@@ -2225,7 +2246,17 @@
       "savedTook_one": "Rule saved · took over {{count}} entry you categorised by hand",
       "savedTook_other": "Rule saved · took over {{count}} entries you categorised by hand",
       "tookOver_one": "took over {{count}} entry you categorised by hand",
-      "tookOver_other": "took over {{count}} entries you categorised by hand"
+      "tookOver_other": "took over {{count}} entries you categorised by hand",
+      "linkTitle": "Create rule for {{bill}}",
+      "linkIntro": "Payments that match count as {{bill}} from now on.",
+      "mergeTitle": "Edit rule for {{bill}}",
+      "mergeIntro": "The rule “{{rule}}” already categorises this payment. Saving makes it {{bill}}.",
+      "chooseCategory": "Choose a category",
+      "categoryMissing": "Choose the bill's category.",
+      "notInPayment": "This payment doesn't contain these words. Keep words from “{{text}}”.",
+      "linked": "Linked to {{bill}}",
+      "linkedApplied_one": "Linked to {{bill}} · applied to {{count}} other entry",
+      "linkedApplied_other": "Linked to {{bill}} · applied to {{count}} other entries"
     },
     "search": {
       "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
@@ -2340,6 +2371,8 @@
     "estimate_other": "Estimate, based on {{count}} months",
     "noHistory": "No history yet: enter what you expect",
     "yourAmount": "Your amount · estimate {{amount}}",
+    "estimateLast": "Estimate: last payment",
+    "entered": "Amount you entered",
     "amountLabel": "{{label}} amount",
     "useEstimate": "Use the estimate for {{label}}",
     "amountInvalid": "Enter an amount like 2000 or 2000.50.",
@@ -2387,7 +2420,9 @@
       "count": "{{toCome}} to come · {{paid}} paid",
       "paid": "Paid · already out of the balance",
       "notExpected": "Not expected this month",
-      "empty": "No recurring bills yet. Mark a rule as recurring in <link>Expenses → Rules</link> to count it here."
+      "empty": "No bills due this month. Add or schedule recurring bills in <link>Admin → Monthly plan</link>.",
+      "link": "Link payment",
+      "linkLabel": "Link payment to {{name}}"
     },
     "oneOffs": {
       "title": "One-off amounts",
@@ -2510,6 +2545,33 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    },
+    "bill": {
+      "addTitle": "Add recurring bill",
+      "editTitle": "Edit recurring bill",
+      "name": "Name",
+      "nameRequired": "Give it a name.",
+      "amount": "Amount ({{currency}})",
+      "amountHint": "What you expect to pay each time.",
+      "amountInvalid": "Enter an amount above zero, like 480 or 480.50.",
+      "setByRule": "Set by its rule in <link>Expenses → Rules</link>.",
+      "add": "Add",
+      "delete": "Delete",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "It stops counting in the Monthly plan. Plans already confirmed keep it.",
+      "deleteConfirm": "Delete bill",
+      "deleted": "Deleted {{name}}"
+    },
+    "link": {
+      "title": "Link payment to {{name}}",
+      "intro": "Money out in {{month}}, closest to {{amount}} first.",
+      "listLabel": "Payments in {{month}}",
+      "notListed": "Not listed? Link it from the entry's ⋯ menu in Expenses.",
+      "empty": "No money out in {{month}} yet.",
+      "emptyHint": "Link the bill once its payment arrives.",
+      "loadError": "Couldn't load {{month}}'s payments",
+      "ruleError": "Couldn't load the rule that categorised this payment",
+      "ruleErrorHint": "Linking changes that rule, so it's needed first. Try again."
     }
   },
   "investments": {

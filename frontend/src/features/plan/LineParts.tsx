@@ -19,6 +19,8 @@ type Line = {
   months: number;
   amount: string;
   overridden: boolean;
+  /** Bills only: what the estimate rests on (an income reads from `months`). */
+  basis?: "average" | "last_payment" | "entered" | "none";
 };
 
 /**
@@ -44,8 +46,9 @@ export function useLineSave(month: string, ruleId: string) {
 }
 
 /**
- * "Estimate, based on 3 months", "No history yet: ...", or "Your amount · estimate €60.00",
- * after an optional state ("Not arrived yet · ...").
+ * "Estimate, based on 3 months", "Estimate: last payment", "Amount you entered", "No history
+ * yet: ...", or "Your amount · estimate €60.00", after an optional state ("Not arrived yet ·
+ * ...") or a bill's schedule ("Every year · March · ...").
  */
 export function LineHint({
   line,
@@ -61,6 +64,10 @@ export function LineHint({
   let text: ReactNode;
   if (line.overridden) {
     text = withAmount(t, "plan.yourAmount", money(line.estimate));
+  } else if (line.basis === "last_payment") {
+    text = t("plan.estimateLast");
+  } else if (line.basis === "entered") {
+    text = t("plan.entered");
   } else if (line.months === 0) {
     text = t("plan.noHistory");
   } else {

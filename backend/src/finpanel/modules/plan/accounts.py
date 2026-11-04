@@ -98,6 +98,10 @@ async def settings(
                 category_id=e.category_id,
                 estimate=e.estimate,
                 months=e.months,
+                schedule=e.schedule,
+                basis=e.basis,
+                planned=e.planned,
+                planned_amount=e.planned_amount,
             )
             for e in expected
         ],

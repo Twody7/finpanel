@@ -1,10 +1,16 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, Hourglass, Lock, Minus } from "lucide-react";
+import { CheckCircle2, Hourglass, Link2, Lock, Minus } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
+import { usePlannedBills, type PlannedBill } from "@/features/expenses/api";
+import {
+  formatSchedule,
+  MONTHLY_DRAFT,
+} from "@/features/expenses/rules/schedule";
 import { sign } from "@/shared/decimal";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import type { BillLine, Plan } from "./api";
 import { AVAILABLE_TITLE_ID } from "./ids";
@@ -16,13 +22,14 @@ import {
   ResetSlot,
   useLineSave,
 } from "./LineParts";
+import { LinkPaymentDialog } from "./LinkPaymentDialog";
 import { lineName } from "./lineName";
 import { useMoney, withAmount } from "./money";
 import { OneOffs } from "./OneOffs";
 import { isConfirmed, isFrozen } from "./planState";
 
 /** A sentence with one <link>label</link> in it (Trans drops a link component given no children). */
-function linkSentence(text: string, link: (label: string) => ReactNode) {
+export function linkSentence(text: string, link: (label: string) => ReactNode) {
   const m = /^([\s\S]*)<link>([\s\S]*)<\/link>([\s\S]*)$/.exec(text);
   if (!m) return text;
   return (
@@ -41,15 +48,46 @@ function BillRow({
   month,
   currency,
   readOnly,
+  linkable,
+  onLinked,
 }: {
   bill: BillLine;
   month: string;
   currency: string;
   readOnly: boolean;
+  /** A bill added by hand with no payment linked yet: it offers Link payment. */
+  linkable: boolean;
+  onLinked: () => void;
 }) {
   const { t } = useTranslation();
   const { money, locale } = useMoney(currency);
   const name = lineName(bill, locale, t);
+  const [linking, setLinking] = useState(false);
+  const linked = useRef(false);
+  const linkRef = useRef<HTMLButtonElement>(null);
+  const [closes, setCloses] = useState(0);
+  // Once the picker has gone: back to the button, or, after a link, wherever the card says
+  // (the button is about to go with the refetch).
+  useEffect(() => {
+    if (!closes) return;
+    if (linked.current) {
+      linked.current = false;
+      onLinked();
+    } else linkRef.current?.focus();
+    // onLinked is the card's own focus mover.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closes]);
+  const schedule =
+    bill.schedule && bill.schedule.frequency !== "monthly"
+      ? formatSchedule(bill.schedule, locale, t)
+      : undefined;
+  const planned: PlannedBill = {
+    id: bill.rule_id,
+    label: bill.label,
+    amount: bill.estimate,
+    currency,
+    schedule: bill.schedule ?? MONTHLY_DRAFT,
+  };
   const { save, saving, error } = useLineSave(month, bill.rule_id);
   const [invalid, setInvalid] = useState(false);
   const errorId = useId();
@@ -77,14 +115,18 @@ function BillRow({
     <span />
   );
 
+  const withSchedule = (state: string) =>
+    schedule ? `${schedule} · ${state}` : state;
   const hint = bill.paid ? (
-    <span className="text-xs text-text-muted">{t("plan.bills.paid")}</span>
+    <span className="text-xs text-text-muted">
+      {withSchedule(t("plan.bills.paid"))}
+    </span>
   ) : muted ? (
     <span className="text-xs text-text-muted">
-      {t("plan.bills.notExpected")}
+      {withSchedule(t("plan.bills.notExpected"))}
     </span>
   ) : (
-    <LineHint line={bill} currency={currency} />
+    <LineHint line={bill} currency={currency} prefix={schedule} />
   );
 
   return (
@@ -121,9 +163,38 @@ function BillRow({
       ) : (
         <span className="text-sm tabular-nums">{money(bill.amount)}</span>
       )}
+      {/* Under the name, so the amount column keeps its width at every size; it reaches
+          under the amount too, so it keeps to one line beside a narrow name. */}
+      {linkable && (
+        <Button
+          ref={linkRef}
+          variant="secondary"
+          size="sm"
+          className="col-span-2 col-start-2 mt-1 justify-self-start whitespace-nowrap"
+          icon={<Link2 aria-hidden="true" className="h-4 w-4" />}
+          aria-label={t("plan.bills.linkLabel", { name })}
+          onClick={() => setLinking(true)}
+        >
+          {t("plan.bills.link")}
+        </Button>
+      )}
       <div className="col-span-3 flex flex-col gap-2 empty:hidden">
         <LineFeedback invalid={invalid} errorId={errorId} error={error} />
       </div>
+      {linking && (
+        <LinkPaymentDialog
+          open
+          bill={planned}
+          month={month}
+          onLinked={() => {
+            linked.current = true;
+          }}
+          onClose={() => {
+            setLinking(false);
+            setCloses((n) => n + 1);
+          }}
+        />
+      )}
     </li>
   );
 }
@@ -140,10 +211,17 @@ function Bills({
   const { t } = useTranslation();
   const paid = plan.bills.filter((b) => b.paid);
   const toCome = plan.bills.filter((b) => !b.paid);
+  // A frozen line keeps `planned` after its bill is linked: only a bill still unlinked offers it.
+  const unlinked = new Set((usePlannedBills().data ?? []).map((b) => b.id));
+  const headingRef = useRef<HTMLHeadingElement>(null);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="text-sm font-semibold text-text">
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-semibold text-text"
+        >
           {t("plan.bills.title")}
         </h3>
         {plan.bills.length > 0 && (
@@ -159,7 +237,7 @@ function Bills({
         <p className="text-sm text-text-muted">
           {linkSentence(t("plan.bills.empty"), (label) => (
             <AppLink
-              to="/expenses/rules"
+              to="/admin/plan"
               className="font-medium text-primary underline underline-offset-2"
             >
               {label}
@@ -175,6 +253,8 @@ function Bills({
               month={month}
               currency={plan.currency}
               readOnly={readOnly}
+              linkable={bill.planned && unlinked.has(bill.rule_id)}
+              onLinked={() => headingRef.current?.focus()}
             />
           ))}
         </ul>

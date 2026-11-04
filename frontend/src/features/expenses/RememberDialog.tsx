@@ -7,6 +7,7 @@ import { useCategories } from "@/features/categories/useCategories";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { isApiError } from "@/shared/api/errors";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
@@ -24,28 +25,48 @@ import {
 } from "./amountInput";
 import {
   useRulePreview,
+  type BillLinkIn,
   type Outcome,
+  type PlannedBill,
   type Rule,
   type RuleSaved,
   type Txn,
 } from "./api";
-import { matchText } from "./normalise";
+import { matchText, normalise } from "./normalise";
 import { ruleAmount, ruleName } from "./rules/ruleName";
+import {
+  MONTHLY_DRAFT,
+  toDraft,
+  toSchedule,
+  type ScheduleDraft,
+} from "./rules/schedule";
+import { ScheduleFields } from "./rules/ScheduleFields";
 import { useRuleMutations } from "./rules/useRuleMutations";
 import { useDebounced } from "./useDebounced";
+import { useLinkBillSave } from "./useLinkBill";
 
 /**
  * `edit` may carry the outcome just chosen for a row the rule had set: the form starts from
  * the rule with that outcome in place of its first one, ready to update the rule to match.
+ *
+ * `link` and `merge` link a recurring bill added by hand to the payment `row` that settles
+ * it: `link` makes a rule from the payment, `merge` turns the rule that already categorised
+ * it (`rule`) into the bill. Both are always a recurring bill in one expense category,
+ * matching text only, and save through `/rules/bills/{id}/link`.
  */
 export type RememberMode =
   | { kind: "create"; row: Txn; outcome: Outcome }
-  | { kind: "edit"; rule: Rule; outcome?: Outcome };
+  | { kind: "edit"; rule: Rule; outcome?: Outcome }
+  | { kind: "link"; bill: PlannedBill; row: Txn }
+  | { kind: "merge"; bill: PlannedBill; rule: Rule; row: Txn };
+type LinkMode = Extract<RememberMode, { kind: "link" | "merge" }>;
 type Props = {
   open: boolean;
   onClose: () => void;
   month: string;
   mode: RememberMode;
+  /** Link and merge: called once the link is saved, before this closes (a list under it closes too). */
+  onLinked?: () => void;
 };
 type Action = "categorise" | "transfer" | "exclude";
 type ShiftKind = "own" | "earlier" | "next";
@@ -57,6 +78,28 @@ const DEFAULT_DAY = "28";
 const NO_SHIFT: Rule["month_shift"] = {
   months_earlier: 0,
   next_month_from_day: null,
+};
+
+/** The server's refusal of a pattern the payment doesn't contain: it shows on the field. */
+const PATTERN_REFUSED = "The pattern doesn't match this payment";
+
+const isLinkMode = (mode: RememberMode): mode is LinkMode =>
+  mode.kind === "link" || mode.kind === "merge";
+
+/** Whole-word containment of the pattern in the payment's text, as the server's `matches`. */
+const inPayment = (pattern: string, text: string) => {
+  const words = normalise(pattern);
+  return !!words && ` ${text} `.includes(` ${words} `);
+};
+
+const shiftParts = (shift: Rule["month_shift"]) => {
+  const earlierNow = shift.months_earlier > 0;
+  const dayNow = shift.next_month_from_day != null;
+  return {
+    shiftKind: (earlierNow ? "earlier" : dayNow ? "next" : "own") as ShiftKind,
+    earlier: earlierNow ? String(shift.months_earlier) : DEFAULT_EARLIER,
+    day: dayNow ? String(shift.next_month_from_day) : DEFAULT_DAY,
+  };
 };
 
 const actionOf = (o: Outcome): Action =>
@@ -79,6 +122,7 @@ function initial(mode: RememberMode): {
   action: Action;
   categoryIds: string[];
   recurring: boolean;
+  schedule: ScheduleDraft;
   shiftKind: ShiftKind;
   earlier: string;
   day: string;
@@ -87,15 +131,32 @@ function initial(mode: RememberMode): {
   amount: string;
   currency: string | null;
 } {
+  if (isLinkMode(mode)) {
+    const rule = mode.kind === "merge" ? mode.rule : null;
+    const row = mode.row;
+    // The payment's own category, else the rule's; the form checks it is an expense one.
+    const category =
+      (row.classification === "categorised" && row.category_id) ||
+      rule?.category_ids[0];
+    return {
+      ...shiftParts(rule?.month_shift ?? NO_SHIFT),
+      pattern: rule
+        ? rule.pattern
+        : matchText(row.counterparty_name, row.remittance_information),
+      action: "categorise",
+      categoryIds: category ? [category] : [],
+      recurring: true,
+      schedule: toDraft(mode.bill.schedule),
+      label: mode.bill.label,
+      amountMode: "any",
+      amount: "",
+      currency: row.currency,
+    };
+  }
   if (mode.kind === "edit") {
     const o = mode.outcome;
-    const shift = mode.rule.month_shift;
-    const earlierNow = shift.months_earlier > 0;
-    const dayNow = shift.next_month_from_day != null;
     return {
-      shiftKind: earlierNow ? "earlier" : dayNow ? "next" : "own",
-      earlier: earlierNow ? String(shift.months_earlier) : DEFAULT_EARLIER,
-      day: dayNow ? String(shift.next_month_from_day) : DEFAULT_DAY,
+      ...shiftParts(mode.rule.month_shift),
       pattern: mode.rule.pattern,
       action: o ? actionOf(o) : mode.rule.action,
       // The chosen category leads; the rule's other suggestions stay behind it.
@@ -108,6 +169,7 @@ function initial(mode: RememberMode): {
             ]
           : [],
       recurring: mode.rule.is_recurring,
+      schedule: toDraft(mode.rule.schedule),
       label: mode.rule.label ?? "",
       ...(mode.rule.amount
         ? amountParts(mode.rule.amount.value)
@@ -124,6 +186,7 @@ function initial(mode: RememberMode): {
     action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
+    schedule: MONTHLY_DRAFT,
     shiftKind: "own",
     earlier: DEFAULT_EARLIER,
     day: DEFAULT_DAY,
@@ -190,17 +253,57 @@ export function savedToast(
 }
 
 /** Callers remount this per open (a `key`), so its state starts from `mode` each time. */
-export function RememberDialog({ open, onClose, month, mode }: Props) {
+export function RememberDialog({
+  open,
+  onClose,
+  month,
+  mode,
+  onLinked,
+}: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const navigate = useNavigateFn();
   const words = displayLocale(i18n.language, useLocale());
-  const categories = (useCategories().data ?? []).filter((c) => !c.archived_at);
+  const allCategories = useCategories().data ?? [];
+  const categories = allCategories.filter((c) => !c.archived_at);
+  const linkMode = isLinkMode(mode) ? mode : null;
   const [start] = useState(() => initial(mode));
   const [pattern, setPattern] = useState(start.pattern);
+  // Link and merge: the payment must contain the pattern, or the rule would let go of it.
+  const paymentText = linkMode
+    ? matchText(
+        linkMode.row.counterparty_name,
+        linkMode.row.remittance_information,
+      )
+    : "";
+  const notInPayment =
+    !!linkMode && !!pattern.trim() && !inPayment(pattern, paymentText);
+  // Shown once the field is left or Save is pressed, or when the server refused it.
+  const [patternChecked, setPatternChecked] = useState(false);
+  const [patternRefused, setPatternRefused] = useState(false);
+  const patternError =
+    (patternChecked && notInPayment) || patternRefused
+      ? t("expenses.remember.notInPayment", { text: paymentText })
+      : undefined;
+  // Link and merge: Save was pressed with no category.
+  const [categoryMissing, setCategoryMissing] = useState(false);
+  const categoryRef = useRef<HTMLSelectElement>(null);
   const [action, setAction] = useState<Action>(start.action);
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
+  // A bill is paid out: link and merge offer the expense categories only.
+  const billOptions = categories
+    .filter((c) => c.kind !== "income")
+    .map((c) => ({ value: c.id, label: `${c.emoji} ${c.name}` }));
+  const linkCategory =
+    categoryIds[0] && billOptions.some((o) => o.value === categoryIds[0])
+      ? categoryIds[0]
+      : "";
   const [recurring, setRecurring] = useState(start.recurring);
+  // The schedule draft survives the controls hiding (Recurring off, another category), so it
+  // comes back with them; what is sent follows `scheduleShown`.
+  const [schedule, setSchedule] = useState(start.schedule);
+  const [scheduleChecked, setScheduleChecked] = useState(false);
+  const scheduleRef = useRef<HTMLDivElement>(null);
   const [shiftKind, setShiftKind] = useState<ShiftKind>(start.shiftKind);
   // One value per choice, so switching back and forth keeps what was typed.
   const [earlier, setEarlier] = useState(start.earlier);
@@ -270,9 +373,13 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           pattern: debounced,
           month,
           action,
-          category_ids:
-            action === "categorise" ? categoryIds.filter(Boolean) : [],
-          exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
+          category_ids: linkMode
+            ? [linkCategory].filter(Boolean)
+            : action === "categorise"
+              ? categoryIds.filter(Boolean)
+              : [],
+          exclude_rule_id:
+            mode.kind === "edit" || mode.kind === "merge" ? mode.rule.id : null,
           // Typing a half-finished number must not fire a request the server would refuse.
           month_shift: shiftError ? NO_SHIFT : month_shift,
           // Off, the save sorts nothing still to categorise, so none of it would move month.
@@ -282,6 +389,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       : null,
   );
   const { create, update } = useRuleMutations();
+  const linkSave = useLinkBillSave();
   const householdLocale = useLocale();
   const patternRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -310,7 +418,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const shifted = action === "categorise" && shiftKind !== "own" && !shiftError;
   const adoptable = shifted && !preview.isError ? preview.data : undefined;
   const adoptTotal = adoptable?.adoptable_total ?? 0;
-  const busy = create.isPending || update.isPending;
+  const busy = create.isPending || update.isPending || linkSave.saving;
   // The adoptable entries as they were when step 2 opened: a later preview refetch must not
   // change what the person is deciding on.
   const [offer, setOffer] = useState<{
@@ -370,6 +478,16 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
 
   function onSave() {
     if (busy || waiting || !pattern.trim()) return;
+    if (notInPayment) {
+      setPatternChecked(true);
+      patternRef.current?.focus();
+      return;
+    }
+    if (linkMode && !linkCategory) {
+      setCategoryMissing(true);
+      categoryRef.current?.focus();
+      return;
+    }
     if (amountMode !== "any" && !typedAmount) {
       setAmountMissing(true);
       setFocusAmount((n) => n + 1);
@@ -383,6 +501,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     if (shiftError) {
       setShiftChecked(true);
       setFocusShift((n) => n + 1);
+      return;
+    }
+    if (scheduleMissing) {
+      setScheduleChecked(true);
+      scheduleRef.current
+        ?.querySelector<HTMLElement>(
+          '[role="radiogroup"][aria-labelledby$="-due"] [tabindex="0"]',
+        )
+        ?.focus();
       return;
     }
     setError(undefined);
@@ -404,6 +531,16 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   ];
   const firstValue =
     action === "categorise" ? `c:${categoryIds[0] ?? ""}` : action;
+  // Only a recurring bill in one expense category has a schedule; a link always is one.
+  const chosen = categoryIds.filter(Boolean);
+  const scheduleShown =
+    !!linkMode ||
+    (recurring &&
+      action === "categorise" &&
+      chosen.length === 1 &&
+      allCategories.find((c) => c.id === chosen[0])?.kind !== "income");
+  const scheduleToSend = scheduleShown ? toSchedule(schedule) : MONTHLY_DRAFT;
+  const scheduleMissing = scheduleShown && scheduleToSend === null;
 
   function setFirst(value: string) {
     // The shift fields go with a category and come back with it: an error they showed
@@ -462,14 +599,43 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     typeAmount(parts.amount);
   }
 
+  async function saveLink(link: LinkMode, adoptIds?: string[]) {
+    const body: BillLinkIn = {
+      ...(adoptIds ? { adopt_ids: adoptIds } : {}),
+      transaction_id: link.row.id,
+      rule_id: link.kind === "merge" ? link.rule.id : null,
+      pattern: pattern.trim(),
+      category_ids: [linkCategory],
+      label: label.trim() || null,
+      schedule: scheduleToSend ?? MONTHLY_DRAFT,
+      month_shift,
+      apply,
+    };
+    try {
+      const out = await linkSave.save(link.bill, body);
+      onLinked?.();
+      close();
+      // After the dialogs close, so the toast lands on the page.
+      linkSave.announce(link.bill, link.row.id, out);
+    } catch (e) {
+      if (isApiError(e) && e.status === 422 && e.detail === PATTERN_REFUSED) {
+        setStep("form");
+        setPatternRefused(true);
+        patternRef.current?.focus();
+      } else setError(errorMessage(e, t));
+    }
+  }
+
   async function save(adoptIds?: string[]) {
     setError(undefined);
+    if (linkMode) return saveLink(linkMode, adoptIds);
     const body = {
       ...(adoptIds ? { adopt_ids: adoptIds } : {}),
       pattern: pattern.trim(),
       action,
       category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
       is_recurring: recurring,
+      schedule: scheduleToSend ?? MONTHLY_DRAFT,
       apply,
       month_shift,
       label: label.trim() || null,
@@ -534,11 +700,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           ? t("expenses.remember.adoptTitle", {
               count: offer?.total ?? adoptTotal,
             })
-          : t(
-              mode.kind === "edit"
-                ? "expenses.remember.editTitle"
-                : "expenses.remember.title",
-            )
+          : mode.kind === "link"
+            ? t("expenses.remember.linkTitle", { bill: mode.bill.label })
+            : mode.kind === "merge"
+              ? t("expenses.remember.mergeTitle", { bill: mode.bill.label })
+              : t(
+                  mode.kind === "edit"
+                    ? "expenses.remember.editTitle"
+                    : "expenses.remember.title",
+                )
       }
     >
       {step === "adopt" && offer ? (
@@ -630,13 +800,35 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          {linkMode && (
+            <p className="max-w-prose text-sm text-text">
+              {linkMode.kind === "merge"
+                ? t("expenses.remember.mergeIntro", {
+                    rule: ruleName(linkMode.rule),
+                    bill: linkMode.bill.label,
+                  })
+                : t("expenses.remember.linkIntro", {
+                    bill: linkMode.bill.label,
+                  })}
+            </p>
+          )}
           <div className="w-full max-w-sm">
             <Input
               label={t("expenses.remember.pattern")}
               hint={t("expenses.remember.patternHint")}
+              error={patternError}
               value={pattern}
               ref={patternRef}
-              onChange={(e) => edit(setPattern)(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                edit(setPattern)(next);
+                setPatternRefused(false);
+                // An error already showing stays while the words are still wrong.
+                if (inPayment(next, paymentText)) setPatternChecked(false);
+              }}
+              onBlur={() => {
+                if (linkMode && pattern.trim()) setPatternChecked(true);
+              }}
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
@@ -649,120 +841,155 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               }}
             />
           </div>
-          <div className="flex flex-col items-start gap-2">
-            <div className="flex w-full flex-wrap items-start gap-3">
-              <div className="w-full sm:w-56">
+          {!linkMode && (
+            <div className="flex flex-col items-start gap-2">
+              <div className="flex w-full flex-wrap items-start gap-3">
+                <div className="w-full sm:w-56">
+                  <Select
+                    label={t("expenses.remember.amountMode")}
+                    hint={
+                      amountMode === "any"
+                        ? t("expenses.remember.amountModeHint")
+                        : undefined
+                    }
+                    value={amountMode}
+                    onChange={(e) =>
+                      chooseAmountMode(e.target.value as AmountMode)
+                    }
+                    options={[
+                      { value: "any", label: t("expenses.remember.amountAny") },
+                      {
+                        value: "out",
+                        label: t("expenses.remember.amountOut"),
+                        disabled: !amountCurrency,
+                      },
+                      {
+                        value: "in",
+                        label: t("expenses.remember.amountIn"),
+                        disabled: !amountCurrency,
+                      },
+                    ]}
+                    className="w-full"
+                  />
+                </div>
+                {amountMode !== "any" && (
+                  <div className="w-full sm:w-40">
+                    <Input
+                      ref={amountRef}
+                      label={t("expenses.remember.exactAmount", {
+                        currency: amountCurrency ?? "",
+                      })}
+                      hint={t("expenses.remember.exactAmountHint")}
+                      error={
+                        amountError ??
+                        (amountMissing
+                          ? t("expenses.remember.amountMissing")
+                          : undefined)
+                      }
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={amountText}
+                      onChange={(e) => typeAmount(e.target.value)}
+                      onBlur={() => {
+                        if (amountText.trim()) setAmountChecked(true);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {mode.kind === "create" && sign(mode.row.amount) !== 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => takeEntryAmount(mode.row.amount)}
+                >
+                  {t("expenses.remember.useAmount", {
+                    amount: formatMoney(
+                      mode.row.amount,
+                      mode.row.currency,
+                      householdLocale,
+                      { signDisplay: "exceptZero" },
+                    ),
+                  })}
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="flex flex-col gap-2">
+            <div className="w-full max-w-sm">
+              {linkMode ? (
                 <Select
-                  label={t("expenses.remember.amountMode")}
-                  hint={
-                    amountMode === "any"
-                      ? t("expenses.remember.amountModeHint")
+                  ref={categoryRef}
+                  label={t("expenses.remember.outcome")}
+                  value={linkCategory}
+                  error={
+                    categoryMissing
+                      ? t("expenses.remember.categoryMissing")
                       : undefined
                   }
-                  value={amountMode}
-                  onChange={(e) =>
-                    chooseAmountMode(e.target.value as AmountMode)
-                  }
+                  onChange={(e) => {
+                    edit(setCategoryIds)([e.target.value]);
+                    if (e.target.value) setCategoryMissing(false);
+                  }}
                   options={[
-                    { value: "any", label: t("expenses.remember.amountAny") },
-                    {
-                      value: "out",
-                      label: t("expenses.remember.amountOut"),
-                      disabled: !amountCurrency,
-                    },
-                    {
-                      value: "in",
-                      label: t("expenses.remember.amountIn"),
-                      disabled: !amountCurrency,
-                    },
+                    ...(linkCategory
+                      ? []
+                      : [
+                          {
+                            value: "",
+                            label: t("expenses.remember.chooseCategory"),
+                          },
+                        ]),
+                    ...billOptions,
                   ]}
                   className="w-full"
                 />
-              </div>
-              {amountMode !== "any" && (
-                <div className="w-full sm:w-40">
-                  <Input
-                    ref={amountRef}
-                    label={t("expenses.remember.exactAmount", {
-                      currency: amountCurrency ?? "",
-                    })}
-                    hint={t("expenses.remember.exactAmountHint")}
-                    error={
-                      amountError ??
-                      (amountMissing
-                        ? t("expenses.remember.amountMissing")
-                        : undefined)
-                    }
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={amountText}
-                    onChange={(e) => typeAmount(e.target.value)}
-                    onBlur={() => {
-                      if (amountText.trim()) setAmountChecked(true);
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-            {mode.kind === "create" && sign(mode.row.amount) !== 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => takeEntryAmount(mode.row.amount)}
-              >
-                {t("expenses.remember.useAmount", {
-                  amount: formatMoney(
-                    mode.row.amount,
-                    mode.row.currency,
-                    householdLocale,
-                    { signDisplay: "exceptZero" },
-                  ),
-                })}
-              </Button>
-            )}
-          </div>
-          <div className="flex flex-col gap-2">
-            <div className="w-full max-w-sm">
-              <Select
-                label={t("expenses.remember.outcome")}
-                value={firstValue}
-                onChange={(e) => {
-                  setError(undefined);
-                  setFirst(e.target.value);
-                }}
-                options={outcomeOptions}
-                className="w-full"
-              />
-            </div>
-            {categoryIds.slice(1).map((id, n) => (
-              <div key={n} className="w-full max-w-sm">
+              ) : (
                 <Select
-                  label={t("expenses.remember.outcomeN", { n: n + 2 })}
-                  value={id}
-                  onChange={(e) =>
-                    edit(setCategoryIds)(
-                      categoryIds.map((c, i) =>
-                        i === n + 1 ? e.target.value : c,
-                      ),
-                    )
-                  }
-                  options={[{ value: "", label: "—" }, ...categoryOptions]}
+                  label={t("expenses.remember.outcome")}
+                  value={firstValue}
+                  onChange={(e) => {
+                    setError(undefined);
+                    setFirst(e.target.value);
+                  }}
+                  options={outcomeOptions}
                   className="w-full"
                 />
-              </div>
-            ))}
-            {action === "categorise" && categoryIds.length < 9 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Plus aria-hidden className="h-4 w-4" />}
-                className="self-start"
-                onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
-              >
-                {t("expenses.remember.another")}
-              </Button>
-            )}
+              )}
+            </div>
+            {!linkMode &&
+              categoryIds.slice(1).map((id, n) => (
+                <div key={n} className="w-full max-w-sm">
+                  <Select
+                    label={t("expenses.remember.outcomeN", { n: n + 2 })}
+                    value={id}
+                    onChange={(e) =>
+                      edit(setCategoryIds)(
+                        categoryIds.map((c, i) =>
+                          i === n + 1 ? e.target.value : c,
+                        ),
+                      )
+                    }
+                    options={[{ value: "", label: "—" }, ...categoryOptions]}
+                    className="w-full"
+                  />
+                </div>
+              ))}
+            {!linkMode &&
+              action === "categorise" &&
+              categoryIds.length < 9 &&
+              !(scheduleShown && schedule.frequency !== "monthly") && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Plus aria-hidden className="h-4 w-4" />}
+                  className="self-start"
+                  onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
+                >
+                  {t("expenses.remember.another")}
+                </Button>
+              )}
           </div>
           {action === "categorise" && (
             <div className="flex flex-col gap-2">
@@ -837,14 +1064,39 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             />
           </div>
           <div>
-            <Switch
-              label={t("expenses.remember.recurring")}
-              checked={recurring}
-              onChange={edit(setRecurring)}
-            />
-            <p className="mt-1 pl-14 text-xs text-text-muted">
-              {t("expenses.remember.recurringHint")}
-            </p>
+            {/* A link is always a recurring bill: no switch, its schedule shows directly. */}
+            {!linkMode && (
+              <>
+                <Switch
+                  label={t("expenses.remember.recurring")}
+                  checked={recurring}
+                  onChange={edit(setRecurring)}
+                />
+                <p className="mt-1 pl-14 text-xs text-text-muted">
+                  {t("expenses.remember.recurringHint")}
+                </p>
+              </>
+            )}
+            {scheduleShown && (
+              <div
+                ref={scheduleRef}
+                className={`flex flex-col gap-4 ${linkMode ? "" : "mt-3 sm:pl-14"}`}
+              >
+                <ScheduleFields
+                  idPrefix={`${bodyId}-schedule`}
+                  value={schedule}
+                  onChange={(d) => {
+                    edit(setSchedule)(d);
+                    if (toSchedule(d)) setScheduleChecked(false);
+                  }}
+                  error={
+                    scheduleChecked && scheduleMissing
+                      ? t("expenses.schedule.pickMonth")
+                      : undefined
+                  }
+                />
+              </div>
+            )}
           </div>
           <Switch
             label={t("expenses.remember.apply")}

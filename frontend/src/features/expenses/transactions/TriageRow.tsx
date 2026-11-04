@@ -47,6 +47,8 @@ type Props = {
   onMenuOpenChange: (open: boolean) => void;
   onEditRule?: () => void;
   onRemember?: () => void;
+  /** Offered only when the entry can be linked to a recurring bill. */
+  onLinkBill?: () => void;
   onCountIn?: () => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
@@ -93,6 +95,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       menuItems.push({
         label: t("expenses.menu.remember"),
         onSelect: p.onRemember,
+      });
+    if (p.onLinkBill)
+      menuItems.push({
+        label: t("expenses.menu.linkBill"),
+        onSelect: p.onLinkBill,
       });
     if (r.status === "booked" && p.onCountIn)
       menuItems.push({

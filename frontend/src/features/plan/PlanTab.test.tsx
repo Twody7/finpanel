@@ -366,7 +366,7 @@ test("no accounts and no rules show their way forward", async () => {
     "href",
     "/admin/accounts",
   );
-  expect(screen.getByText(/no recurring rules yet/i)).toBeInTheDocument();
+  expect(screen.getByText(/no recurring bills yet/i)).toBeInTheDocument();
   expect(
     screen.getByText(
       "No savings or investing account yet. Give one the Savings or Investing role on the Accounts tab.",
@@ -626,6 +626,10 @@ test("an unnamed rule with an amount is listed with it", async () => {
               category_id: "c-films",
               estimate: "9.99",
               months: 2,
+              schedule: { frequency: "monthly", due_month: null },
+              basis: "average",
+              planned: false,
+              planned_amount: null,
             },
           ],
         }),
@@ -660,4 +664,53 @@ test("a Kraken destination offers what transfers to it look like, a bank's none"
   expect(
     within(broker).queryByLabelText(/transfers to it look like/i),
   ).not.toBeInTheDocument();
+});
+
+test("the expected table says when each bill falls due and what its estimate rests on", async () => {
+  renderTab();
+  const table = await screen.findByRole("table", {
+    name: /expected incomes and bills/i,
+  });
+  const car = within(table).getByRole("row", { name: /car insurance/i });
+  expect(within(car).getByText("Every year")).toBeInTheDocument();
+  expect(within(car).getByText("March")).toBeInTheDocument();
+  expect(within(car).getByText("Last payment")).toBeInTheDocument();
+  const tax = within(table).getByRole("row", { name: /quarterly tax/i });
+  expect(within(tax).getByText("Every 3 months")).toBeInTheDocument();
+  expect(within(tax).getByText("Feb, May, Aug, Nov")).toBeInTheDocument();
+  expect(within(tax).getByText("Amount you entered")).toBeInTheDocument();
+  expect(within(tax).getByText("No payment linked yet")).toBeInTheDocument();
+  const power = within(table).getByRole("row", { name: /power/i });
+  expect(within(power).getByText("6 months")).toBeInTheDocument();
+  expect(within(power).getByText("Every month")).toBeInTheDocument();
+  expect(
+    within(power).queryByText("No payment linked yet"),
+  ).not.toBeInTheDocument();
+});
+
+test("only bills carry an edit button, and Add recurring bill opens the dialog", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  expect(
+    await screen.findByRole("button", { name: "Edit Car insurance" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Edit Salary" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add recurring bill" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Add recurring bill" }),
+  ).toBeInTheDocument();
+});
+
+test("the edit button opens the dialog for that bill", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Edit Quarterly tax" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Edit recurring bill",
+  });
+  expect(within(dialog).getByLabelText(/^name/i)).toHaveValue("Quarterly tax");
 });

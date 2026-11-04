@@ -1,4 +1,9 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 import type { ExpensesView } from "./search";
@@ -26,6 +31,13 @@ export type ManualEntryPatch = S["ManualEntryPatch"];
 export type ManualEdit = S["ManualEditOut"];
 export type ManualDeleted = S["ManualDeletedOut"];
 export type WebSearch = S["WebSearchOut"];
+export type Schedule = S["Schedule"];
+export type PlannedBill = S["PlannedBillOut"];
+export type PlannedBillIn = S["PlannedBillIn"];
+export type PlannedBillPatch = S["PlannedBillPatch"];
+export type BillLinkIn = S["BillLinkIn"];
+export type BillLinkOut = S["BillLinkOut"];
+export type BillLinkUndo = S["BillLinkUndo-Output"];
 // RuleAmount is both read and sent, so the generator may split it into -Input/-Output
 // schemas (its Decimal reads as number | string, and is written as string): take the output.
 export type RuleAmount = NonNullable<Rule["amount"]>;
@@ -121,3 +133,87 @@ export const useRulePreview = (body: RulePreviewIn | null) =>
     queryFn: async () =>
       unwrap(await api.POST("/rules/preview", { body: body! })),
   });
+
+const billsKey = ["expenses", "rules", "bills"] as const;
+
+export const usePlannedBills = () =>
+  useQuery({
+    queryKey: billsKey,
+    queryFn: async () => unwrap(await api.GET("/rules/bills")),
+  });
+
+/** The month's booked money out, closest to the bill's estimate first (the server ranks). */
+export const useLinkCandidates = (billId: string | null, month: string) =>
+  useQuery({
+    enabled: !!billId,
+    queryKey: ["expenses", "rules", "bills", billId, "candidates", month],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/rules/bills/{bill_id}/candidates", {
+          params: { path: { bill_id: billId as string }, query: { month } },
+        }),
+      ),
+  });
+
+/** A bill is a rule: changing one moves the rules, the plan's lines and the entries' sorting. */
+function useBillRefresh() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["expenses"] }),
+      qc.invalidateQueries({ queryKey: ["plan"] }),
+    ]);
+}
+
+export function useCreatePlannedBill() {
+  const refresh = useBillRefresh();
+  return useMutation({
+    mutationFn: async (body: PlannedBillIn) =>
+      unwrap(await api.POST("/rules/bills", { body })),
+    onSuccess: refresh,
+  });
+}
+
+export function useUpdatePlannedBill() {
+  const refresh = useBillRefresh();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      patch,
+    }: {
+      id: string;
+      patch: PlannedBillPatch;
+    }) =>
+      unwrap(
+        await api.PATCH("/rules/bills/{bill_id}", {
+          params: { path: { bill_id: id } },
+          body: patch,
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+export function useLinkBill() {
+  const refresh = useBillRefresh();
+  return useMutation({
+    mutationFn: async ({ id, body }: { id: string; body: BillLinkIn }) =>
+      unwrap(
+        await api.POST("/rules/bills/{bill_id}/link", {
+          params: { path: { bill_id: id } },
+          body,
+        }),
+      ),
+    onSuccess: refresh,
+  });
+}
+
+export function useUnlinkBill() {
+  const refresh = useBillRefresh();
+  return useMutation({
+    mutationFn: async (undo: BillLinkUndo) => {
+      await api.POST("/rules/bills/unlink", { body: undo });
+    },
+    onSuccess: refresh,
+  });
+}

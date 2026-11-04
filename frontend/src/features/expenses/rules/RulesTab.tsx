@@ -6,7 +6,7 @@ import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { compare } from "@/shared/decimal";
-import { formatDate } from "@/shared/format";
+import { displayLocale, formatDate } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
@@ -19,6 +19,7 @@ import { useRules, type Rule } from "../api";
 import { RememberDialog } from "../RememberDialog";
 import { RowMenu } from "../transactions/RowMenu";
 import { ruleAmount, ruleName, ruleTitle } from "./ruleName";
+import { scheduleParts } from "./schedule";
 import { useRuleMutations } from "./useRuleMutations";
 
 /**
@@ -39,8 +40,9 @@ function byName(a: Rule, b: Rule): number {
 }
 
 export function RulesTab({ month }: { month: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
+  const words = displayLocale(i18n.language, locale);
   const toast = useToast();
   const rules = useRules();
   const categories = useCategories(true).data ?? [];
@@ -225,10 +227,29 @@ export function RulesTab({ month }: { month: string }) {
               {
                 key: "recurring",
                 header: t("expenses.rules.recurring"),
-                render: (r) =>
-                  r.is_recurring ? (
-                    <Badge>{t("expenses.rules.recurring")}</Badge>
-                  ) : null,
+                render: (r) => {
+                  if (!r.is_recurring) return null;
+                  const { frequency, months } = scheduleParts(
+                    r.schedule,
+                    words,
+                    t,
+                    { short: true },
+                  );
+                  return (
+                    <span
+                      className={`flex flex-col items-start gap-1 ${muted(r)}`}
+                    >
+                      <Badge>
+                        {months ? frequency : t("expenses.rules.recurring")}
+                      </Badge>
+                      {months && (
+                        <span className="whitespace-nowrap text-xs text-text-muted">
+                          {months}
+                        </span>
+                      )}
+                    </span>
+                  );
+                },
               },
               {
                 key: "countsIn",

@@ -18,11 +18,17 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
+from finpanel.modules.expenses import schedule
+from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.matching import RuleSpec, amount_fits, best_match, matches
 from finpanel.modules.expenses.models import CategorisationRule, CategorisationRuleOption
 from finpanel.modules.expenses.normalise import display_description, match_text, normalise
 from finpanel.modules.expenses.schemas import (
+    BillLinkIn,
     MonthShift,
+    PlannedBillIn,
+    PlannedBillOut,
+    PlannedBillPatch,
     PreviewRowOut,
     RuleAmount,
     RuleIn,
@@ -31,9 +37,13 @@ from finpanel.modules.expenses.schemas import (
     RulePatch,
     RulePreviewIn,
     RulePreviewOut,
+    RuleSavedOut,
     RuleSavedYear,
+    RuleSnapshot,
+    Schedule,
     _check_options,
 )
+from finpanel.modules.household import service as household_service
 
 
 def month_bounds(month: str) -> tuple[date, date]:
@@ -73,10 +83,17 @@ async def _rules(session: AsyncSession, household_id: uuid.UUID) -> list[Categor
             await session.execute(
                 select(CategorisationRule)
                 .where(CategorisationRule.household_id == household_id)
+                # A bill added by hand has no pattern: it matches nothing and is no rule here.
+                .where(CategorisationRule.pattern.is_not(None))
                 .order_by(CategorisationRule.pattern)
             )
         ).scalars()
     )
+
+
+def _pat(r: CategorisationRule) -> str:
+    assert r.pattern is not None  # `_rules` leaves pattern-less bills out
+    return r.pattern
 
 
 def _amount(r: CategorisationRule) -> RuleAmount | None:
@@ -93,6 +110,7 @@ def _out(
     year: int,
 ) -> RuleOut:
     count, last = usage.get(r.id, (0, None))
+    assert r.pattern is not None  # `_rules` leaves pattern-less bills out
     return RuleOut(
         id=r.id,
         pattern=r.pattern,
@@ -110,6 +128,7 @@ def _out(
         ),
         amount=_amount(r),
         label=r.label,
+        schedule=schedule.of(r),
     )
 
 
@@ -141,7 +160,7 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
     return [
         RuleSpec(
             r.id,
-            r.pattern,
+            _pat(r),
             r.action,
             tuple(opts[r.id]),
             r.created_at,
@@ -163,27 +182,227 @@ class RecurringRule:
     name: str
     # True when `name` is the label a person gave it.
     named: bool
-    category_id: uuid.UUID
+    # None only for a bill added by hand (`planned`): it has no category until it is linked.
+    category_id: uuid.UUID | None
     amount: RuleAmount | None
+    schedule: Schedule
+    planned_amount: Decimal | None
+    # True for a bill added by hand: no pattern, so nothing has been seen to pay it yet.
+    planned: bool
+
+
+async def _recurring_rows(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[CategorisationRule]:
+    """Enabled recurring rules, with or without a pattern."""
+    return list(
+        (
+            await session.execute(
+                select(CategorisationRule)
+                .where(CategorisationRule.household_id == household_id)
+                .where(CategorisationRule.enabled.is_(True))
+                .where(CategorisationRule.is_recurring.is_(True))
+                .where(CategorisationRule.action == "categorise")
+                .order_by(CategorisationRule.pattern, CategorisationRule.created_at)
+            )
+        ).scalars()
+    )
 
 
 async def recurring_rules(session: AsyncSession, household_id: uuid.UUID) -> list[RecurringRule]:
-    """What a month expects: enabled recurring rules sorting into one live category.
+    """What a month expects: enabled recurring rules sorting into one live category, and the
+    bills added by hand.
 
     A shortlist decides nothing, and a transfer or exclude rule moves no income or spending.
     """
-    rs = [
-        r
-        for r in await _rules(session, household_id)
-        if r.enabled and r.is_recurring and r.action == "categorise"
-    ]
+    rs = await _recurring_rows(session, household_id)
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
-    return [
-        RecurringRule(r.id, r.label or r.pattern, r.label is not None, opts[r.id][0], _amount(r))
-        for r in rs
-        if len(opts[r.id]) == 1 and opts[r.id][0] not in archived
-    ]
+    out: list[RecurringRule] = []
+    for r in rs:
+        if r.pattern is None:
+            out.append(
+                RecurringRule(
+                    r.id, r.label or "", True, None, None, schedule.of(r), r.planned_amount, True
+                )
+            )
+        elif len(opts[r.id]) == 1 and opts[r.id][0] not in archived:
+            out.append(
+                RecurringRule(
+                    r.id,
+                    r.label or _pat(r),
+                    r.label is not None,
+                    opts[r.id][0],
+                    _amount(r),
+                    schedule.of(r),
+                    r.planned_amount,
+                    False,
+                )
+            )
+    return out
+
+
+def _bill_out(r: CategorisationRule) -> PlannedBillOut:
+    assert r.label is not None and r.planned_amount is not None and r.planned_currency
+    return PlannedBillOut(
+        id=r.id,
+        label=r.label,
+        amount=r.planned_amount.quantize(Decimal("0.01")),
+        currency=r.planned_currency,
+        schedule=schedule.of(r),
+    )
+
+
+async def _unlinked(session: AsyncSession, household_id: uuid.UUID) -> list[CategorisationRule]:
+    return list(
+        (
+            await session.execute(
+                select(CategorisationRule)
+                .where(CategorisationRule.household_id == household_id)
+                .where(CategorisationRule.pattern.is_(None))
+                .order_by(CategorisationRule.label, CategorisationRule.created_at)
+            )
+        ).scalars()
+    )
+
+
+async def planned_bills(session: AsyncSession, household_id: uuid.UUID) -> list[PlannedBillOut]:
+    """The bills added by hand and not yet linked to a payment, by label."""
+    return [_bill_out(r) for r in await _unlinked(session, household_id)]
+
+
+async def create_planned_bill(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: PlannedBillIn
+) -> PlannedBillOut:
+    currency = (await household_service.require_household(session)).base_currency
+    rule = CategorisationRule(
+        household_id=household_id,
+        pattern=None,
+        action="categorise",
+        is_recurring=True,
+        enabled=True,
+        label=body.label,
+        planned_amount=body.amount,
+        planned_currency=currency,
+        frequency=body.schedule.frequency,
+        due_month=body.schedule.due_month,
+    )
+    session.add(rule)
+    await session.flush()
+    await audit(
+        session,
+        "rule.bill_created",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(rule.id),
+        metadata={},
+    )
+    await session.flush()
+    return _bill_out(rule)
+
+
+async def planned_bill(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    bill_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+) -> CategorisationRule:
+    """A bill added by hand and not linked yet, or 404; locked with `for_update`."""
+    rule = await session.get(CategorisationRule, bill_id, with_for_update=for_update)
+    if rule is None or rule.household_id != household_id or rule.pattern is not None:
+        raise NotFound("Bill not found")
+    return rule
+
+
+async def rule_snapshot(session: AsyncSession, rule: CategorisationRule) -> RuleSnapshot:
+    """A rule's fields and options as they stand, for an undo to put back."""
+    return RuleSnapshot(
+        id=rule.id,
+        pattern=rule.pattern,
+        label=rule.label,
+        is_recurring=rule.is_recurring,
+        enabled=rule.enabled,
+        schedule=schedule.of(rule),
+        category_ids=(await _options(session, [rule.id]))[rule.id],
+        month_shift=MonthShift(
+            months_earlier=rule.months_earlier, next_month_from_day=rule.next_month_from_day
+        ),
+        amount=_amount(rule),
+        planned_amount=rule.planned_amount,
+        planned_currency=rule.planned_currency,
+    )
+
+
+def is_hand_added(snap: RuleSnapshot) -> bool:
+    """Whether a snapshot holds a bill added by hand, as the table's check wants one (R1)."""
+    return (
+        snap.pattern is None
+        and snap.label is not None
+        and bool(snap.label.strip())
+        and snap.planned_amount is not None
+        and snap.planned_amount > 0
+        and snap.planned_currency is not None
+        and snap.is_recurring
+        and snap.amount is None
+        and not snap.category_ids
+    )
+
+
+async def put_back(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    snap: RuleSnapshot,
+    rule: CategorisationRule | None,
+) -> None:
+    """A rule as an undo snapshot holds it: `rule`'s fields and options written back, or,
+    with no `rule`, a bill a merge deleted inserted again under its own id."""
+    new = rule is None
+    if rule is None:
+        rule = CategorisationRule(id=snap.id, household_id=household_id, action="categorise")
+    async with _unique_guard(session):
+        if new:
+            session.add(rule)
+        rule.pattern = snap.pattern
+        rule.label = snap.label
+        rule.is_recurring = snap.is_recurring
+        rule.enabled = snap.enabled
+        rule.frequency = snap.schedule.frequency
+        rule.due_month = snap.schedule.due_month
+        rule.months_earlier = snap.month_shift.months_earlier
+        rule.next_month_from_day = snap.month_shift.next_month_from_day
+        rule.amount = snap.amount.value if snap.amount else None
+        rule.amount_currency = snap.amount.currency if snap.amount else None
+        rule.planned_amount = snap.planned_amount
+        rule.planned_currency = snap.planned_currency
+    await _replace_options(session, rule.id, snap.category_ids)
+
+
+async def update_planned_bill(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    bill_id: uuid.UUID,
+    body: PlannedBillPatch,
+) -> PlannedBillOut:
+    rule = await planned_bill(session, household_id, bill_id)
+    if body.label is not None:
+        rule.label = body.label
+    if body.amount is not None:
+        rule.planned_amount = body.amount
+    if body.schedule is not None:
+        rule.frequency = body.schedule.frequency
+        rule.due_month = body.schedule.due_month
+    await audit(
+        session,
+        "rule.bill_updated",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(rule.id),
+        metadata={},
+    )
+    await session.flush()
+    return _bill_out(rule)
 
 
 def _win(row: tx.TxRow, specs: Sequence[RuleSpec]) -> RuleSpec | None:
@@ -224,6 +443,21 @@ def _current(row: tx.TxRow) -> tx.RuleState:
         row.category_id,
         row.rule_id,
         row.suggested_rule_id,
+    )
+
+
+def before(row: tx.TxRow) -> tx.Snapshot:
+    """A row's triage state as read, for an undo to put back."""
+    return tx.Snapshot(
+        row.id,
+        row.classification,
+        row.category_id,
+        row.triage_source,
+        row.rule_id,
+        row.suggested_rule_id,
+        row.transfer_peer_id,
+        row.counts_in_month,
+        row.counts_in_source,
     )
 
 
@@ -325,6 +559,7 @@ async def apply_rules(
     *,
     ids: Sequence[uuid.UUID] | None = None,
     rule_id: uuid.UUID | None = None,
+    changed: list[tx.Snapshot] | None = None,
 ) -> list[uuid.UUID]:
     """Decide every candidate row again and write only what changed.
 
@@ -335,6 +570,8 @@ async def apply_rules(
 
     A saved rule with an amount also takes entries of that exact amount another rule sorted,
     when it now wins them.
+
+    `changed`, when given, receives each row's state before this writes it (for an undo).
     """
     specs = await load_specs(session, household_id)
     saved = next((s for s in specs if s.id == rule_id), None) if rule_id is not None else None
@@ -362,6 +599,8 @@ async def apply_rules(
         ):
             continue  # another rule's entry that the saved rule doesn't win: not this save's
         changes.append(want)
+        if changed is not None:
+            changed.append(before(row))
         if (
             want.classification is not None
             and row.classification is None
@@ -420,6 +659,25 @@ async def _check_categories(session: AsyncSession, ids: Sequence[uuid.UUID]) -> 
             raise Conflict(f"'{known[cid].name}' is archived; restore it to use it in a rule")
 
 
+async def _checked_schedule(
+    session: AsyncSession,
+    wanted: Schedule,
+    *,
+    is_recurring: bool,
+    action: str,
+    category_ids: Sequence[uuid.UUID],
+) -> Schedule:
+    """The schedule a rule may keep: monthly unless it is a recurring bill (R8 resets it)."""
+    if not is_recurring:
+        return Schedule()
+    if wanted.frequency == "monthly":
+        return wanted
+    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    if action != "categorise" or len(category_ids) != 1 or kinds.get(category_ids[0]) == "income":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    return wanted
+
+
 async def _replace_options(
     session: AsyncSession, rule_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> None:
@@ -459,6 +717,17 @@ async def _saved(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.U
     return (await rule_map(session, household_id))[rule_id]
 
 
+def saved_out(rule: RuleOut, applied: AppliedIds, years: list[RuleSavedYear]) -> RuleSavedOut:
+    """What a save answers: the rule, and what it sorted and adopted."""
+    return RuleSavedOut(
+        rule=rule,
+        applied=applied.newly_sorted,
+        adopted=len(applied.adopted),
+        applied_ids=list(applied),
+        years=years,
+    )
+
+
 async def _adopt(
     session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> list[uuid.UUID]:
@@ -487,6 +756,15 @@ async def create_rule(
 ) -> tuple[RuleOut, AppliedIds]:
     pattern = _pattern(body.pattern)
     await _check_categories(session, body.category_ids)
+    if not body.is_recurring and body.schedule.frequency != "monthly":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    wanted = await _checked_schedule(
+        session,
+        body.schedule,
+        is_recurring=body.is_recurring,
+        action=body.action,
+        category_ids=body.category_ids,
+    )
     rule = CategorisationRule(
         household_id=household_id,
         pattern=pattern,
@@ -498,6 +776,8 @@ async def create_rule(
         amount=body.amount.value if body.amount else None,
         amount_currency=body.amount.currency if body.amount else None,
         label=body.label,
+        frequency=wanted.frequency,
+        due_month=wanted.due_month,
     )
     async with _unique_guard(session):
         session.add(rule)
@@ -518,14 +798,81 @@ async def create_rule(
     return await _saved(session, household_id, rule.id), applied
 
 
+async def _settle(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    category_ids: Sequence[uuid.UUID],
+    *,
+    apply: bool,
+    adopt_ids: Sequence[uuid.UUID],
+    changed: list[tx.Snapshot] | None = None,
+) -> AppliedIds:
+    """An edited rule's options, then the entries it sorts and adopts, and their months.
+
+    Adopted rows are not in `changed`: the caller reads `adopt_ids` before, if it needs them.
+    """
+    await _replace_options(session, rule_id, category_ids)
+    applied = (
+        await apply_rules(session, household_id, rule_id=rule_id, changed=changed) if apply else []
+    )
+    await session.flush()
+    adopted = await _adopt(session, household_id, rule_id, adopt_ids)
+    await refresh_rule_months(session, household_id, rule_id=rule_id)
+    return AppliedIds(applied, adopted)
+
+
+async def give_bill_a_pattern(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    bill: CategorisationRule,
+    body: BillLinkIn,
+    *,
+    changed: list[tx.Snapshot],
+) -> AppliedIds:
+    """A bill added by hand becomes a rule: the pattern, label, schedule and category it is
+    linked with, then the entries it sorts and adopts as any rule save does."""
+    await _check_categories(session, body.category_ids)
+    wanted = await _checked_schedule(
+        session,
+        body.schedule,
+        is_recurring=True,
+        action="categorise",
+        category_ids=body.category_ids,
+    )
+    async with _unique_guard(session):
+        bill.pattern = _pattern(body.pattern)
+        bill.label = body.label if body.label is not None else bill.label
+        bill.frequency = wanted.frequency
+        bill.due_month = wanted.due_month
+        bill.months_earlier = body.month_shift.months_earlier
+        bill.next_month_from_day = body.month_shift.next_month_from_day
+    return await _settle(
+        session,
+        household_id,
+        bill.id,
+        body.category_ids,
+        apply=body.apply,
+        adopt_ids=body.adopt_ids,
+        changed=changed,
+    )
+
+
 async def update_rule(
     session: AsyncSession,
     household_id: uuid.UUID,
     actor_id: uuid.UUID,
     rule_id: uuid.UUID,
     body: RulePatch,
+    *,
+    changed: list[tx.Snapshot] | None = None,
 ) -> tuple[RuleOut, AppliedIds]:
+    """Edit a rule with a pattern. `changed` receives the entries' states before the save
+    re-sorts them (see `apply_rules`)."""
     rule = await _get(session, household_id, rule_id)
+    if rule.pattern is None:
+        # A bill added by hand is edited through the bills routes.
+        raise NotFound("Rule not found")
     action = body.action or rule.action
     current = (await _options(session, [rule.id]))[rule.id]
     category_ids = body.category_ids if body.category_ids is not None else current
@@ -536,6 +883,16 @@ async def update_rule(
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     await _check_categories(session, [c for c in category_ids if c not in current])
+    is_recurring = body.is_recurring if body.is_recurring is not None else rule.is_recurring
+    if body.schedule is not None and not is_recurring and body.schedule.frequency != "monthly":
+        raise Unprocessable("Only a recurring bill has a schedule")
+    wanted = await _checked_schedule(
+        session,
+        body.schedule if body.schedule is not None else schedule.of(rule),
+        is_recurring=is_recurring,
+        action=action,
+        category_ids=category_ids,
+    )
     async with _unique_guard(session):
         if body.pattern is not None:
             rule.pattern = _pattern(body.pattern)
@@ -544,6 +901,8 @@ async def update_rule(
             rule.is_recurring = body.is_recurring
         if body.enabled is not None:
             rule.enabled = body.enabled
+        rule.frequency = wanted.frequency
+        rule.due_month = wanted.due_month
         if body.month_shift is not None:
             rule.months_earlier = body.month_shift.months_earlier
             rule.next_month_from_day = body.month_shift.next_month_from_day
@@ -552,19 +911,22 @@ async def update_rule(
             rule.amount_currency = body.amount.currency if body.amount else None
         if "label" in body.model_fields_set:
             rule.label = body.label
-    await _replace_options(session, rule.id, category_ids)
-    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
-    await session.flush()
-    adopted = await _adopt(session, household_id, rule.id, body.adopt_ids)
-    await refresh_rule_months(session, household_id, rule_id=rule.id)
-    applied = AppliedIds(applied, adopted)
+    applied = await _settle(
+        session,
+        household_id,
+        rule.id,
+        category_ids,
+        apply=body.apply,
+        adopt_ids=body.adopt_ids,
+        changed=changed,
+    )
     await audit(
         session,
         "rule.updated",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": applied.newly_sorted, "adopted": len(adopted)},
+        metadata={"applied": applied.newly_sorted, "adopted": len(applied.adopted)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
@@ -723,11 +1085,11 @@ async def preview(
         and not _taken(r, body, previewed)
     ]
     overlaps = [
-        RuleOverlapOut(id=r.id, pattern=r.pattern, amount=_amount(r), label=r.label)
+        RuleOverlapOut(id=r.id, pattern=_pat(r), amount=_amount(r), label=r.label)
         for r in await _rules(session, household_id)
         if r.id != body.exclude_rule_id
         and pattern
-        and (matches(r.pattern, pattern) or matches(pattern, r.pattern))
+        and (matches(_pat(r), pattern) or matches(pattern, _pat(r)))
     ]
     return RulePreviewOut(
         pattern=pattern,

@@ -8,11 +8,14 @@ from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.models import Account
+from finpanel.modules.expenses import rules
+from finpanel.modules.expenses.schemas import RuleIn, Schedule
 from finpanel.modules.household.models import Household
 from tests.modules.plan.conftest import (
     NOW,
     balance,
     bank_account,
+    category,
     committed,
     csrf,
     manual_account,
@@ -360,3 +363,26 @@ async def test_shares_total_counts_only_the_plans_currency(
         await role(s, household, travel, "savings", share="40")
     body = (await logged_in.get("/api/v1/plan/settings")).json()
     assert Decimal(body["shares_total"]) == Decimal("60")
+
+
+async def test_admin_lists_every_recurring_bill_with_its_schedule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cat = await category(s, household, "Insurance")
+        await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern="insurer example sa",
+                action="categorise",
+                category_ids=[cat],
+                is_recurring=True,
+                schedule=Schedule(frequency="yearly", due_month=3),
+            ),
+        )
+    body = (await logged_in.get("/api/v1/plan/settings")).json()
+    (e,) = body["expectations"]
+    assert e["schedule"] == {"frequency": "yearly", "due_month": 3}
+    assert (e["basis"], e["planned"], e["planned_amount"]) == ("none", False, None)

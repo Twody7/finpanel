@@ -9,10 +9,12 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     ForeignKey,
+    Index,
     Integer,
     SmallInteger,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,14 +27,36 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "categorisation_rule"
     __table_args__ = (
         # One rule per pattern AND amount: "streamly" for any amount beside "streamly" at -9.99.
-        # NULLS NOT DISTINCT keeps two text-only rules with one pattern a duplicate.
-        UniqueConstraint(
+        # NULLS NOT DISTINCT keeps two text-only rules with one pattern a duplicate; a bill
+        # added by hand has no pattern and collides with nothing.
+        Index(
+            "categorisation_rule_pattern_uq",
             "household_id",
             "pattern",
             "amount",
             "amount_currency",
-            name="categorisation_rule_pattern_uq",
+            unique=True,
             postgresql_nulls_not_distinct=True,
+            postgresql_where=text("pattern IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "frequency IN ('monthly', 'quarterly', 'yearly')",
+            name="categorisation_rule_frequency_ck",
+        ),
+        CheckConstraint(
+            "(frequency = 'monthly') = (due_month IS NULL) "
+            "AND (due_month IS NULL OR due_month BETWEEN 1 AND 12)",
+            name="categorisation_rule_due_month_ck",
+        ),
+        CheckConstraint(
+            "(planned_amount IS NULL) = (planned_currency IS NULL) "
+            "AND (planned_amount IS NULL OR planned_amount > 0)",
+            name="categorisation_rule_planned_ck",
+        ),
+        CheckConstraint(
+            "pattern IS NOT NULL OR (label IS NOT NULL AND planned_amount IS NOT NULL "
+            "AND is_recurring AND action = 'categorise' AND amount IS NULL)",
+            name="categorisation_rule_hand_added_ck",
         ),
         CheckConstraint(
             "action IN ('categorise', 'transfer', 'exclude')",
@@ -60,7 +84,8 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
-    pattern: Mapped[str] = mapped_column(String(200), nullable=False)
+    # NULL for a bill added by hand: it matches nothing until it is linked to an entry.
+    pattern: Mapped[str | None] = mapped_column(String(200))
     action: Mapped[str] = mapped_column(String(12), nullable=False)
     # Read by sub-project 4 to predict next month's bills. Stored here, not acted on here.
     is_recurring: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -76,6 +101,13 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # What people call the rule. Shown instead of the pattern (the Monthly plan, the Rules
     # table); the pattern is still what matches.
     label: Mapped[str | None] = mapped_column(String(80))
+    # How often a recurring bill falls due. Only monthly has no month; a quarterly bill is due
+    # every third month from `due_month`, a yearly one in `due_month` alone.
+    frequency: Mapped[str] = mapped_column(String(9), nullable=False, server_default="monthly")
+    due_month: Mapped[int | None] = mapped_column(SmallInteger)
+    # What a bill added by hand is expected to cost before any entry shows it (positive).
+    planned_amount: Mapped[Decimal | None] = mapped_column(Money)
+    planned_currency: Mapped[str | None] = mapped_column(String(3))
 
 
 class CategorisationRuleOption(UUIDPrimaryKeyMixin, TimestampMixin, Base):
