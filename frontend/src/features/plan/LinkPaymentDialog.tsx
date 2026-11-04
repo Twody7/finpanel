@@ -1,16 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useCategories } from "@/features/categories/useCategories";
 import {
   useLinkCandidates,
-  useRules,
   type PlannedBill,
   type Txn,
 } from "@/features/expenses/api";
-import {
-  RememberDialog,
-  type RememberMode,
-} from "@/features/expenses/RememberDialog";
+import { RememberDialog } from "@/features/expenses/RememberDialog";
+import { RuleUnavailableAlert } from "@/features/expenses/RuleUnavailableAlert";
+import { useMergeRule } from "@/features/expenses/useMergeRule";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { formatMoney } from "@/shared/format";
@@ -54,13 +52,9 @@ export function LinkPaymentDialog({
   const { money, locale: words } = useMoney(bill.currency);
   const candidates = useLinkCandidates(open ? bill.id : null, month);
   // The full rule a merge edits: read now, so it is there when a payment is chosen.
-  const rules = useRules();
+  const merge = useMergeRule();
+  const { picked, marked } = merge;
   const categories = useCategories().data ?? [];
-  const [picked, setPicked] = useState<{
-    mode: RememberMode;
-    n: number;
-  } | null>(null);
-  const [marked, setMarked] = useState<string | null>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const rows = candidates.data;
 
@@ -86,36 +80,6 @@ export function LinkPaymentDialog({
     month: "short",
     timeZone: "UTC",
   });
-
-  const openRule = (mode: RememberMode) =>
-    setPicked((p) => ({ mode, n: (p?.n ?? 0) + 1 }));
-  // A payment a rule categorised links into that rule, never beside it: linking it as a new
-  // rule would leave two rules on the same entries. Until the rules are read, the pick waits.
-  const ruleOf = (row: Txn) =>
-    row.triage_source === "rule" ? row.rule?.id : undefined;
-  const [waiting, setWaiting] = useState<Txn | null>(null);
-  const waitingRule = waiting
-    ? rules.data?.find((r) => r.id === ruleOf(waiting))
-    : undefined;
-  const rulesSettled = !rules.isFetching && !rules.isPending;
-  // The rules failed to load, or no longer hold the rule (changed in another tab).
-  const ruleUnavailable =
-    !!waiting && rulesSettled && (rules.isError || !waitingRule);
-  useEffect(() => {
-    if (!waiting || !waitingRule || !rulesSettled) return;
-    setWaiting(null);
-    openRule({ kind: "merge", bill, rule: waitingRule, row: waiting });
-    // openRule and bill are fixed for this pick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, waitingRule, rulesSettled]);
-
-  function pick(row: Txn) {
-    if (ruleOf(row)) setWaiting(row);
-    else {
-      setWaiting(null);
-      openRule({ kind: "link", bill, row });
-    }
-  }
 
   const categoryOf = (row: Txn) => {
     const c =
@@ -193,12 +157,8 @@ export function LinkPaymentDialog({
                     else rowRefs.current.delete(row.id);
                   }}
                   aria-current={current ? "true" : undefined}
-                  aria-busy={
-                    waiting?.id === row.id && !ruleUnavailable
-                      ? "true"
-                      : undefined
-                  }
-                  onClick={() => pick(row)}
+                  aria-busy={merge.waitingFor === row.id ? "true" : undefined}
+                  onClick={() => merge.choose(bill, row, row.id)}
                   className={`${ROW} ${current ? "bg-primary-subtle shadow-[inset_3px_0_0_rgb(var(--primary))]" : "hover:bg-surface-subtle"}`}
                 >
                   <span className="text-sm tabular-nums text-text">
@@ -216,7 +176,7 @@ export function LinkPaymentDialog({
                     </span>
                   </span>
                   <span className="text-right text-sm tabular-nums text-text">
-                    {waiting?.id === row.id && !ruleUnavailable && (
+                    {merge.waitingFor === row.id && (
                       <Spinner className="mr-2 inline h-4 w-4 align-[-0.125em] text-text-muted" />
                     )}
                     {formatMoney(row.amount, row.currency, householdLocale, {
@@ -248,25 +208,8 @@ export function LinkPaymentDialog({
           </p>
           {body}
           {/* Below the list, so nothing moves under the pointer that picked. */}
-          {ruleUnavailable && (
-            <Alert
-              tone="danger"
-              role="alert"
-              title={t("plan.link.ruleError")}
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void rules.refetch()}
-                >
-                  {t("common.retry")}
-                </Button>
-              }
-            >
-              {rules.isError
-                ? `${errorMessage(rules.error, t)} ${t("plan.link.ruleErrorHint")}`
-                : t("plan.link.ruleErrorHint")}
-            </Alert>
+          {merge.unavailable && (
+            <RuleUnavailableAlert error={merge.error} onRetry={merge.retry} />
           )}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-text-muted">
@@ -293,14 +236,7 @@ export function LinkPaymentDialog({
             onLinked?.();
             onClose();
           }}
-          onClose={() => {
-            const row =
-              picked.mode.kind === "link" || picked.mode.kind === "merge"
-                ? picked.mode.row
-                : null;
-            setPicked(null);
-            if (row) setMarked(row.id);
-          }}
+          onClose={merge.back}
         />
       )}
     </>

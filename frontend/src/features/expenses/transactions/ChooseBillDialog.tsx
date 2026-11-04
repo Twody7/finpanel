@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
-import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { Alert } from "@/shared/ui/Alert";
 import { Button, Spinner } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Sensitive } from "@/shared/ui/Sensitive";
-import { useRules, type PlannedBill, type Txn } from "../api";
-import { RememberDialog, type RememberMode } from "../RememberDialog";
+import type { PlannedBill, Txn } from "../api";
+import { RememberDialog } from "../RememberDialog";
+import { RuleUnavailableAlert } from "../RuleUnavailableAlert";
 import { formatSchedule } from "../rules/schedule";
+import { useMergeRule } from "../useMergeRule";
 
 const ROW =
   "flex min-h-12 w-full items-baseline gap-x-3 px-3 py-2 text-left first:rounded-t-md last:rounded-b-md";
@@ -24,8 +24,6 @@ type Props = {
   row: Txn;
   /** YYYY-MM: the month the entry is listed in. */
   month: string;
-  /** Called with the chosen bill, before the rule dialog opens on top. */
-  onChoose?: (b: PlannedBill) => void;
   /** Called once the link is saved, as this closes. */
   onLinked?: () => void;
 };
@@ -41,18 +39,14 @@ export function ChooseBillDialog({
   bills,
   row,
   month,
-  onChoose,
   onLinked,
 }: Props) {
   const { t, i18n } = useTranslation();
   const householdLocale = useLocale();
   const words = displayLocale(i18n.language, householdLocale);
-  const rules = useRules();
-  const [picked, setPicked] = useState<{
-    mode: RememberMode;
-    n: number;
-  } | null>(null);
-  const [marked, setMarked] = useState<string | null>(null);
+  // An entry a rule categorised links into that rule, never beside it.
+  const merge = useMergeRule();
+  const { picked, marked } = merge;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
 
   // The first bill takes focus on open; a bill come back to, after.
@@ -64,32 +58,6 @@ export function ChooseBillDialog({
   useEffect(() => {
     if (!picked && marked) buttons.current.get(marked)?.focus();
   }, [picked, marked]);
-
-  // An entry a rule categorised links into that rule, never beside it. Until the rules are
-  // read, the pick waits; if they fail, or no longer hold the rule, nothing opens.
-  const ruleId = row.triage_source === "rule" ? row.rule?.id : undefined;
-  const [waiting, setWaiting] = useState<PlannedBill | null>(null);
-  const rule = ruleId ? rules.data?.find((r) => r.id === ruleId) : undefined;
-  const settled = !rules.isFetching && !rules.isPending;
-  const ruleUnavailable = !!waiting && settled && (rules.isError || !rule);
-  const openRule = (mode: RememberMode) =>
-    setPicked((p) => ({ mode, n: (p?.n ?? 0) + 1 }));
-  useEffect(() => {
-    if (!waiting || !rule || !settled) return;
-    setWaiting(null);
-    openRule({ kind: "merge", bill: waiting, rule, row });
-    // openRule is stable in effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, rule, settled]);
-
-  function choose(bill: PlannedBill) {
-    onChoose?.(bill);
-    if (ruleId) setWaiting(bill);
-    else {
-      setWaiting(null);
-      openRule({ kind: "link", bill, row });
-    }
-  }
 
   const date = new Intl.DateTimeFormat(words, {
     day: "numeric",
@@ -123,7 +91,7 @@ export function ChooseBillDialog({
             >
               {bills.map((bill) => {
                 const current = marked === bill.id;
-                const busy = waiting?.id === bill.id && !ruleUnavailable;
+                const busy = merge.waitingFor === bill.id;
                 return (
                   <li key={bill.id}>
                     <button
@@ -134,7 +102,7 @@ export function ChooseBillDialog({
                       }}
                       aria-current={current ? "true" : undefined}
                       aria-busy={busy ? "true" : undefined}
-                      onClick={() => choose(bill)}
+                      onClick={() => merge.choose(bill, row, bill.id)}
                       className={`${ROW} ${current ? "bg-primary-subtle shadow-[inset_3px_0_0_rgb(var(--primary))]" : "hover:bg-surface-subtle"}`}
                     >
                       <span className="flex min-w-0 flex-1 flex-col">
@@ -160,25 +128,8 @@ export function ChooseBillDialog({
               })}
             </ul>
           </div>
-          {ruleUnavailable && (
-            <Alert
-              tone="danger"
-              role="alert"
-              title={t("plan.link.ruleError")}
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void rules.refetch()}
-                >
-                  {t("common.retry")}
-                </Button>
-              }
-            >
-              {rules.isError
-                ? `${errorMessage(rules.error, t)} ${t("plan.link.ruleErrorHint")}`
-                : t("plan.link.ruleErrorHint")}
-            </Alert>
+          {merge.unavailable && (
+            <RuleUnavailableAlert error={merge.error} onRetry={merge.retry} />
           )}
           <div className="flex justify-end">
             <Button variant="secondary" onClick={onClose}>
@@ -197,14 +148,7 @@ export function ChooseBillDialog({
             onLinked?.();
             onClose();
           }}
-          onClose={() => {
-            const bill =
-              picked.mode.kind === "link" || picked.mode.kind === "merge"
-                ? picked.mode.bill
-                : null;
-            setPicked(null);
-            if (bill) setMarked(bill.id);
-          }}
+          onClose={merge.back}
         />
       )}
     </>
