@@ -318,6 +318,7 @@ async def rule_snapshot(session: AsyncSession, rule: CategorisationRule) -> Rule
         pattern=rule.pattern,
         label=rule.label,
         is_recurring=rule.is_recurring,
+        enabled=rule.enabled,
         schedule=schedule.of(rule),
         category_ids=(await _options(session, [rule.id]))[rule.id],
         month_shift=MonthShift(

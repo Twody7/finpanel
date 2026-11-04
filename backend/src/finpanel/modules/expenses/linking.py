@@ -20,7 +20,9 @@ from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.errors import Unprocessable
+from finpanel.modules.expenses.matching import matches
 from finpanel.modules.expenses.models import CategorisationRule
+from finpanel.modules.expenses.normalise import match_text, normalise
 from finpanel.modules.expenses.schemas import (
     UNDO_ENTRIES,
     BillLinkIn,
@@ -122,11 +124,19 @@ async def link(
     entry = found[0]
     if entry.status != "booked" or entry.amount >= 0:
         raise Unprocessable("Only a booked payment can settle a bill")
+    if entry.classification in ("transfer", "excluded"):
+        raise Unprocessable("Only a payment that isn't a transfer or excluded can settle a bill")
+    if not matches(
+        normalise(body.pattern), match_text(entry.counterparty_name, entry.remittance_information)
+    ):
+        # Else the rule would let go of it at its next save.
+        raise Unprocessable("The pattern doesn't match this payment")
     target = (
         await _merge_target(session, household_id, bill, entry, body.rule_id)
         if body.rule_id is not None
         else None
     )
+    chosen = rules.before(entry)
     bill_before = await rules.rule_snapshot(session, bill)
     merged_before = await rules.rule_snapshot(session, target) if target else None
 
@@ -158,6 +168,8 @@ async def link(
                 pattern=body.pattern,
                 category_ids=body.category_ids,
                 is_recurring=True,
+                # A disabled rule would leave the bill out of every plan.
+                enabled=True,
                 label=body.label if body.label is not None else bill.label,
                 schedule=body.schedule,
                 month_shift=body.month_shift,
@@ -181,7 +193,7 @@ async def link(
     )
     await rules.refresh_rule_months(session, household_id, ids=[entry.id])
 
-    first = _first_states(offered, owned, changed, written)
+    first = _first_states([chosen], offered, owned, changed, written)
     now = {r.id: rules.before(r) for r in await tx.rows_by_ids(session, household_id, list(first))}
     entries = [s for i, s in first.items() if now.get(i) != s]
     await audit(

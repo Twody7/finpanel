@@ -466,6 +466,7 @@ async def test_link_returns_an_undo_snapshot(
         "pattern": None,
         "label": "Car insurance",
         "is_recurring": True,
+        "enabled": True,
         "schedule": {"frequency": "yearly", "due_month": 3},
         "category_ids": [],
         "month_shift": {"months_earlier": 0, "next_month_from_day": None},
@@ -511,3 +512,64 @@ async def test_too_many_changed_entries_offer_no_undo(
     r = await _link(logged_in, bill, _body(chosen.id, cat))
     assert r.status_code == 200, r.json()
     assert r.json()["undo"] is None
+
+
+async def test_merging_into_a_disabled_rule_turns_it_on(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    async with committed(app) as s:
+        rule, _ = await rules.create_rule(
+            s,
+            household.id,
+            household.id,
+            RuleIn(pattern="insurer example", action="categorise", category_ids=[cat]),
+        )
+        await rules.update_rule(
+            s, household.id, household.id, rule.id, RulePatch(enabled=False, apply=False)
+        )
+    r = await _link(logged_in, bill, _body(tx_id, cat, rule_id=str(rule.id)))
+    assert r.status_code == 200, r.json()
+    assert r.json()["saved"]["rule"]["enabled"] is True
+    assert r.json()["undo"]["merged_into"]["enabled"] is False
+    assert r.json()["undo"]["bill"]["enabled"] is True
+    async with committed(app) as s:
+        (only,) = await service.recurring_expectations(s, household.id, date(2027, 3, 1))
+        assert only.rule_id == rule.id
+
+
+async def test_the_pattern_must_match_the_payment(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    bill = await _bill(logged_in)
+    tx_id, cat = await _entry(app, household)
+    r = await _link(logged_in, bill, _body(tx_id, cat, pattern="corner grocer"))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The pattern doesn't match this payment"
+    (still,) = (await logged_in.get("/api/v1/rules/bills")).json()
+    assert still["id"] == bill
+    assert await _state(app, tx_id) == (None, None, None, None)
+
+
+@pytest.mark.parametrize("classification", ["transfer", "excluded"])
+async def test_a_transfer_or_an_excluded_entry_cannot_be_linked(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient, classification: str
+) -> None:
+    bill = await _bill(logged_in)
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        cat = await category(s, household, "Insurance")
+        row = await add_tx(
+            s,
+            a,
+            "-487.30",
+            date(2027, 3, 4),
+            counterparty=INSURER,
+            classification=classification,
+            triage_source="manual",
+        )
+    r = await _link(logged_in, bill, _body(row.id, cat))
+    assert r.status_code == 422
+    assert len((await logged_in.get("/api/v1/rules/bills")).json()) == 1
+    assert await _state(app, row.id) == (classification, None, "manual", None)

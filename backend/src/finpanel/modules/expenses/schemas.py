@@ -336,6 +336,7 @@ class RuleSnapshot(BaseModel):
     pattern: str | None
     label: str | None
     is_recurring: bool
+    enabled: bool
     schedule: Schedule
     category_ids: list[uuid.UUID]
     month_shift: MonthShift
