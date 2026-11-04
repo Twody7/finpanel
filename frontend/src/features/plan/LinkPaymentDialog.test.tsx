@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { http, HttpResponse, problem, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
+import { setHideAmounts } from "@/shared/privacy";
 import type { Rule } from "@/features/expenses/api";
 import { BILL, billPayment, linkOut, txn } from "@/features/expenses/fixtures";
 import { LinkPaymentDialog } from "./LinkPaymentDialog";
@@ -261,4 +262,95 @@ test("a failed load says which month, and Try again asks again", async () => {
   expect(
     within(await list()).getByRole("button", { name: /INSURER EXAMPLE SA/ }),
   ).toBeInTheDocument();
+});
+
+describe("a payment a rule categorised always links into that rule", () => {
+  const sorted = billPayment({
+    classification: "categorised",
+    category_id: "c-health",
+    triage_source: "rule",
+    rule: { id: "r-ins", pattern: "insurer example", label: null },
+  });
+
+  test("rules that fail to load stop the pick and say so; Try again opens merge mode", async () => {
+    candidates([sorted]);
+    let calls = 0;
+    server.use(
+      http.get("/api/v1/rules", () => {
+        calls += 1;
+        return calls === 1
+          ? problem(500, "internal", "The database is unavailable")
+          : HttpResponse.json([RULE]);
+      }),
+    );
+    const user = renderPicker();
+    await user.click(
+      within(await list()).getByRole("button", { name: /INSURER EXAMPLE SA/ }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Couldn't load the rule that categorised this payment",
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Create rule for Car insurance" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Edit rule for Car insurance" }),
+    ).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Edit rule for Car insurance",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("rules still loading hold the pick, then open merge mode", async () => {
+    candidates([sorted]);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    server.use(
+      http.get("/api/v1/rules", async () => {
+        await gate;
+        return HttpResponse.json([RULE]);
+      }),
+    );
+    const user = renderPicker();
+    const row = within(await list()).getByRole("button", {
+      name: /INSURER EXAMPLE SA/,
+    });
+    await user.click(row);
+    expect(row).toHaveAttribute("aria-busy", "true");
+    expect(
+      screen.queryByRole("dialog", { name: "Create rule for Car insurance" }),
+    ).toBeNull();
+    release();
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Edit rule for Car insurance",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Create rule for Car insurance" }),
+    ).toBeNull();
+  });
+});
+
+test("with Hide amounts on, payment amounts stay readable: they are what is being chosen", async () => {
+  setHideAmounts(true);
+  try {
+    candidates();
+    renderPicker();
+    const rows = within(await list()).getAllByRole("button");
+    expect(rows[0]).toHaveTextContent("−€487.30");
+    expect(within(rows[0] as HTMLElement).queryByText("hidden")).toBeNull();
+    // The bill's estimate in the intro is a plan figure, blurred like the rest of the plan.
+    expect(
+      screen.getByText(/^Money out in March, closest to/),
+    ).toHaveTextContent("hidden");
+  } finally {
+    setHideAmounts(false);
+  }
 });

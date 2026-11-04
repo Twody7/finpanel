@@ -15,10 +15,9 @@ import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
-import { Button } from "@/shared/ui/Button";
+import { Button, Spinner } from "@/shared/ui/Button";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Dialog } from "@/shared/ui/Dialog";
-import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useMoney, withAmount } from "./money";
 
@@ -88,13 +87,34 @@ export function LinkPaymentDialog({
     timeZone: "UTC",
   });
 
-  function pick(row: Txn) {
-    const ruleId = row.triage_source === "rule" ? row.rule?.id : undefined;
-    const rule = ruleId ? rules.data?.find((r) => r.id === ruleId) : undefined;
-    const mode: RememberMode = rule
-      ? { kind: "merge", bill, rule, row }
-      : { kind: "link", bill, row };
+  const openRule = (mode: RememberMode) =>
     setPicked((p) => ({ mode, n: (p?.n ?? 0) + 1 }));
+  // A payment a rule categorised links into that rule, never beside it: linking it as a new
+  // rule would leave two rules on the same entries. Until the rules are read, the pick waits.
+  const ruleOf = (row: Txn) =>
+    row.triage_source === "rule" ? row.rule?.id : undefined;
+  const [waiting, setWaiting] = useState<Txn | null>(null);
+  const waitingRule = waiting
+    ? rules.data?.find((r) => r.id === ruleOf(waiting))
+    : undefined;
+  const rulesSettled = !rules.isFetching && !rules.isPending;
+  // The rules failed to load, or no longer hold the rule (changed in another tab).
+  const ruleUnavailable =
+    !!waiting && rulesSettled && (rules.isError || !waitingRule);
+  useEffect(() => {
+    if (!waiting || !waitingRule || !rulesSettled) return;
+    setWaiting(null);
+    openRule({ kind: "merge", bill, rule: waitingRule, row: waiting });
+    // openRule and bill are fixed for this pick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, waitingRule, rulesSettled]);
+
+  function pick(row: Txn) {
+    if (ruleOf(row)) setWaiting(row);
+    else {
+      setWaiting(null);
+      openRule({ kind: "link", bill, row });
+    }
   }
 
   const categoryOf = (row: Txn) => {
@@ -173,6 +193,11 @@ export function LinkPaymentDialog({
                     else rowRefs.current.delete(row.id);
                   }}
                   aria-current={current ? "true" : undefined}
+                  aria-busy={
+                    waiting?.id === row.id && !ruleUnavailable
+                      ? "true"
+                      : undefined
+                  }
                   onClick={() => pick(row)}
                   className={`${ROW} ${current ? "bg-primary-subtle shadow-[inset_3px_0_0_rgb(var(--primary))]" : "hover:bg-surface-subtle"}`}
                 >
@@ -191,11 +216,12 @@ export function LinkPaymentDialog({
                     </span>
                   </span>
                   <span className="text-right text-sm tabular-nums text-text">
-                    <Sensitive>
-                      {formatMoney(row.amount, row.currency, householdLocale, {
-                        signDisplay: "exceptZero",
-                      })}
-                    </Sensitive>
+                    {waiting?.id === row.id && !ruleUnavailable && (
+                      <Spinner className="mr-2 inline h-4 w-4 align-[-0.125em] text-text-muted" />
+                    )}
+                    {formatMoney(row.amount, row.currency, householdLocale, {
+                      signDisplay: "exceptZero",
+                    })}
                   </span>
                 </button>
               </li>
@@ -221,6 +247,27 @@ export function LinkPaymentDialog({
             })}
           </p>
           {body}
+          {/* Below the list, so nothing moves under the pointer that picked. */}
+          {ruleUnavailable && (
+            <Alert
+              tone="danger"
+              role="alert"
+              title={t("plan.link.ruleError")}
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void rules.refetch()}
+                >
+                  {t("common.retry")}
+                </Button>
+              }
+            >
+              {rules.isError
+                ? `${errorMessage(rules.error, t)} ${t("plan.link.ruleErrorHint")}`
+                : t("plan.link.ruleErrorHint")}
+            </Alert>
+          )}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-text-muted">
               {t("plan.link.notListed")}

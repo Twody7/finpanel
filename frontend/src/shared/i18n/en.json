@@ -2564,7 +2564,9 @@
       "notListed": "Not listed? Link it from the entry's ⋯ menu in Expenses.",
       "empty": "No money out in {{month}} yet.",
       "emptyHint": "Link the bill once its payment arrives.",
-      "loadError": "Couldn't load {{month}}'s payments"
+      "loadError": "Couldn't load {{month}}'s payments",
+      "ruleError": "Couldn't load the rule that categorised this payment",
+      "ruleErrorHint": "Linking changes that rule, so it's needed first. Try again."
     }
   },
   "investments": {
