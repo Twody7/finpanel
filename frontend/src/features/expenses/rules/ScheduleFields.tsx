@@ -86,10 +86,12 @@ export function ScheduleFields({
         <span id={howId} className="text-sm font-medium text-text">
           {t("expenses.schedule.howOften")}
         </span>
+        {/* On a phone each segment is as wide as its words, and the room left is shared:
+            equal thirds would wrap "Every 3 months" at 390px. */}
         <div
           role="radiogroup"
           aria-labelledby={howId}
-          className="grid min-h-10 grid-cols-3 gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 sm:inline-grid sm:w-auto"
+          className="flex min-h-10 gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 sm:inline-grid sm:w-auto sm:grid-cols-3"
         >
           {FREQUENCIES.map((f, i) => {
             const on = value.frequency === f;
@@ -105,7 +107,7 @@ export function ScheduleFields({
                 tabIndex={on ? 0 : -1}
                 onClick={() => onChange({ ...value, frequency: f })}
                 onKeyDown={(e) => freq.onKeyDown(e, i)}
-                className={`flex items-center justify-center rounded-[calc(var(--radius-md)-3px)] px-2 text-center text-sm leading-tight text-text transition-colors sm:px-3 ${on ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+                className={`flex flex-auto items-center justify-center rounded-[calc(var(--radius-md)-3px)] px-1 text-center text-[0.8125rem] leading-tight text-text transition-colors sm:px-3 sm:text-sm ${on ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
               >
                 {t(`expenses.schedule.${f}`)}
               </button>

@@ -163,13 +163,14 @@ function BillRow({
       ) : (
         <span className="text-sm tabular-nums">{money(bill.amount)}</span>
       )}
-      {/* Under the name, so the amount column keeps its width at every size. */}
+      {/* Under the name, so the amount column keeps its width at every size; it reaches
+          under the amount too, so it keeps to one line beside a narrow name. */}
       {linkable && (
         <Button
           ref={linkRef}
           variant="secondary"
           size="sm"
-          className="col-start-2 mt-1 justify-self-start"
+          className="col-span-2 col-start-2 mt-1 justify-self-start whitespace-nowrap"
           icon={<Link2 aria-hidden="true" className="h-4 w-4" />}
           aria-label={t("plan.bills.linkLabel", { name })}
           onClick={() => setLinking(true)}
