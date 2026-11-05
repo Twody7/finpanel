@@ -2167,9 +2167,12 @@
       "monthly": "Every month",
       "quarterly": "Every 3 months",
       "yearly": "Every year",
+      "custom": "Custom",
       "dueIn": "Due in",
       "alsoDue": "Also due in {{months}}.",
       "pickMonth": "Pick the month it's due.",
+      "pickMonths": "Pick at least one month.",
+      "everyMonth": "That's every month.",
       "summary": "{{frequency}} · {{months}}"
     },
     "remember": {

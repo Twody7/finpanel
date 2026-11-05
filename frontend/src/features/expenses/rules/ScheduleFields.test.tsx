@@ -7,7 +7,7 @@ import { ScheduleFields } from "./ScheduleFields";
 import type { ScheduleDraft } from "./schedule";
 
 function Harness({
-  initial = { frequency: "monthly", due_month: null },
+  initial = { frequency: "monthly", due_month: null, months: [] },
   onChange,
   error,
 }: {
@@ -49,6 +49,7 @@ describe("ScheduleFields", () => {
     expect(onChange).toHaveBeenCalledWith({
       frequency: "yearly",
       due_month: null,
+      months: [],
     });
     expect(chips()).toHaveLength(12);
     expect(chips().some((c) => c.getAttribute("aria-checked") === "true")).toBe(
@@ -64,6 +65,7 @@ describe("ScheduleFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({
       frequency: "yearly",
       due_month: 3,
+      months: [],
     });
     expect(screen.getByRole("radio", { name: "March" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "March" })).toHaveTextContent(
@@ -84,12 +86,16 @@ describe("ScheduleFields", () => {
   });
 
   it("yearly has no hint", async () => {
-    render(<Harness initial={{ frequency: "yearly", due_month: 3 }} />);
+    render(
+      <Harness initial={{ frequency: "yearly", due_month: 3, months: [] }} />,
+    );
     expect(screen.queryByText(/Also due in/)).toBeNull();
   });
 
   it("monthly hides the chips but keeps the pick for switching back", async () => {
-    render(<Harness initial={{ frequency: "yearly", due_month: 3 }} />);
+    render(
+      <Harness initial={{ frequency: "yearly", due_month: 3, months: [] }} />,
+    );
     await userEvent.click(screen.getByRole("radio", { name: "Every month" }));
     expect(screen.queryByRole("radiogroup", { name: "Due in" })).toBeNull();
     await userEvent.click(screen.getByRole("radio", { name: "Every year" }));
@@ -103,15 +109,17 @@ describe("ScheduleFields", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByRole("radio", { name: "Every 3 months" })).toBeChecked();
     await userEvent.keyboard("{End}");
-    expect(screen.getByRole("radio", { name: "Every year" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
     await userEvent.keyboard("{Home}");
     expect(screen.getByRole("radio", { name: "Every month" })).toBeChecked();
     await userEvent.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("radio", { name: "Every year" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   });
 
   it("chips use a roving tab stop and arrow keys select", async () => {
-    render(<Harness initial={{ frequency: "yearly", due_month: 3 }} />);
+    render(
+      <Harness initial={{ frequency: "yearly", due_month: 3, months: [] }} />,
+    );
     expect(screen.getByRole("radio", { name: "March" })).toHaveAttribute(
       "tabindex",
       "0",
@@ -128,17 +136,83 @@ describe("ScheduleFields", () => {
   });
 
   it("with no pick, the first chip is the tab stop", () => {
-    render(<Harness initial={{ frequency: "yearly", due_month: null }} />);
+    render(
+      <Harness
+        initial={{ frequency: "yearly", due_month: null, months: [] }}
+      />,
+    );
     expect(screen.getByRole("radio", { name: "January" })).toHaveAttribute(
       "tabindex",
       "0",
     );
   });
 
+  it("offers four choices, Custom last", () => {
+    render(<Harness />);
+    expect(
+      within(screen.getByRole("radiogroup", { name: "How often" }))
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["Every month", "Every 3 months", "Every year", "Custom"]);
+  });
+
+  it("custom months toggle on and off, each its own tab stop", async () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await userEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    const group = screen.getByRole("group", { name: "Due in" });
+    const toggles = within(group).getAllByRole("button");
+    expect(toggles).toHaveLength(12);
+    expect(toggles.some((b) => b.getAttribute("tabindex") === "-1")).toBe(
+      false,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "September" }));
+    await userEvent.click(screen.getByRole("button", { name: "January" }));
+    await userEvent.click(screen.getByRole("button", { name: "April" }));
+    await userEvent.click(screen.getByRole("button", { name: "September" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      frequency: "custom",
+      due_month: null,
+      months: [1, 4],
+    });
+    expect(screen.getByRole("button", { name: "January" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "September" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("custom starts from the quarterly cycle already picked", async () => {
+    render(
+      <Harness
+        initial={{ frequency: "quarterly", due_month: 2, months: [] }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    const pressed = within(screen.getByRole("group", { name: "Due in" }))
+      .getAllByRole("button")
+      .filter((b) => b.getAttribute("aria-pressed") === "true")
+      .map((b) => b.getAttribute("aria-label"));
+    expect(pressed).toEqual(["February", "May", "August", "November"]);
+  });
+
+  it("says when all twelve are ticked", () => {
+    const all = Array.from({ length: 12 }, (_, i) => i + 1);
+    render(
+      <Harness
+        initial={{ frequency: "custom", due_month: null, months: all }}
+      />,
+    );
+    expect(screen.getByText("That's every month.")).toBeInTheDocument();
+  });
+
   it("shows the parent's error under the chips", () => {
     render(
       <Harness
-        initial={{ frequency: "yearly", due_month: null }}
+        initial={{ frequency: "yearly", due_month: null, months: [] }}
         error="Pick the month it's due"
       />,
     );

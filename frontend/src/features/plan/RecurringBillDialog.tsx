@@ -6,6 +6,7 @@ import { AppLink } from "@/app/AppLink";
 import { useLocale } from "@/features/household/useLocale";
 import {
   MONTHLY_DRAFT,
+  scheduleError,
   toDraft,
   toSchedule,
   type ScheduleDraft,
@@ -108,7 +109,7 @@ function BillForm({
     const next = {
       label: fromRule ? undefined : nameError(name),
       amount: fromRule ? undefined : amountError(value),
-      month: schedule ? undefined : t("expenses.schedule.pickMonth"),
+      month: schedule ? undefined : scheduleError(draft, t),
     };
     setErrors(next);
     if (next.label) return nameRef.current?.focus();
