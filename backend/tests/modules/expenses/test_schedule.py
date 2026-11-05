@@ -50,3 +50,8 @@ def test_a_schedule_names_its_months_exactly_as_its_frequency_needs(
 ) -> None:
     with pytest.raises(ValueError):
         Schedule(**kw)  # type: ignore[arg-type]
+
+
+def test_an_empty_months_list_names_no_months() -> None:
+    assert Schedule(frequency="monthly", months=[]).months is None
+    assert Schedule(frequency="yearly", due_month=3, months=[]).months is None

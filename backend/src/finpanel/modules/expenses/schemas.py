@@ -87,6 +87,8 @@ class Schedule(BaseModel):
     def _month(self) -> Schedule:
         if (self.frequency in ("quarterly", "yearly")) != (self.due_month is not None):
             raise ValueError("Pick the month it's due")
+        if self.frequency != "custom" and self.months == []:
+            self.months = None  # an empty list from a form names no months
         if (self.frequency == "custom") != bool(self.months):
             raise ValueError("Pick at least one month")
         if self.months is not None:
