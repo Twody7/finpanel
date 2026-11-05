@@ -48,6 +48,12 @@ export function toSchedule(d: ScheduleDraft): Schedule | null {
   return { frequency: d.frequency, due_month: d.due_month };
 }
 
+/** Whether two schedules say the same, whether or not an unset field is sent. */
+export const sameSchedule = (a: Schedule, b: Schedule) =>
+  a.frequency === b.frequency &&
+  (a.due_month ?? null) === (b.due_month ?? null) &&
+  (a.months ?? []).join() === (b.months ?? []).join();
+
 /** What to say while `toSchedule` is null: the month, or for custom at least one. */
 export const scheduleError = (d: ScheduleDraft, t: TFunction) =>
   t(

@@ -137,7 +137,7 @@ export const BILL: PlannedBill = {
   label: "Car insurance",
   amount: "480.00",
   currency: "EUR",
-  schedule: { frequency: "yearly", due_month: 3 },
+  schedule: { frequency: "yearly", due_month: 3, months: null },
 };
 
 /** The payment that settles BILL: booked money out, still to categorise. */

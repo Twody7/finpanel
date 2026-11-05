@@ -3,6 +3,7 @@ import i18n from "@/shared/i18n";
 import {
   dueMonths,
   formatSchedule,
+  sameSchedule,
   scheduleError,
   scheduleParts,
   switchFrequency,
@@ -176,5 +177,22 @@ describe("switchFrequency", () => {
       switchFrequency(draft({ due_month: 3, months: [1, 6] }), "quarterly")
         .due_month,
     ).toBe(3);
+  });
+});
+
+describe("sameSchedule", () => {
+  it("treats a field left out like null", () => {
+    expect(
+      sameSchedule(
+        { frequency: "yearly", due_month: 3 },
+        { frequency: "yearly", due_month: 3, months: null },
+      ),
+    ).toBe(true);
+    expect(
+      sameSchedule(
+        { frequency: "custom", due_month: null, months: [1, 4] },
+        { frequency: "custom", due_month: null, months: [1, 5] },
+      ),
+    ).toBe(false);
   });
 });

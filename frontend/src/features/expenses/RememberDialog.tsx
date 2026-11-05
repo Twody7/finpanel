@@ -509,7 +509,7 @@ export function RememberDialog({
       setScheduleChecked(true);
       scheduleRef.current
         ?.querySelector<HTMLElement>(
-          '[role="radiogroup"][aria-labelledby$="-due"] [tabindex="0"]',
+          '[aria-labelledby$="-due"] button:not([tabindex="-1"])',
         )
         ?.focus();
       return;
