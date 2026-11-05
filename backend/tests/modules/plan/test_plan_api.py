@@ -285,7 +285,7 @@ async def test_a_month_with_monthly_bills_only_reads_as_before(
         await _more(app, household, "VOLT CO", months.add(this, -back))
     view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
     (bill,) = view["bills"]
-    assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert bill["schedule"] == {"frequency": "monthly", "due_month": None, "months": None}
     assert (bill["planned"], bill["basis"]) == (False, "average")
     assert (Decimal(bill["estimate"]), bill["months"], bill["paid"]) == (Decimal("60"), 3, False)
     assert Decimal(view["breakdown"]["bills_to_come"]) == Decimal("60")
@@ -325,7 +325,7 @@ async def test_a_plan_frozen_before_schedules_still_loads(
     view = await logged_in.get(f"/api/v1/plan/{THIS}")
     assert view.status_code == 200
     (bill,) = view.json()["bills"]
-    assert bill["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert bill["schedule"] == {"frequency": "monthly", "due_month": None, "months": None}
     assert (bill["planned"], bill["basis"]) == (False, "average")
 
 

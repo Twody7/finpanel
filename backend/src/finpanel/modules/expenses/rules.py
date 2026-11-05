@@ -286,6 +286,7 @@ async def create_planned_bill(
         planned_currency=currency,
         frequency=body.schedule.frequency,
         due_month=body.schedule.due_month,
+        months=body.schedule.months,
     )
     session.add(rule)
     await session.flush()
@@ -367,8 +368,7 @@ async def put_back(
         rule.label = snap.label
         rule.is_recurring = snap.is_recurring
         rule.enabled = snap.enabled
-        rule.frequency = snap.schedule.frequency
-        rule.due_month = snap.schedule.due_month
+        schedule.put(rule, snap.schedule)
         rule.months_earlier = snap.month_shift.months_earlier
         rule.next_month_from_day = snap.month_shift.next_month_from_day
         rule.amount = snap.amount.value if snap.amount else None
@@ -391,8 +391,7 @@ async def update_planned_bill(
     if body.amount is not None:
         rule.planned_amount = body.amount
     if body.schedule is not None:
-        rule.frequency = body.schedule.frequency
-        rule.due_month = body.schedule.due_month
+        schedule.put(rule, body.schedule)
     await audit(
         session,
         "rule.bill_updated",
@@ -778,6 +777,7 @@ async def create_rule(
         label=body.label,
         frequency=wanted.frequency,
         due_month=wanted.due_month,
+        months=wanted.months,
     )
     async with _unique_guard(session):
         session.add(rule)
@@ -843,8 +843,7 @@ async def give_bill_a_pattern(
     async with _unique_guard(session):
         bill.pattern = _pattern(body.pattern)
         bill.label = body.label if body.label is not None else bill.label
-        bill.frequency = wanted.frequency
-        bill.due_month = wanted.due_month
+        schedule.put(bill, wanted)
         bill.months_earlier = body.month_shift.months_earlier
         bill.next_month_from_day = body.month_shift.next_month_from_day
     return await _settle(
@@ -901,8 +900,7 @@ async def update_rule(
             rule.is_recurring = body.is_recurring
         if body.enabled is not None:
             rule.enabled = body.enabled
-        rule.frequency = wanted.frequency
-        rule.due_month = wanted.due_month
+        schedule.put(rule, wanted)
         if body.month_shift is not None:
             rule.months_earlier = body.month_shift.months_earlier
             rule.next_month_from_day = body.month_shift.next_month_from_day

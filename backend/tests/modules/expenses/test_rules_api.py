@@ -218,8 +218,32 @@ async def test_a_rule_saves_and_returns_its_schedule(
         },
     )
     assert created.status_code == 201
-    assert created.json()["rule"]["schedule"] == yearly
-    assert (await logged_in.get("/api/v1/rules")).json()[0]["schedule"] == yearly
+    saved = {**yearly, "months": None}
+    assert created.json()["rule"]["schedule"] == saved
+    assert (await logged_in.get("/api/v1/rules")).json()[0]["schedule"] == saved
+
+
+async def test_a_rule_saves_custom_months_in_calendar_order(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cover = await category(s, household, "Cover")
+    body = {
+        "pattern": "Water Example",
+        "action": "categorise",
+        "category_ids": [str(cover)],
+        "is_recurring": True,
+        "schedule": {"frequency": "custom", "months": [9, 1, 4]},
+    }
+    created = await _post_rule(logged_in, body)
+    assert created.status_code == 201
+    custom = {"frequency": "custom", "due_month": None, "months": [1, 4, 9]}
+    assert created.json()["rule"]["schedule"] == custom
+    none_ticked = await _post_rule(
+        logged_in,
+        {**body, "pattern": "Other", "schedule": {"frequency": "custom", "months": []}},
+    )
+    assert none_ticked.status_code == 422
 
 
 async def test_only_a_recurring_bill_has_a_schedule(
@@ -260,4 +284,8 @@ async def test_turning_recurring_off_resets_the_schedule(
         f"/api/v1/rules/{rule_id}", headers=await csrf(logged_in), json={"is_recurring": False}
     )
     assert patched.status_code == 200
-    assert patched.json()["rule"]["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert patched.json()["rule"]["schedule"] == {
+        "frequency": "monthly",
+        "due_month": None,
+        "months": None,
+    }
