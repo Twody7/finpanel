@@ -243,7 +243,9 @@ export function RulesTab({ month }: { month: string }) {
                         {months ? frequency : t("expenses.rules.recurring")}
                       </Badge>
                       {months && (
-                        <span className="whitespace-nowrap text-xs text-text-muted">
+                        <span
+                          className={`text-xs text-text-muted ${r.schedule.frequency === "custom" ? "leading-snug" : "whitespace-nowrap"}`}
+                        >
                           {months}
                         </span>
                       )}

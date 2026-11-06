@@ -216,6 +216,21 @@ async def test_a_yearly_bill_estimates_its_last_payment(
     assert (e.estimate, e.basis, e.months) == (Decimal("480.00"), "last_payment", 1)
 
 
+async def test_a_custom_bill_is_due_in_its_months_and_estimates_its_last_payment(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    cat = await category(db, household, "Water")
+    await add_tx(db, a, "-60", date(2026, 4, 6), counterparty="WATER EXAMPLE", remittance="W")
+    await add_tx(db, a, "-75", date(2026, 9, 6), counterparty="WATER EXAMPLE", remittance="W")
+    custom = Schedule(frequency="custom", months=[1, 4, 9])
+    await _rule(db, household, "water example", cat, schedule=custom)
+    (due,) = await service.recurring_expectations(db, household.id, date(2027, 1, 1))
+    (off,) = await service.recurring_expectations(db, household.id, date(2027, 2, 1))
+    assert (due.due, off.due) == (True, False)
+    assert (due.estimate, due.basis, due.schedule) == (Decimal("75.00"), "last_payment", custom)
+
+
 async def test_a_scheduled_bill_is_paid_by_the_month_it_counts_in(
     household: Household, db: AsyncSession
 ) -> None:

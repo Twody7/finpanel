@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from finpanel.core.db import Base, Money, TimestampMixin, UUIDPrimaryKeyMixin
@@ -40,13 +41,19 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             postgresql_where=text("pattern IS NOT NULL"),
         ),
         CheckConstraint(
-            "frequency IN ('monthly', 'quarterly', 'yearly')",
+            "frequency IN ('monthly', 'quarterly', 'yearly', 'custom')",
             name="categorisation_rule_frequency_ck",
         ),
         CheckConstraint(
-            "(frequency = 'monthly') = (due_month IS NULL) "
+            "(frequency IN ('quarterly', 'yearly')) = (due_month IS NOT NULL) "
             "AND (due_month IS NULL OR due_month BETWEEN 1 AND 12)",
             name="categorisation_rule_due_month_ck",
+        ),
+        CheckConstraint(
+            "(frequency = 'custom') = (months IS NOT NULL) "
+            "AND (months IS NULL OR (cardinality(months) BETWEEN 1 AND 12 "
+            "AND months <@ ARRAY[1,2,3,4,5,6,7,8,9,10,11,12]::smallint[]))",
+            name="categorisation_rule_months_ck",
         ),
         CheckConstraint(
             "(planned_amount IS NULL) = (planned_currency IS NULL) "
@@ -101,10 +108,11 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # What people call the rule. Shown instead of the pattern (the Monthly plan, the Rules
     # table); the pattern is still what matches.
     label: Mapped[str | None] = mapped_column(String(80))
-    # How often a recurring bill falls due. Only monthly has no month; a quarterly bill is due
-    # every third month from `due_month`, a yearly one in `due_month` alone.
+    # How often a recurring bill falls due. A quarterly bill is due every third month from
+    # `due_month`, a yearly one in `due_month` alone, a custom one in each of `months`.
     frequency: Mapped[str] = mapped_column(String(9), nullable=False, server_default="monthly")
     due_month: Mapped[int | None] = mapped_column(SmallInteger)
+    months: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger))
     # What a bill added by hand is expected to cost before any entry shows it (positive).
     planned_amount: Mapped[Decimal | None] = mapped_column(Money)
     planned_currency: Mapped[str | None] = mapped_column(String(3))

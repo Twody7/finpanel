@@ -35,7 +35,9 @@ import {
 import { matchText, normalise } from "./normalise";
 import { ruleAmount, ruleName } from "./rules/ruleName";
 import {
+  MONTHLY,
   MONTHLY_DRAFT,
+  scheduleError,
   toDraft,
   toSchedule,
   type ScheduleDraft,
@@ -507,7 +509,7 @@ export function RememberDialog({
       setScheduleChecked(true);
       scheduleRef.current
         ?.querySelector<HTMLElement>(
-          '[role="radiogroup"][aria-labelledby$="-due"] [tabindex="0"]',
+          '[aria-labelledby$="-due"] button:not([tabindex="-1"])',
         )
         ?.focus();
       return;
@@ -539,7 +541,7 @@ export function RememberDialog({
       action === "categorise" &&
       chosen.length === 1 &&
       allCategories.find((c) => c.id === chosen[0])?.kind !== "income");
-  const scheduleToSend = scheduleShown ? toSchedule(schedule) : MONTHLY_DRAFT;
+  const scheduleToSend = scheduleShown ? toSchedule(schedule) : MONTHLY;
   const scheduleMissing = scheduleShown && scheduleToSend === null;
 
   function setFirst(value: string) {
@@ -607,7 +609,7 @@ export function RememberDialog({
       pattern: pattern.trim(),
       category_ids: [linkCategory],
       label: label.trim() || null,
-      schedule: scheduleToSend ?? MONTHLY_DRAFT,
+      schedule: scheduleToSend ?? MONTHLY,
       month_shift,
       apply,
     };
@@ -635,7 +637,7 @@ export function RememberDialog({
       action,
       category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
       is_recurring: recurring,
-      schedule: scheduleToSend ?? MONTHLY_DRAFT,
+      schedule: scheduleToSend ?? MONTHLY,
       apply,
       month_shift,
       label: label.trim() || null,
@@ -1091,7 +1093,7 @@ export function RememberDialog({
                   }}
                   error={
                     scheduleChecked && scheduleMissing
-                      ? t("expenses.schedule.pickMonth")
+                      ? scheduleError(schedule, t)
                       : undefined
                   }
                 />

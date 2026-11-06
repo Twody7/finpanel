@@ -24,7 +24,34 @@ def test_yearly_is_due_in_its_month_only() -> None:
     assert is_due(s, date(2027, 3, 1)) and not is_due(s, date(2027, 4, 1))
 
 
-@pytest.mark.parametrize("kw", [{"frequency": "yearly"}, {"frequency": "monthly", "due_month": 3}])
-def test_a_schedule_names_a_month_exactly_when_it_isnt_monthly(kw: dict[str, object]) -> None:
+def test_custom_is_due_in_the_months_ticked_only() -> None:
+    s = Schedule(frequency="custom", months=[9, 1, 4, 9])
+    assert s.months == [1, 4, 9]
+    assert due_months(s) == [1, 4, 9]
+    assert [m for m in range(1, 13) if is_due(s, date(2027, m, 1))] == [1, 4, 9]
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"frequency": "yearly"},
+        {"frequency": "monthly", "due_month": 3},
+        {"frequency": "custom"},
+        {"frequency": "custom", "months": []},
+        {"frequency": "custom", "due_month": 3, "months": [3]},
+        {"frequency": "custom", "months": [0]},
+        {"frequency": "custom", "months": [13]},
+        {"frequency": "yearly", "due_month": 3, "months": [3]},
+        {"frequency": "monthly", "months": [3]},
+    ],
+)
+def test_a_schedule_names_its_months_exactly_as_its_frequency_needs(
+    kw: dict[str, object],
+) -> None:
     with pytest.raises(ValueError):
         Schedule(**kw)  # type: ignore[arg-type]
+
+
+def test_an_empty_months_list_names_no_months() -> None:
+    assert Schedule(frequency="monthly", months=[]).months is None
+    assert Schedule(frequency="yearly", due_month=3, months=[]).months is None

@@ -1850,6 +1850,28 @@ describe("a recurring bill's schedule", () => {
     expect(screen.queryByText("Pick the month it's due.")).toBeNull();
   });
 
+  test("custom with no month ticked asks for one and focuses the first month", async () => {
+    const box = captureCreate();
+    const user = open(createMode());
+    await user.click(
+      await screen.findByRole("switch", { name: "Recurring bill" }),
+    );
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(await screen.findByText("Pick at least one month.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "January" })).toHaveFocus();
+    expect(box.body).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "April" }));
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() =>
+      expect(box.body?.schedule).toEqual({
+        frequency: "custom",
+        due_month: null,
+        months: [4],
+      }),
+    );
+  });
+
   test("an income category, or Recurring off, shows no schedule and sends monthly", async () => {
     const box = captureCreate();
     const user = open(createMode("c-salary"));

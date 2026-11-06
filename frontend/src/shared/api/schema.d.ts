@@ -5007,7 +5007,8 @@ export interface components {
     };
     /**
      * Schedule
-     * @description How often a recurring bill falls due, and the month it counts from.
+     * @description How often a recurring bill falls due: quarterly and yearly from `due_month`, custom in
+     *     the `months` ticked (kept in calendar order).
      */
     Schedule: {
       /**
@@ -5015,9 +5016,11 @@ export interface components {
        * @default monthly
        * @enum {string}
        */
-      frequency: "monthly" | "quarterly" | "yearly";
+      frequency: "monthly" | "quarterly" | "yearly" | "custom";
       /** Due Month */
       due_month?: number | null;
+      /** Months */
+      months?: number[] | null;
     };
     /** SessionInfo */
     SessionInfo: {

@@ -26,7 +26,7 @@ async def test_a_bill_added_by_hand_is_listed_and_editable(
     bill = created.json()
     assert bill["currency"] == household.base_currency
     assert bill["label"] == "Car insurance"
-    assert bill["schedule"] == {"frequency": "yearly", "due_month": 3}
+    assert bill["schedule"] == {"frequency": "yearly", "due_month": 3, "months": None}
     assert (await logged_in.get("/api/v1/rules/bills")).json() == [bill]
     patched = await logged_in.patch(
         f"/api/v1/rules/bills/{bill['id']}", headers=h, json={"amount": "495.00"}
@@ -36,6 +36,24 @@ async def test_a_bill_added_by_hand_is_listed_and_editable(
     assert patched.json()["label"] == "Car insurance"
     assert (await logged_in.delete(f"/api/v1/rules/{bill['id']}", headers=h)).status_code == 204
     assert (await logged_in.get("/api/v1/rules/bills")).json() == []
+
+
+async def test_a_bill_added_by_hand_keeps_custom_months(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    h = await csrf(logged_in)
+    custom = {"frequency": "custom", "months": [2, 6, 10]}
+    created = await logged_in.post(
+        "/api/v1/rules/bills", headers=h, json={**BILL, "schedule": custom}
+    )
+    assert created.status_code == 201
+    assert created.json()["schedule"] == {**custom, "due_month": None}
+    yearly = await logged_in.patch(
+        f"/api/v1/rules/bills/{created.json()['id']}",
+        headers=h,
+        json={"schedule": {"frequency": "yearly", "due_month": 6}},
+    )
+    assert yearly.json()["schedule"] == {"frequency": "yearly", "due_month": 6, "months": None}
 
 
 async def test_two_bills_with_one_name_and_amount_both_save(

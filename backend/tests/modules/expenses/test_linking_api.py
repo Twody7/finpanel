@@ -189,7 +189,7 @@ async def test_linking_makes_the_bill_a_rule_and_categorises_the_entry(
     saved = r.json()["saved"]["rule"]
     assert saved["id"] == bill and saved["pattern"] == "insurer example"
     assert saved["label"] == "Car insurance" and saved["is_recurring"] is True
-    assert saved["schedule"] == {"frequency": "yearly", "due_month": 3}
+    assert saved["schedule"] == {"frequency": "yearly", "due_month": 3, "months": None}
     assert saved["category_ids"] == [str(cat)]
     assert await _state(app, tx_id) == ("categorised", cat, "rule", uuid.UUID(bill))
     assert (await logged_in.get("/api/v1/rules/bills")).json() == []
@@ -269,7 +269,7 @@ async def test_linking_into_the_rule_that_already_categorised_the_entry_merges(
     saved = r.json()["saved"]["rule"]
     assert saved["id"] == str(rule.id) and saved["is_recurring"] is True
     assert saved["label"] == "Car insurance"
-    assert saved["schedule"] == {"frequency": "yearly", "due_month": 3}
+    assert saved["schedule"] == {"frequency": "yearly", "due_month": 3, "months": None}
     undo = r.json()["undo"]
     assert undo["bill"]["id"] == bill and undo["bill"]["pattern"] is None
     merged = undo["merged_into"]
@@ -474,7 +474,7 @@ async def test_link_returns_an_undo_snapshot(
         "label": "Car insurance",
         "is_recurring": True,
         "enabled": True,
-        "schedule": {"frequency": "yearly", "due_month": 3},
+        "schedule": {"frequency": "yearly", "due_month": 3, "months": None},
         "category_ids": [],
         "month_shift": {"months_earlier": 0, "next_month_from_day": None},
         "amount": None,
@@ -714,7 +714,7 @@ async def test_undo_of_a_merge_restores_the_rule_and_the_bill(
     (after,) = (await logged_in.get("/api/v1/rules")).json()
     assert [after] == rules_before
     assert (after["label"], after["is_recurring"], after["enabled"]) == (None, False, False)
-    assert after["schedule"] == {"frequency": "monthly", "due_month": None}
+    assert after["schedule"] == {"frequency": "monthly", "due_month": None, "months": None}
     assert after["category_ids"] == [str(cat)]
     assert after["month_shift"] == {"months_earlier": 0, "next_month_from_day": 25}
     assert (await logged_in.get("/api/v1/rules/bills")).json() == bills_before

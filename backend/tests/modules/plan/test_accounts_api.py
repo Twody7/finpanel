@@ -384,5 +384,5 @@ async def test_admin_lists_every_recurring_bill_with_its_schedule(
         )
     body = (await logged_in.get("/api/v1/plan/settings")).json()
     (e,) = body["expectations"]
-    assert e["schedule"] == {"frequency": "yearly", "due_month": 3}
+    assert e["schedule"] == {"frequency": "yearly", "due_month": 3, "months": None}
     assert (e["basis"], e["planned"], e["planned_amount"]) == ("none", False, None)

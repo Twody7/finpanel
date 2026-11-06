@@ -6,6 +6,8 @@ import { AppLink } from "@/app/AppLink";
 import { useLocale } from "@/features/household/useLocale";
 import {
   MONTHLY_DRAFT,
+  sameSchedule,
+  scheduleError,
   toDraft,
   toSchedule,
   type ScheduleDraft,
@@ -108,7 +110,7 @@ function BillForm({
     const next = {
       label: fromRule ? undefined : nameError(name),
       amount: fromRule ? undefined : amountError(value),
-      month: schedule ? undefined : t("expenses.schedule.pickMonth"),
+      month: schedule ? undefined : scheduleError(draft, t),
     };
     setErrors(next);
     if (next.label) return nameRef.current?.focus();
@@ -116,15 +118,14 @@ function BillForm({
     if (!schedule) {
       formRef.current
         ?.querySelector<HTMLElement>(
-          `[aria-labelledby="${SCHEDULE_ID}-due"] [tabindex="0"]`,
+          `[aria-labelledby="${SCHEDULE_ID}-due"] button:not([tabindex="-1"])`,
         )
         ?.focus();
       return;
     }
     setFailure(null);
     try {
-      const scheduleChanged =
-        !bill || JSON.stringify(schedule) !== JSON.stringify(bill.schedule);
+      const scheduleChanged = !bill || !sameSchedule(schedule, bill.schedule);
       if (!bill) {
         await create.mutateAsync({ label: name, amount: value, schedule });
       } else if (fromRule) {

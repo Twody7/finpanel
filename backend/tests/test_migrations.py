@@ -4,11 +4,13 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection
+from sqlalchemy import exc as sa_exc
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -315,6 +317,50 @@ def test_the_schedules_migration_keeps_rules_monthly_and_round_trips(pg_url: str
             "WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
         ) == [("insurer example",)]
         command.upgrade(cfg, "0011")
+    finally:
+        _sql(
+            pg_url,
+            "DELETE FROM categorisation_rule "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
+        command.upgrade(cfg, "head")
+
+
+def test_the_custom_months_migration_round_trips(pg_url: str) -> None:
+    """0012 lets a bill name its months; a downgrade makes a custom one monthly again."""
+    cfg = _config(pg_url)
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000d0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO categorisation_rule (id, household_id, pattern, action, is_recurring, "
+            "enabled, months_earlier, frequency, months) VALUES "
+            "('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-0000000000d0', "
+            "'water example', 'categorise', true, true, 0, 'custom', '{1,4,9}')",
+        )
+        for bad in ("'{}'", "'{13}'", "NULL"):
+            with pytest.raises(sa_exc.IntegrityError):
+                _sql(
+                    pg_url,
+                    "INSERT INTO categorisation_rule (id, household_id, pattern, action, "  # noqa: S608 - bad is one of the literals above
+                    "is_recurring, enabled, months_earlier, frequency, months) VALUES "
+                    "('00000000-0000-7000-8000-0000000000d2', "
+                    "'00000000-0000-7000-8000-0000000000d0', 'other', 'categorise', true, "
+                    f"true, 0, 'custom', {bad})",
+                )
+        command.downgrade(cfg, "0011")
+        assert _sql(
+            pg_url,
+            "SELECT frequency, due_month FROM categorisation_rule "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        ) == [("monthly", None)]
+        command.upgrade(cfg, "head")
     finally:
         _sql(
             pg_url,

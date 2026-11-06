@@ -429,7 +429,13 @@ function ExpectedCard({
                   t,
                 );
                 return (
-                  <div className="whitespace-nowrap">
+                  <div
+                    className={
+                      r.schedule.frequency === "custom"
+                        ? "leading-snug"
+                        : "whitespace-nowrap"
+                    }
+                  >
                     <div className="text-sm text-text">{frequency}</div>
                     {months && (
                       <div className="text-xs text-text-muted">{months}</div>

@@ -125,6 +125,32 @@ test("a rule's bill edits its schedule only, through the rule", async () => {
   });
 });
 
+test("a rule's bill saved unchanged sends nothing", async () => {
+  let sent = 0;
+  server.use(
+    http.patch("/api/v1/rules/:id", () => {
+      sent += 1;
+      return HttpResponse.json({});
+    }),
+  );
+  const onClose = vi.fn();
+  renderDialog(carRule, onClose);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(sent).toBe(0);
+});
+
+test("custom with no month ticked focuses the first month", async () => {
+  renderDialog();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^name/i), "Water");
+  await user.type(screen.getByLabelText(/^amount/i), "75");
+  await user.click(screen.getByRole("radio", { name: "Custom" }));
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Pick at least one month.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "January" })).toHaveFocus();
+});
+
 test("Delete asks first, then removes the bill", async () => {
   let deleted = "";
   server.use(

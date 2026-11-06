@@ -9,7 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
-Frequency = Literal["monthly", "quarterly", "yearly"]
+Frequency = Literal["monthly", "quarterly", "yearly", "custom"]
 # The transaction list runs newest first by default.
 Order = Literal["asc", "desc"]
 
@@ -76,15 +76,23 @@ class MonthShift(BaseModel):
 
 
 class Schedule(BaseModel):
-    """How often a recurring bill falls due, and the month it counts from."""
+    """How often a recurring bill falls due: quarterly and yearly from `due_month`, custom in
+    the `months` ticked (kept in calendar order)."""
 
     frequency: Frequency = "monthly"
     due_month: int | None = Field(default=None, ge=1, le=12)
+    months: list[Annotated[int, Field(ge=1, le=12)]] | None = None
 
     @model_validator(mode="after")
     def _month(self) -> Schedule:
-        if (self.frequency == "monthly") != (self.due_month is None):
+        if (self.frequency in ("quarterly", "yearly")) != (self.due_month is not None):
             raise ValueError("Pick the month it's due")
+        if self.frequency != "custom" and self.months == []:
+            self.months = None  # an empty list from a form names no months
+        if (self.frequency == "custom") != bool(self.months):
+            raise ValueError("Pick at least one month")
+        if self.months is not None:
+            self.months = sorted(set(self.months))
         return self
 
 
