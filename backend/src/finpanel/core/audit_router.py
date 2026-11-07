@@ -21,6 +21,10 @@ class AuditOut(BaseModel):
     id: uuid.UUID
     created_at: datetime
     actor_user_id: uuid.UUID | None
+    # The actor's username: a live person's, else the one kept when they were removed.
+    actor_username: str | None
+    # An actor with no user row any more (removed, or gone with the host's reset-account).
+    actor_removed: bool
     action: str
     target_type: str
     target_id: str | None
@@ -65,22 +69,44 @@ async def list_audit(
     if to:
         q = q.where(AuditLog.created_at <= to)
     total = (await db.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
-    rows = (
-        await db.execute(q.order_by(AuditLog.created_at.desc()).limit(limit).offset(offset))
-    ).scalars()
-    return AuditPage(
-        items=[
+    page = (
+        await db.execute(
+            q.add_columns(User.username)
+            .outerjoin(User, User.id == AuditLog.actor_user_id)
+            .order_by(AuditLog.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    gone = {str(r.actor_user_id) for r, name in page if r.actor_user_id and name is None}
+    kept = await _removed_usernames(db, gone) if gone else {}
+    items = []
+    for r, name in page:
+        removed = r.actor_user_id is not None and name is None
+        items.append(
             AuditOut(
                 id=r.id,
                 created_at=r.created_at,
                 actor_user_id=r.actor_user_id,
+                actor_username=kept.get(str(r.actor_user_id)) if removed else name,
+                actor_removed=removed,
                 action=r.action,
                 target_type=r.target_type,
                 target_id=r.target_id,
                 metadata=r.metadata_,
                 ip=str(r.ip) if r.ip else None,
             )
-            for r in rows
-        ],
-        total=total,
+        )
+    return AuditPage(items=items, total=total)
+
+
+async def _removed_usernames(db: AsyncSession, user_ids: set[str]) -> dict[str, str]:
+    """The usernames `user.removed` kept for these ids: one query for the whole page."""
+    found = await db.execute(
+        select(AuditLog.target_id, AuditLog.metadata_["username"].astext).where(
+            AuditLog.action == "user.removed",
+            AuditLog.target_type == "user",
+            AuditLog.target_id.in_(user_ids),
+        )
     )
+    return {target: name for target, name in found.all() if target and name}

@@ -26,7 +26,7 @@ class BootstrapRequest(BaseModel):
         return check_password_complexity(v)
 
 
-SetupStep = Literal["encryption", "household", "integrations", "categories"]
+SetupStep = Literal["encryption", "household", "people", "integrations", "categories"]
 StepOutcome = Literal["done", "skipped"]
 
 

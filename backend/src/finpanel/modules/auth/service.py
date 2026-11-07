@@ -110,7 +110,7 @@ class AccountLocked:
     until: datetime
 
 
-TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked
+TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked | SignInExpired
 
 
 async def verify_password_of(session: AsyncSession, user_id: uuid.UUID, password: str) -> bool:
@@ -486,6 +486,10 @@ async def complete_totp_login(
         await _register_blocked(session, user, ip)
         assert user.locked_until is not None
         return AccountLocked(until=user.locked_until)
+    # A window opened before the deadline can't finish after it. Checked before the code, so
+    # a recovery code sent now is never spent.
+    if sign_in_expired(user):
+        return SignInExpired()
     secret = await _totp_secret(session, user, keys)
     accepted = False
     if secret is not None:

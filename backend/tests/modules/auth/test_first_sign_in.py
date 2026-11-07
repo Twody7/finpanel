@@ -14,10 +14,11 @@ from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
 from finpanel.modules.auth import service as auth_service
+from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import create_user
 from finpanel.modules.household.models import Household
-from tests.conftest import PASSWORD, login, sign_in
+from tests.conftest import PASSWORD, enable_totp, login, sign_in, totp_code
 
 TEMPORARY = "Temp-Passw0rd-42!"
 CHOSEN = "N3w-Passw0rd!!"
@@ -200,3 +201,63 @@ async def test_an_open_limited_session_expires_with_its_deadline(
     ):
         assert r.status_code == 401 and _problem(r) == f"{PROBLEMS}/sign-in-expired", r.text
     assert (await _row(app, alex.id)).must_change_password is True
+
+
+async def test_2fa_first_then_the_new_password_finishes_the_sign_in(
+    app: FastAPI, client: httpx.AsyncClient, household: Household
+) -> None:
+    """The other order: 2FA already on, a temporary password and a deadline still there. The
+    password change alone finishes it."""
+    alex = await _alex(app, household)
+    await enable_totp(app, alex.id)
+    csrf = await sign_in(app, client, alex.id)
+    assert (await client.get("/api/v1/accounts")).status_code == 403
+
+    assert (await _change(client, csrf, TEMPORARY, CHOSEN)).status_code == 204
+    row = await _row(app, alex.id)
+    assert row.must_change_password is False and row.sign_in_deadline is None
+    done = await _audits(app, "user.sign_in_completed")
+    assert len(done) == 1 and done[0].actor_user_id == alex.id
+    assert (await client.get("/api/v1/accounts")).status_code == 200
+
+
+async def test_the_code_step_past_the_deadline_is_refused_and_spends_no_recovery_code(
+    app: FastAPI, client: httpx.AsyncClient, household: Household
+) -> None:
+    """A pre-auth window opened in time can't finish a sign-in once its deadline passes; the
+    code (a recovery code here) is never checked, so it stays usable."""
+    alex = await _alex(app, household)
+    await enable_totp(app, alex.id)
+    codes = totp_mod.generate_recovery_codes()
+    await _set(app, alex.id, recovery_codes_hash=[totp_mod.hash_code(c) for c in codes])
+    r = await client.post("/api/v1/auth/login", json={"username": "alex", "password": TEMPORARY})
+    assert r.status_code == 200 and r.json() == {"status": "totp_required"}
+
+    await _set(app, alex.id, sign_in_deadline=datetime.now(UTC) - timedelta(minutes=1))
+    r = await client.post("/api/v1/auth/totp", json={"code": codes[0]})
+    assert r.status_code == 401 and _problem(r) == f"{PROBLEMS}/sign-in-expired", r.text
+    cookie = r.headers.get("set-cookie", "")
+    assert "finpanel_session" not in cookie
+    assert "finpanel_preauth=" in cookie and "Max-Age=0" in cookie
+    row = await _row(app, alex.id)
+    assert len(row.recovery_codes_hash) == len(codes)
+    assert row.failed_login_count == 0 and row.totp_last_counter is None
+    assert await _audits(app, "login.success") == []
+
+
+async def test_the_code_step_while_locked_past_the_deadline_says_locked(
+    app: FastAPI, client: httpx.AsyncClient, household: Household
+) -> None:
+    """The lock is checked first, as at the password step."""
+    alex = await _alex(app, household)
+    await enable_totp(app, alex.id)
+    r = await client.post("/api/v1/auth/login", json={"username": "alex", "password": TEMPORARY})
+    assert r.status_code == 200
+    await _set(
+        app,
+        alex.id,
+        sign_in_deadline=datetime.now(UTC) - timedelta(minutes=1),
+        locked_until=datetime.now(UTC) + timedelta(minutes=10),
+    )
+    r = await client.post("/api/v1/auth/totp", json={"code": await totp_code(app, alex.id)})
+    assert r.status_code == 423

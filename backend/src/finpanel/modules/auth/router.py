@@ -14,6 +14,7 @@ from finpanel.core.deps import (
     current_session,
     current_user,
     data_keys,
+    pre_auth_delete_header,
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
@@ -185,6 +186,8 @@ async def totp_login(
             raise TotpInvalidError()
         case service.AccountLocked(until=until):
             raise AccountLockedError(until)
+        case service.SignInExpired():
+            raise SignInExpiredError(headers=pre_auth_delete_header())
 
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])

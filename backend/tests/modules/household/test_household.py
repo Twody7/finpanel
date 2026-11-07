@@ -52,3 +52,14 @@ async def test_setup_progress_is_persisted_and_validated(logged_in: httpx.AsyncC
     )
     assert bad_value.status_code == 422
     assert (await logged_in.put("/api/v1/setup/progress", json={"steps": {}})).status_code == 403
+
+
+async def test_the_people_step_is_a_setup_step(logged_in: httpx.AsyncClient) -> None:
+    csrf = {"X-CSRF-Token": (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]}
+    r = await logged_in.put(
+        "/api/v1/setup/progress",
+        json={"steps": {"household": "done", "people": "skipped"}},
+        headers=csrf,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["setup_progress"] == {"household": "done", "people": "skipped"}

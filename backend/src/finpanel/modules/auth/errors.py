@@ -62,8 +62,9 @@ class SignInExpiredError(Unauthorized):
 
     type, title = "sign-in-expired", "Sign-in not finished in time"
 
-    def __init__(self) -> None:
+    def __init__(self, headers: dict[str, str] | None = None) -> None:
         super().__init__(
             "Your first sign-in wasn't finished in time. Ask someone in your household to reset "
-            "your sign-in for a new temporary password."
+            "your sign-in for a new temporary password.",
+            headers=headers,
         )
