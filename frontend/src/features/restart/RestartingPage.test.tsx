@@ -39,7 +39,7 @@ const SESSION = {
   user: {
     id: "1",
     username: "dave",
-    totp_enabled: false,
+    totp_enabled: true,
     setup_completed: true,
   },
   csrf_token: "t",

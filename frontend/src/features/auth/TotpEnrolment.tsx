@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy } from "lucide-react";
@@ -6,19 +6,35 @@ import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useTotpConfirm, useTotpEnrol } from "./useSecurity";
 
-type Props = { enabled: boolean };
+type Props = {
+  enabled: boolean;
+  /** 2FA is the only way forward (a first sign-in): the QR is asked for at once, with no
+   *  Enable button or "Not enabled" badge, and the recovery codes stay up after the last
+   *  button, which hands over to `onDone`. */
+  required?: boolean;
+  /** The recovery codes' last button; "Done" when not given. */
+  doneLabel?: string;
+  /** Called once the recovery codes are saved; the button spins until it settles. */
+  onDone?: () => void | Promise<void>;
+};
 
 /**
  * Self-contained TOTP enrolment flow, reused by the setup wizard's AccountStep (right after
- * bootstrap) and the admin panel's SecurityTab. `enabled` is owned by the caller (it comes
- * from the session), so after a successful confirm the caller re-fetches the session and this
- * component naturally flips to the enabled view. 2FA can't be turned off.
+ * bootstrap), the first sign-in and the admin panel's SecurityTab. `enabled` is owned by the
+ * caller (it comes from the session), so after a successful confirm the caller re-fetches the
+ * session and this component naturally flips to the enabled view. 2FA can't be turned off.
  */
-export function TotpEnrolment({ enabled }: Props) {
+export function TotpEnrolment({
+  enabled,
+  required = false,
+  doneLabel,
+  onDone,
+}: Props) {
   const { t } = useTranslation();
   const toast = useToast();
   const enrol = useTotpEnrol();
@@ -29,6 +45,17 @@ export function TotpEnrolment({ enabled }: Props) {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+
+  // Required: ask for the QR as soon as the step shows. Once only, even when an effect runs
+  // twice: every request makes a new secret, and only the last one asked for would confirm.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!required || asked.current) return;
+    asked.current = true;
+    void startEnrol();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [required]);
 
   async function startEnrol() {
     setError(null);
@@ -50,11 +77,22 @@ export function TotpEnrolment({ enabled }: Props) {
     }
   }
 
-  function done() {
+  async function done() {
+    if (required) {
+      // The codes stay on screen while the caller moves on.
+      setLeaving(true);
+      try {
+        await onDone?.();
+      } finally {
+        setLeaving(false);
+      }
+      return;
+    }
     setOtpauthUri(null);
     setCode("");
     setRecoveryCodes(null);
     setSaved(false);
+    void onDone?.();
   }
 
   async function copyRecoveryCodes() {
@@ -112,8 +150,13 @@ export function TotpEnrolment({ enabled }: Props) {
           />
           {t("security.totp.savedCodes")}
         </label>
-        <Button type="button" disabled={!saved} onClick={done}>
-          {t("security.totp.done")}
+        <Button
+          type="button"
+          disabled={!saved}
+          loading={leaving}
+          onClick={() => void done()}
+        >
+          {doneLabel ?? t("security.totp.done")}
         </Button>
       </div>
     );
@@ -174,6 +217,41 @@ export function TotpEnrolment({ enabled }: Props) {
           {t("security.totp.confirm")}
         </Button>
         {errorAlert}
+      </div>
+    );
+  }
+
+  if (required) {
+    // The QR's own square while it is asked for, or why it couldn't be, with a way to ask again.
+    return (
+      <div className="flex flex-col items-start gap-4">
+        {error ? (
+          <Alert
+            tone="danger"
+            role="alert"
+            className="w-full"
+            action={
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={enrol.isPending}
+                onClick={() => void startEnrol()}
+              >
+                {t("common.retry")}
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        ) : (
+          <div role="status" aria-busy="true">
+            <span className="sr-only">{t("common.loading")}</span>
+            <span data-testid="totp-qr-loading" className="block h-56 w-56">
+              <Skeleton className="h-full w-full rounded-md" />
+            </span>
+          </div>
+        )}
       </div>
     );
   }

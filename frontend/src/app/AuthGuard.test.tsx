@@ -84,3 +84,40 @@ test("redirects to /setup on a fresh, un-bootstrapped instance with no session",
   );
   expect(screen.queryByText("secret")).not.toBeInTheDocument();
 });
+
+test("a session whose first sign-in ran out is signed out and lands on sign-in with the expired note", async () => {
+  let loggedOut = false;
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/sign-in-expired",
+          title: "Sign-in not finished in time",
+          status: 401,
+          detail: "",
+        },
+        { status: 401 },
+      ),
+    ),
+    http.post("/api/v1/auth/logout", () => {
+      loggedOut = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <AuthGuard pathname="/">
+        <p>secret</p>
+      </AuthGuard>
+    </TestProviders>,
+  );
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/login",
+      search: { expired: 1 },
+    }),
+  );
+  expect(loggedOut).toBe(true);
+  expect(screen.queryByText("secret")).not.toBeInTheDocument();
+});

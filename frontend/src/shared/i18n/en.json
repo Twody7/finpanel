@@ -60,10 +60,24 @@
     "lockedNoTime": "Too many failed attempts. Try again later.",
     "noAccount": "This finpanel has no login yet.",
     "createAccount": "Set it up, or restore a backup",
-    "intro": "Use the account you created during setup.",
+    "intro": "Use your own username and password.",
     "totpIntro": "Two-factor authentication is on for this account.",
     "differentAccount": "Use a different account",
-    "restored": "Backup restored. Sign in as you did on the finpanel it came from."
+    "restored": "Backup restored. Sign in as you did on the finpanel it came from.",
+    "setupExpired": "Your first sign-in wasn't finished within 7 days. Ask someone in your household for a new temporary password."
+  },
+  "firstSignIn": {
+    "passwordTitle": "Choose your password",
+    "step1": "Step 1 of 2 · Signed in as {{username}}",
+    "temporary": "Temporary password",
+    "save": "Save password",
+    "wrongTemporary": "That isn't the temporary password.",
+    "sameAsTemporary": "Choose a password different from the temporary one.",
+    "totpTitle": "Set up two-factor authentication",
+    "step2": "Step 2 of 2",
+    "totpIntro": "Everyone signs in with a code from an authenticator app.",
+    "totpRequired": "finpanel now asks everyone for a code from an authenticator app. Set it up to continue.",
+    "open": "Open finpanel"
   },
   "home": {
     "kpi": {

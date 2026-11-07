@@ -307,3 +307,30 @@ test("change-password form reports the password rule when the field is left", as
     /uppercase letter/i,
   );
 });
+
+test("change-password form shows the strength meter under the new password", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: true,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const next = await screen.findByLabelText(/^new password/i);
+  expect(screen.getByTestId("password-strength")).toBeInTheDocument();
+  await user.type(next, "Plum-Orbit-Cascade-71!");
+  expect(screen.getByText("Password strength: strong")).toBeInTheDocument();
+});

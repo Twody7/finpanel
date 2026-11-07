@@ -16,7 +16,7 @@ test("the shell is mounted once: moving between pages keeps the same sidebar", a
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: true,
         },
         csrf_token: "t",
@@ -51,7 +51,7 @@ test("the old /transfers address lands on the Monthly plan", async () => {
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: true,
         },
         csrf_token: "t",
@@ -130,7 +130,7 @@ test("a refused Kraken key's notice lands on the Integrations tab with its Repla
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: true,
         },
         csrf_token: "t",
@@ -223,5 +223,86 @@ test("a refused Kraken key's notice lands on the Integrations tab with its Repla
   // The link's param is used once, then left.
   await waitFor(() =>
     expect(router.state.location.search).not.toHaveProperty("replaceKey"),
+  );
+});
+
+const unfinished = (setupCompleted: boolean) =>
+  http.get("/api/v1/auth/session", () =>
+    HttpResponse.json({
+      user: {
+        id: "1",
+        username: "pat",
+        totp_enabled: false,
+        setup_completed: setupCompleted,
+        must_change_password: true,
+      },
+      csrf_token: "t",
+    }),
+  );
+
+test("a session that hasn't finished signing in gets its screens on any page, without the shell", async () => {
+  server.use(unfinished(true));
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plan"] }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", {
+      name: "Choose your password",
+      level: 1,
+    }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: /main/i })).toBeNull();
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+});
+
+test("on /setup once setup is completed too, but not while setup runs: the wizard sets up 2FA", async () => {
+  server.use(unfinished(true));
+  const done = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/setup"] }),
+  });
+  const { unmount } = render(
+    <TestProviders>
+      <RouterProvider router={done} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Choose your password" }),
+  ).toBeInTheDocument();
+  unmount();
+
+  server.use(unfinished(false));
+  const running = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/setup"] }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={running} />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { level: 1 });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByText("Choose your password")).toBeNull();
+});
+
+test("/login?expired=1 says the first sign-in ran out", async () => {
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/login?expired=1"] }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your first sign-in wasn't finished within 7 days.",
   );
 });

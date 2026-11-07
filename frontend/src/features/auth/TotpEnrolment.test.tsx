@@ -110,3 +110,78 @@ test("recovery codes state: the container has items-start so Copy codes and Done
   const doneButton = screen.getByRole("button", { name: "Done" });
   expect(flexColContainer(doneButton)).toBe(container);
 });
+
+test("required: asks for the QR at once, with a square placeholder, and Try again after a failure", async () => {
+  let attempts = 0;
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", () => {
+      attempts += 1;
+      return attempts === 1
+        ? HttpResponse.json(
+            { type: "about:blank", title: "Boom", status: 500, detail: "" },
+            { status: 500 },
+          )
+        : HttpResponse.json({
+            otpauth_uri:
+              "otpauth://totp/finpanel:a?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+          });
+    }),
+  );
+  render(
+    <TestProviders>
+      <TotpEnrolment enabled={false} required />
+    </TestProviders>,
+  );
+  // Nothing to switch on: it is the only way forward.
+  expect(screen.queryByText("Not enabled")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Enable two-factor authentication" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByTestId("totp-qr-loading")).toHaveClass("h-56", "w-56");
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByTestId("totp-secret")).toHaveTextContent(
+    "JBSWY3DPEHPK3PXP",
+  );
+  expect(attempts).toBe(2);
+});
+
+test("required: the last button carries the caller's label and hands over", async () => {
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:a?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () =>
+      HttpResponse.json({ recovery_codes: ["aaaa-1111"] }),
+    ),
+  );
+  const onDone = vi.fn();
+  render(
+    <TestProviders>
+      <TotpEnrolment
+        enabled={false}
+        required
+        doneLabel="Open finpanel"
+        onDone={onDone}
+      />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Open finpanel" }));
+  expect(onDone).toHaveBeenCalledTimes(1);
+  // The codes stay up while the caller moves on.
+  expect(screen.getByTestId("recovery-code")).toBeInTheDocument();
+});
