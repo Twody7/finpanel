@@ -2,15 +2,15 @@ import httpx
 from fastapi import FastAPI
 
 from finpanel.modules.auth.models import User
+from tests.conftest import login
 
 
 async def test_change_password_revokes_other_sessions(
     logged_in: httpx.AsyncClient, user: User, app: FastAPI
 ) -> None:
     other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await other.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
-    )
+    assert (await login(app, other, user.id)).status_code == 200
+    assert (await other.get("/api/v1/auth/session")).status_code == 200
     csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
     r = await logged_in.post(
         "/api/v1/auth/password",
@@ -21,12 +21,7 @@ async def test_change_password_revokes_other_sessions(
     assert (await logged_in.get("/api/v1/auth/session")).status_code == 200
     assert (await other.get("/api/v1/auth/session")).status_code == 401
     fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    assert (
-        await fresh.post(
-            "/api/v1/auth/login",
-            json={"username": user.username, "password": "N3w-Passw0rd!!"},
-        )
-    ).status_code == 200
+    assert (await login(app, fresh, user.id, "N3w-Passw0rd!!")).status_code == 200
     await other.aclose()
     await fresh.aclose()
 

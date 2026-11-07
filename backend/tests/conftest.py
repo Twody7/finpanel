@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import base64
+import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
+import pyotp
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from testcontainers.postgres import PostgresContainer
 
+from finpanel.core import crypto
 from finpanel.core.config import reset_settings_cache
 from finpanel.core.db import make_engine, make_session_factory
+from finpanel.core.deps import SESSION_COOKIE
 from finpanel.core.migrations import run_migrations
 from finpanel.main import create_app
+from finpanel.modules.auth import service as auth_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import create_user
 from finpanel.modules.household.models import Household
@@ -23,6 +28,8 @@ MASTER_KEY = base64.b64encode(b"\x01" * 32).decode()
 PASSWORD = "Pa55word!x"
 # Bootstrap always needs a token; the suite fixes it through the environment.
 BOOTSTRAP_TOKEN = "test-setup-token"
+# The fixtures' 2FA secret: `pyotp.TOTP(TOTP_SECRET).now()` is a code they accept.
+TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # noqa: S105 - a test fixture's secret
 
 
 @pytest.fixture(scope="session")
@@ -178,8 +185,75 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
         await s.commit()
 
 
+async def enable_totp(app: FastAPI, user_id: Any, secret: str = TOTP_SECRET) -> None:
+    """Give a user 2FA with `secret`, as a confirmed enrolment would (no recovery codes)."""
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user_id)
+        assert u is not None
+        dk = await app.state.data_keys.get(s)
+        u.totp_secret_encrypted = crypto.encrypt(
+            dk, secret.encode(), auth_service._TOTP_AAD + str(u.id).encode()
+        )
+        u.totp_enabled = True
+        u.totp_last_counter = None
+        await s.commit()
+
+
+async def totp_code(app: FastAPI, user_id: Any, secret: str = TOTP_SECRET) -> str:
+    """A code the user's next 2FA step accepts: this time step's, or the next one when this
+    one was spent already (a code is good once)."""
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user_id)
+        assert u is not None
+        last = u.totp_last_counter
+    now = int(time.time()) // 30
+    step = now if last is None or last < now else last + 1
+    assert step <= now + 1, "three 2FA sign-ins in one 30 s step: the next code isn't valid yet"
+    return pyotp.TOTP(secret).at(step * 30)
+
+
+async def login(
+    app: FastAPI, client: httpx.AsyncClient, user_id: Any, password: str = PASSWORD
+) -> httpx.Response:
+    """Sign in through the API, password then 2FA code, as a person does."""
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user_id)
+        assert u is not None
+        username = u.username
+    r = await client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert r.status_code == 200 and r.json() == {"status": "totp_required"}, r.text
+    return await client.post("/api/v1/auth/totp", json={"code": await totp_code(app, user_id)})
+
+
+async def sign_in(app: FastAPI, client: httpx.AsyncClient, user_id: Any) -> str:
+    """Open a session for the user straight from the service and put its cookie on the client;
+    returns the session's CSRF token."""
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user_id)
+        assert u is not None
+        created = await auth_service.create_session(
+            s, u, None, None, app.state.settings, app.state.data_keys
+        )
+        await s.commit()
+    client.cookies.set(SESSION_COOKIE, created.token)
+    return created.csrf_token
+
+
 @pytest.fixture
 async def user(app: FastAPI, household: Household) -> User:
+    async with app.state.session_factory() as s:
+        u = await create_user(s, household.id, "dave", PASSWORD)
+        await s.commit()
+    await enable_totp(app, u.id)
+    async with app.state.session_factory() as s:
+        found = await s.get(User, u.id)
+        assert found is not None
+        return found
+
+
+@pytest.fixture
+async def user_without_2fa(app: FastAPI, household: Household) -> User:
+    """A person yet to set up 2FA: their session reaches the sign-in routes only."""
     async with app.state.session_factory() as s:
         u = await create_user(s, household.id, "dave", PASSWORD)
         await s.commit()
@@ -188,9 +262,6 @@ async def user(app: FastAPI, household: Household) -> User:
 
 
 @pytest.fixture
-async def logged_in(client: httpx.AsyncClient, user: User) -> httpx.AsyncClient:
-    r = await client.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": PASSWORD}
-    )
-    assert r.status_code == 200
+async def logged_in(app: FastAPI, client: httpx.AsyncClient, user: User) -> httpx.AsyncClient:
+    await sign_in(app, client, user.id)
     return client

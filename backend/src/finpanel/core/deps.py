@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
-from finpanel.core.errors import Forbidden, Unauthorized
+from finpanel.core.errors import Forbidden, SignInUnfinished, Unauthorized
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.service import resolve_session
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -94,13 +94,24 @@ async def current_session(
     return sess
 
 
-async def current_user(
+async def signed_in_user(
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> User:
+    """The session's person, whether or not they have finished signing in. Only the sign-in
+    routes (who am I, password, 2FA enrolment, sign-out) take this; everything else takes
+    `current_user`."""
     user = await db.get(User, sess.user_id)
     if user is None:
         raise Unauthorized("Authentication required")
+    return user
+
+
+async def current_user(user: User = Depends(signed_in_user)) -> User:
+    """A person who has 2FA and no temporary password left to replace; anyone else's session
+    is refused here, whatever the route."""
+    if not user.sign_in_finished:
+        raise SignInUnfinished("Finish signing in first")
     return user
 
 

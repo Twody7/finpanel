@@ -5312,6 +5312,8 @@ export interface components {
       username: string;
       /** Totp Enabled */
       totp_enabled: boolean;
+      /** Must Change Password */
+      must_change_password: boolean;
       /** Setup Completed */
       setup_completed: boolean;
     };

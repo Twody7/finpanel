@@ -16,6 +16,7 @@ from finpanel.modules.banking.provider import (
     ProviderRedirectNotAllowed,
     ProviderUnavailable,
 )
+from tests.conftest import login
 from tests.modules.banking.conftest import FakeBankProvider
 
 
@@ -133,7 +134,7 @@ async def test_another_configuration_refusal_is_a_409_naming_the_code(
 
 
 async def test_every_banking_route_needs_a_session_and_mutations_need_csrf(
-    client: httpx.AsyncClient, user: User
+    app: FastAPI, client: httpx.AsyncClient, user: User
 ) -> None:
     # `banking_client` is not used here: it is built from `logged_in`, which logs `client`
     # itself in as a side effect of fixture setup, so by the time the test body runs there is
@@ -142,10 +143,7 @@ async def test_every_banking_route_needs_a_session_and_mutations_need_csrf(
     r = await client.get("/api/v1/banking/banks", params={"country": "PT"})
     assert r.status_code == 401
 
-    login = await client.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
-    )
-    assert login.status_code == 200
+    assert (await login(app, client, user.id)).status_code == 200
 
     # Logged in now, but no CSRF header at all.
     r = await client.post(

@@ -17,6 +17,7 @@ from finpanel.core.deps import (
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
+    signed_in_user,
 )
 from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
@@ -74,7 +75,7 @@ async def login(
 @router.get("/session", response_model=SessionInfo)
 async def session_info(
     sess: Session = Depends(current_session),
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
 ) -> SessionInfo:
     household = await household_service.get_household(db)
@@ -83,6 +84,7 @@ async def session_info(
             id=user.id,
             username=user.username,
             totp_enabled=user.totp_enabled,
+            must_change_password=user.must_change_password,
             setup_completed=bool(household and household.setup_completed),
         ),
         csrf_token=sess.csrf_token,
@@ -104,7 +106,7 @@ async def logout(
     return response
 
 
-@router.get("/sessions", response_model=list[SessionOut])
+@router.get("/sessions", response_model=list[SessionOut], dependencies=[Depends(current_user)])
 async def sessions(
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
@@ -126,7 +128,7 @@ async def sessions(
 @router.delete(
     "/sessions/{session_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(current_user), Depends(require_csrf)],
 )
 async def revoke(
     session_id: uuid.UUID,
@@ -180,7 +182,7 @@ async def totp_login(
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])
 async def totp_enroll(
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> EnrolResponse:
@@ -192,7 +194,7 @@ async def totp_enroll(
 @router.post("/totp/confirm", response_model=RecoveryCodes, dependencies=[Depends(require_csrf)])
 async def totp_confirm(
     body: TotpCode,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> RecoveryCodes:
@@ -222,7 +224,7 @@ async def totp_disable(
 )
 async def change_password(
     body: ChangePassword,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> Response:

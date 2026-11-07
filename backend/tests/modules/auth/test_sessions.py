@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.auth.service import create_pre_auth, drop_all_sessions
+from tests.conftest import login
 
 
 async def test_mutations_require_csrf(logged_in: httpx.AsyncClient) -> None:
@@ -22,12 +23,12 @@ async def test_list_and_revoke_other_session(
     logged_in: httpx.AsyncClient, user: User, app: FastAPI
 ) -> None:
     # second login from "another device"
-    other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await other.post(
-        "/api/v1/auth/login",
-        json={"username": user.username, "password": "Pa55word!x"},
+    other = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="https://testserver",
         headers={"User-Agent": "other-device"},
     )
+    assert (await login(app, other, user.id)).status_code == 200
     me = (await logged_in.get("/api/v1/auth/session")).json()
     sessions = (await logged_in.get("/api/v1/auth/sessions")).json()
     assert len(sessions) == 2 and sum(s["current"] for s in sessions) == 1

@@ -9,7 +9,7 @@ import httpx
 from fastapi import FastAPI
 
 from finpanel.modules.auth.models import User
-from tests.conftest import PASSWORD
+from tests.conftest import login
 
 PREFIXES = ("/investments",)
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -38,10 +38,7 @@ async def test_every_investments_route_needs_a_session_and_writes_need_csrf(
         r = await client.request(method, path)
         assert r.status_code == 401, (method, path, r.status_code)
 
-    r = await client.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": PASSWORD}
-    )
-    assert r.status_code == 200
+    assert (await login(app, client, user.id)).status_code == 200
     for method, path in routes:
         if method in ("GET", "HEAD"):
             continue

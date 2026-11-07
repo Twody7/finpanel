@@ -22,6 +22,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     totp_enabled: bool
+    must_change_password: bool
     setup_completed: bool
 
 

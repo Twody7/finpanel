@@ -2,10 +2,18 @@ import time
 
 import httpx
 import pyotp
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.modules.auth.models import User
+from tests.conftest import enable_totp
+
+
+@pytest.fixture
+def user(user_without_2fa: User) -> User:
+    """These tests set 2FA up themselves."""
+    return user_without_2fa
 
 
 async def _csrf(c: httpx.AsyncClient) -> str:
@@ -144,7 +152,10 @@ async def test_reenroll_when_already_enabled_conflicts(
     await fresh.aclose()
 
 
-async def test_disable_requires_password(logged_in: httpx.AsyncClient, user: User) -> None:
+async def test_disable_requires_password(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    await enable_totp(app, user.id)
     csrf = await _csrf(logged_in)
     r = await logged_in.post(
         "/api/v1/auth/totp/disable",

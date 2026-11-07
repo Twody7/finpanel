@@ -3,8 +3,9 @@
 FastAPI parses a multipart form, spooling each file past 1 MB to the api's /tmp, before it
 solves a route's dependencies. A restore's body is up to 210 MB. So whoever sends one must
 first show they may, from the request line and headers alone:
-- `POST /backup/restore`: a live session and its CSRF token, then 5 tries an hour per person
-  (counted only once both pass, so nobody else's requests spend them);
+- `POST /backup/restore`: a live session of a person who has finished signing in, and its CSRF
+  token, then 5 tries an hour per person (counted only once both pass, so nobody else's
+  requests spend them);
 - `POST /setup/restore`: the setup token in the `X-Setup-Token` header (never a form field,
   never logged), and no login yet. Its 5 tries an hour per address are main.py's rule, counted
   before this guard: the token is what they protect;
@@ -20,9 +21,18 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from finpanel.core.deps import SESSION_COOKIE
-from finpanel.core.errors import AppError, Conflict, Forbidden, RateLimited, Unauthorized, problem
+from finpanel.core.errors import (
+    AppError,
+    Conflict,
+    Forbidden,
+    RateLimited,
+    SignInUnfinished,
+    Unauthorized,
+    problem,
+)
 from finpanel.core.security import RateLimiter
 from finpanel.modules.auth import service as auth_service
+from finpanel.modules.auth.models import User
 from finpanel.modules.backup import restore
 from finpanel.modules.backup.slot import SLOT
 from finpanel.modules.household import service as household_service
@@ -81,6 +91,12 @@ class RestoreGuard:
                 raise Unauthorized("Authentication required")
             await db.commit()
             user_id, csrf = str(sess.user_id), sess.csrf_token
+            # As `core.deps.current_user`: a person yet to finish signing in can't restore.
+            user = await db.get(User, sess.user_id)
+            if user is None:
+                raise Unauthorized("Authentication required")
+            if not user.sign_in_finished:
+                raise SignInUnfinished("Finish signing in first")
         header = request.headers.get("X-CSRF-Token", "")
         if not header or not secrets.compare_digest(header.encode(), csrf.encode()):
             raise Forbidden("Missing or invalid CSRF token")
