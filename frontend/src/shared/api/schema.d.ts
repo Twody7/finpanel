@@ -174,23 +174,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/auth/totp/disable": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Totp Disable */
-    post: operations["totp_disable_api_v1_auth_totp_disable_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/auth/password": {
     parameters: {
       query?: never;
@@ -3319,6 +3302,11 @@ export interface components {
       /** Expired */
       expired: boolean;
     };
+    /** EnrolRequest */
+    EnrolRequest: {
+      /** Password */
+      password?: string | null;
+    };
     /** EnrolResponse */
     EnrolResponse: {
       /** Otpauth Uri */
@@ -4263,11 +4251,6 @@ export interface components {
       household: string;
       /** Children */
       children: components["schemas"]["ChildUnitsOut"][];
-    };
-    /** PasswordOnly */
-    PasswordOnly: {
-      /** Password */
-      password: string;
     };
     /** PeerOut */
     PeerOut: {
@@ -5625,7 +5608,11 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["EnrolRequest"] | null;
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
@@ -5634,6 +5621,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EnrolResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -5659,37 +5655,6 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["RecoveryCodes"];
         };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  totp_disable_api_v1_auth_totp_disable_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["PasswordOnly"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
       /** @description Validation Error */
       422: {

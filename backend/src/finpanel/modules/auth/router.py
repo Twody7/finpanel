@@ -22,14 +22,19 @@ from finpanel.core.deps import (
 from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
 from finpanel.modules.auth import service
-from finpanel.modules.auth.errors import AccountLockedError, TotpExpiredError, TotpInvalidError
+from finpanel.modules.auth.errors import (
+    AccountLockedError,
+    SignInExpiredError,
+    TotpExpiredError,
+    TotpInvalidError,
+)
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.schemas import (
     ChangePassword,
+    EnrolRequest,
     EnrolResponse,
     LoginRequest,
     LoginResponse,
-    PasswordOnly,
     RecoveryCodes,
     SessionInfo,
     SessionOut,
@@ -70,6 +75,8 @@ async def login(
             return LoginResponse(status="totp_required")
         case service.LoginFailed():
             raise Unauthorized("Invalid username or password")
+        case service.SignInExpired():
+            raise SignInExpiredError()
 
 
 @router.get("/session", response_model=SessionInfo)
@@ -182,11 +189,12 @@ async def totp_login(
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])
 async def totp_enroll(
+    body: EnrolRequest | None = None,
     user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> EnrolResponse:
-    uri = await service.start_totp_enrolment(db, user, keys)
+    uri = await service.start_totp_enrolment(db, user, keys, body.password if body else None)
     await db.commit()
     return EnrolResponse(otpauth_uri=uri)
 
@@ -203,20 +211,6 @@ async def totp_confirm(
         raise BadRequest("Invalid code")
     await db.commit()
     return RecoveryCodes(recovery_codes=codes)
-
-
-@router.post(
-    "/totp/disable", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
-)
-async def totp_disable(
-    body: PasswordOnly,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_session),
-) -> Response:
-    if not await service.disable_totp(db, user, body.password):
-        raise BadRequest("Invalid password")
-    await db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

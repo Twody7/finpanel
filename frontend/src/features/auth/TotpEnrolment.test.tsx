@@ -5,10 +5,10 @@ import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 
 // jsdom computes no geometry, so "this button is 1200px wide" is not observable here. What
-// broke the "Disable two-factor authentication" bar was `flex flex-col` (default
-// `align-items: stretch`) on the branch's container plus an uncapped `Button` - so these
-// tests assert the structural fix instead: the container carries `items-start`, and the two
-// buttons that sit in a `justify-between` status row carry `w-fit`.
+// once broke a full-width bar here was `flex flex-col` (default `align-items: stretch`) on the
+// branch's container plus an uncapped `Button` - so these tests assert the structural fix
+// instead: the container carries `items-start`, and a button that sits in a
+// `justify-between` status row carries `w-fit`.
 
 function flexColContainer(el: Element): HTMLElement {
   // Walk up to the nearest ancestor whose own class list is the `flex flex-col ...`
@@ -63,42 +63,20 @@ test("enrolling: the QR/code-entry container has items-start", async () => {
   expect(container.className).toContain("items-start");
 });
 
-test("enabled state: shows a positive badge, an items-start container, and a w-fit Disable button", async () => {
+test("enabled state: shows a positive badge and offers no way to turn 2FA off", async () => {
   render(
     <TestProviders>
       <TotpEnrolment enabled={true} />
     </TestProviders>,
   );
-  expect(screen.getByText("Enabled")).toBeInTheDocument();
+  const badge = screen.getByText("Enabled");
   expect(
     screen.getByText(
       "You'll be asked for a code from your authenticator app after your password.",
     ),
   ).toBeInTheDocument();
-  const disableButton = screen.getByRole("button", {
-    name: "Disable two-factor authentication",
-  });
-  const container = flexColContainer(disableButton);
-  expect(container.className).toContain("items-start");
-  expect(disableButton.className).toContain("w-fit");
-});
-
-test("enabled state: confirm row reads [Cancel] then [Disable], Cancel first in DOM order", async () => {
-  render(
-    <TestProviders>
-      <TotpEnrolment enabled={true} />
-    </TestProviders>,
-  );
-  const user = userEvent.setup();
-  await user.click(
-    screen.getByRole("button", { name: "Disable two-factor authentication" }),
-  );
-  const buttons = screen.getAllByRole("button");
-  const cancelIndex = buttons.findIndex((b) => b.textContent === "Cancel");
-  const disableIndex = buttons.findIndex((b) => b.textContent === "Disable");
-  expect(cancelIndex).toBeGreaterThan(-1);
-  expect(disableIndex).toBeGreaterThan(-1);
-  expect(cancelIndex).toBeLessThan(disableIndex);
+  expect(flexColContainer(badge).className).toContain("items-start");
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 
 test("recovery codes state: the container has items-start so Copy codes and Done shrink to their labels", async () => {

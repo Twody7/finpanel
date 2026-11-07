@@ -51,13 +51,3 @@ export function useTotpConfirm() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
   });
 }
-
-export function useTotpDisable() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (password: string) => {
-      await api.POST("/auth/totp/disable", { body: { password } });
-    },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
-  });
-}

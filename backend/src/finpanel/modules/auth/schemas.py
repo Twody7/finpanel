@@ -52,8 +52,9 @@ class RecoveryCodes(BaseModel):
     recovery_codes: list[str]
 
 
-class PasswordOnly(BaseModel):
-    password: str = Field(min_length=1, max_length=1024)
+class EnrolRequest(BaseModel):
+    # Setting 2FA up again needs the password; the first setup doesn't.
+    password: str | None = Field(default=None, min_length=1, max_length=1024)
 
 
 class ChangePassword(BaseModel):

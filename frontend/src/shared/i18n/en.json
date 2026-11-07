@@ -1453,12 +1453,9 @@
       "copyFailed": "Couldn't copy the codes. Select and copy them by hand.",
       "savedCodes": "I have saved these codes",
       "done": "Done",
-      "disable": "Disable two-factor authentication",
       "password": "Password",
-      "confirmDisable": "Disable",
       "scanIntro": "Scan this code with your authenticator app, then enter the code it shows to finish.",
-      "recoveryTitle": "Save your recovery codes",
-      "disableBody": "Enter your password to turn it off. Signing in will then need only your password."
+      "recoveryTitle": "Save your recovery codes"
     },
     "sessions": {
       "title": "Active sessions",

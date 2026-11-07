@@ -10,7 +10,7 @@ from finpanel.core.config import Settings
 from finpanel.core.db import get_session
 from finpanel.core.errors import Forbidden, SignInUnfinished, Unauthorized
 from finpanel.modules.auth.models import Session, User
-from finpanel.modules.auth.service import resolve_session
+from finpanel.modules.auth.service import resolve_session, sign_in_expired
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 SESSION_COOKIE = "finpanel_session"
@@ -100,10 +100,16 @@ async def signed_in_user(
 ) -> User:
     """The session's person, whether or not they have finished signing in. Only the sign-in
     routes (who am I, password, 2FA enrolment, sign-out) take this; everything else takes
-    `current_user`."""
+    `current_user`. A first sign-in left unfinished past its deadline is refused here too, so
+    a session opened in time can't carry on after it (sign-out takes the session only)."""
     user = await db.get(User, sess.user_id)
     if user is None:
         raise Unauthorized("Authentication required")
+    if sign_in_expired(user):
+        # Imported here: auth.errors imports this module for `pre_auth_delete_header`.
+        from finpanel.modules.auth.errors import SignInExpiredError
+
+        raise SignInExpiredError()
     return user
 
 
