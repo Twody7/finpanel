@@ -353,10 +353,46 @@ async def test_removing_someone_signs_them_out_and_the_audit_log_keeps_their_nam
     )
 
 
+def _hold_at_the_lock(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Both requests, signed in and past `current_user`, wait for each other just before the
+    lock, so they really race for it. Returns what each one's lock did: "locked", or
+    "refused" when the actor was no longer one of the household's signed-in people."""
+    barrier = asyncio.Barrier(2)
+    seen: list[str] = []
+    lock = people._lock_people
+
+    async def held(session: Any, actor: User) -> Any:
+        async with asyncio.timeout(10):
+            await barrier.wait()
+        try:
+            found = await lock(session, actor)
+        except Unauthorized:
+            seen.append("refused")
+            raise
+        seen.append("locked")
+        return found
+
+    monkeypatch.setattr(people, "_lock_people", held)
+    return seen
+
+
+async def _finished(app: FastAPI) -> list[str]:
+    async with app.state.session_factory() as s:
+        return sorted(
+            u.username for u in (await s.execute(select(User))).scalars() if u.sign_in_finished
+        )
+
+
 async def test_two_people_removing_each_other_at_once_leave_one(
-    app: FastAPI, client: httpx.AsyncClient, csrf: dict[str, str], user: User, household: Household
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    csrf: dict[str, str],
+    user: User,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sam = await _sam(app, household)
+    seen = _hold_at_the_lock(monkeypatch)
     async with _client(app) as sams:
         sam_csrf = {"X-CSRF-Token": await sign_in(app, sams, sam.id)}
         results = await asyncio.gather(
@@ -364,8 +400,58 @@ async def test_two_people_removing_each_other_at_once_leave_one(
         )
     statuses = sorted(r.status_code for r in results)
     assert statuses == [204, 401], [r.text for r in results]
+    # The loser's session was still there when it reached the lock: its 401 is the lock's.
+    assert sorted(seen) == ["locked", "refused"]
     assert await _user_count(app) == 1
     assert len(await _audits(app, "user.removed")) == 1
+
+
+async def test_two_people_resetting_each_other_at_once_leave_one_signed_in(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    csrf: dict[str, str],
+    user: User,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sam = await _sam(app, household)
+    seen = _hold_at_the_lock(monkeypatch)
+    async with _client(app) as sams:
+        sam_csrf = {"X-CSRF-Token": await sign_in(app, sams, sam.id)}
+        results = await asyncio.gather(
+            _reset(client, csrf, sam.id), _reset(sams, sam_csrf, user.id)
+        )
+    statuses = sorted(r.status_code for r in results)
+    assert statuses == [200, 401], [r.text for r in results]
+    assert sorted(seen) == ["locked", "refused"]
+    assert len(await _finished(app)) == 1
+    assert len(await _audits(app, "user.sign_in_reset")) == 1
+
+
+async def test_a_reset_and_a_removal_at_once_never_leave_the_household_locked_out(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    csrf: dict[str, str],
+    user: User,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sam resets dave while dave removes sam: whichever lands first, the other is refused,
+    so someone who can still sign in is left."""
+    sam = await _sam(app, household)
+    seen = _hold_at_the_lock(monkeypatch)
+    async with _client(app) as sams:
+        sam_csrf = {"X-CSRF-Token": await sign_in(app, sams, sam.id)}
+        results = await asyncio.gather(
+            _remove(client, csrf, sam.id), _reset(sams, sam_csrf, user.id)
+        )
+    statuses = sorted(r.status_code for r in results)
+    assert statuses in ([200, 401], [204, 401]), [r.text for r in results]
+    assert sorted(seen) == ["locked", "refused"]
+    finished = await _finished(app)
+    assert finished in (["dave"], ["sam"])
+    if finished == ["dave"]:
+        assert await _user_count(app) == 1
 
 
 async def test_writes_without_csrf_are_refused(
@@ -447,3 +533,34 @@ async def test_someone_removed_while_their_request_waited_can_not_act(
                 await write(s)
     assert await _user_count(app) == 1
     assert (await _row(app, user.id)).totp_enabled is True
+
+
+async def test_someone_reset_while_their_request_waited_can_not_act(
+    app: FastAPI, user: User, household: Household
+) -> None:
+    """The actor's row is read again under the lock: a reset since (new hash, temporary
+    password, 2FA off) means they are no longer signed in, whatever they loaded before."""
+    sam = await _sam(app, household)
+    # Sam as their request loaded them, before dave's reset of them landed.
+    actor = User(
+        id=sam.id, household_id=sam.household_id, username="sam", password_hash=sam.password_hash
+    )
+    async with app.state.session_factory() as s:
+        me = await s.get(User, user.id)
+        assert me is not None
+        await people.reset_sign_in(s, me, PASSWORD, sam.id)
+        await s.commit()
+    before = await _row(app, sam.id)
+    for write in (
+        lambda s: people.add_person(s, actor, PASSWORD, "alex"),
+        lambda s: people.reset_sign_in(s, actor, PASSWORD, user.id),
+        lambda s: people.remove_person(s, actor, PASSWORD, user.id),
+    ):
+        async with app.state.session_factory() as s:
+            with pytest.raises(Unauthorized):
+                await write(s)
+    assert await _user_count(app) == 2
+    assert (await _row(app, user.id)).sign_in_finished is True
+    assert (await _row(app, sam.id)).password_hash == before.password_hash
+    assert len(await _audits(app, "user.sign_in_reset")) == 1
+    assert await _audits(app, "user.added") == []
