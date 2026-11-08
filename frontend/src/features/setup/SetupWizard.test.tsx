@@ -514,6 +514,63 @@ test("People follows Household: Skip while nobody was added, and Continue saves 
   );
 });
 
+test("Skip the rest on People saves it done once someone else can sign in", async () => {
+  const saved: unknown[] = [];
+  const person = {
+    id: "1",
+    username: "first.person",
+    last_login_at: null,
+    you: true,
+    setup_until: null,
+    expired: false,
+  };
+  server.use(
+    ...peopleStepHandlers(saved),
+    http.get("/api/v1/household/people", () =>
+      HttpResponse.json([
+        person,
+        {
+          ...person,
+          id: "2",
+          username: "sam",
+          you: false,
+          setup_until: "2026-11-15T10:00:00Z",
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { name: "Who else signs in?" });
+  await vi.waitFor(() =>
+    expect(screen.getByRole("list", { name: "People" })).toHaveTextContent(
+      "sam",
+    ),
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
+  await screen.findByRole("heading", { name: /^review$/i });
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      {
+        encryption: "done",
+        household: "done",
+        people: "done",
+        integrations: "skipped",
+        categories: "skipped",
+      },
+    ]),
+  );
+  expect(screen.getByRole("row", { name: /people/i })).not.toHaveTextContent(
+    /skipped/i,
+  );
+});
+
 test("Skip on People saves it skipped, and Review lists it", async () => {
   const saved: unknown[] = [];
   server.use(...peopleStepHandlers(saved));

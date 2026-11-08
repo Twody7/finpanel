@@ -209,8 +209,11 @@ export function SetupWizard() {
   };
   const advance = (result: "done" | "skipped") =>
     commit({ ...outcome, [current]: result }, index + 1);
-  const finishLater = () => {
+  /** Skip the rest and review: every step left without an outcome is skipped. `doneHere`
+   *  when the current step already did its work (People, once someone else can sign in). */
+  const finishLater = (doneHere = false) => {
     const next = { ...outcome };
+    if (doneHere) next[current] = "done";
     steps.slice(index, -1).forEach((s) => {
       next[s] ??= "skipped";
     });
@@ -230,7 +233,7 @@ export function SetupWizard() {
   const common = {
     onDone: () => advance("done"),
     onSkip: () => advance("skipped"),
-    onFinishLater: finishLater,
+    onFinishLater: () => finishLater(),
     onBack,
   };
 
@@ -334,7 +337,9 @@ export function SetupWizard() {
               <EncryptionKeyStep onDone={() => advance("done")} />
             )}
             {current === "household" && <HouseholdStep {...common} />}
-            {current === "people" && <PeopleStep {...common} />}
+            {current === "people" && (
+              <PeopleStep {...common} onFinishLater={finishLater} />
+            )}
             {current === "integrations" && <IntegrationsStep {...common} />}
             {current === "categories" && <CategoriesStep {...common} />}
             {current === "review" && (

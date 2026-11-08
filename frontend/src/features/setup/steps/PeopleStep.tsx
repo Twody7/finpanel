@@ -7,13 +7,15 @@ import { WizardActions } from "../WizardActions";
 type Props = {
   onDone: () => void;
   onSkip: () => void;
-  onFinishLater: () => void;
+  /** `true` once someone else can sign in: the step is done, not skipped. */
+  onFinishLater: (done: boolean) => void;
   onBack?: () => void;
 };
 
 /**
  * Who else signs in: the Household card's people list and dialogs. Each person is added on
- * the spot, so Continue saves nothing; the step is done once someone else can sign in.
+ * the spot, so Continue saves nothing; the step is done once someone else can sign in, whether
+ * the person leaves by Continue or by Skip the rest.
  */
 export function PeopleStep({ onDone, onSkip, onFinishLater, onBack }: Props) {
   const { t } = useTranslation();
@@ -32,7 +34,7 @@ export function PeopleStep({ onDone, onSkip, onFinishLater, onBack }: Props) {
       <WizardActions
         onBack={onBack}
         onSkip={others ? undefined : onSkip}
-        onFinishLater={onFinishLater}
+        onFinishLater={() => onFinishLater(others)}
         primary={
           <Button type="button" onClick={others ? onDone : onSkip}>
             {t("common.continueOnly")}
