@@ -18,7 +18,8 @@ regexes = [
   # The made-up CoinGecko key the restore tests store and read back through a backup.
   '''"invented-key-1234"''',
   # The e2e stack's throwaway login (scripts/e2e.sh), shared by the setup and restore specs.
-  '''password = "Correct-horse-battery-2026"''',
+  # Also the frontend tests' own-password constant (`PASSWORD`, `ownPassword`).
+  '''(?i)password = "Correct-horse-battery-2026"''',
   # backend/Dockerfile pins the PostgreSQL apt repository's signing key by its sha256: a
   # public checksum (https://www.postgresql.org/media/keys/ACCC4CF8.asc), not a secret.
   '''PGDG_KEY_SHA256=[0-9a-f]{64}''',
@@ -33,4 +34,8 @@ regexes = [
   # The Enable Banking guide's screenshot file names ("eb-01-api-applications.webp",
   # "eb-03-key-option.webp"): their "api"/"key" words read as an API key to the generic rule.
   '''\.webp",\s*"eb-[0-9]{2}s?-[a-z-]+\.webp''',
+  # The made-up temporary passwords the people and setup-wizard tests get from a mocked API.
+  '''temporary_password: "(tmp-Pass-1234-abcd|new-Temp-9876-wxyz)"''',
+  # base32 of "TestSecret", the Security tab test's made-up 2FA secret.
+  '''SECRET = "KRSXG5CTMVRXEZLU"''',
 ]
