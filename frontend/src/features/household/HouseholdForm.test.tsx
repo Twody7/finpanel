@@ -50,7 +50,11 @@ test("defaults to one column, so the setup wizard's wrapping row is unchanged", 
 
 test("columns=2 pairs the fields in a sub-grid and lets the track bound them", async () => {
   const { currency, row } = await renderForm(2);
-  await waitFor(() => expect(row?.className).toContain("sm:grid-cols-2"));
+  await waitFor(() =>
+    expect(row?.className).toContain(
+      "[@container(min-width:36rem)]:grid-cols-2",
+    ),
+  );
   expect(row?.className).not.toContain("flex-wrap");
   // The cap only binds at `2xl`, where the sub-grid track (~280px) is narrower than it - below
   // `2xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
@@ -87,6 +91,6 @@ test("the locale hint renders as its own row spanning both sub-columns, still as
   // Not inside the select's own wrapper (`flex flex-col gap-1`) - a sibling of the whole
   // sub-grid row instead.
   expect(localeSelect.closest("div")).not.toContainElement(hint);
-  expect(hint).toHaveClass("sm:col-span-2");
+  expect(hint).toHaveClass("[@container(min-width:36rem)]:col-span-2");
   expect(localeSelect).toHaveAttribute("aria-describedby", hint.id);
 });

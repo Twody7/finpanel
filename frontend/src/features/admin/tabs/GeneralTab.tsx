@@ -44,28 +44,32 @@ export function GeneralTab() {
 
   return (
     // A grid of cards, not a stack: a card declares how many columns it spans, never how
-    // wide its fields are. `items-start` stops the shorter card stretching to match the
-    // taller one. The split is at `2xl`: from `xl` Admin's own section nav takes a 200px
-    // column, which leaves ~750px at 1280 - not two usable columns.
-    <CardRow from="2xl">
+    // wide its fields are. From `2xl` Household takes three fifths: at 1:1 it was too narrow
+    // for its two inner columns, and the Menu and Children cards only filled the extra width
+    // with air.
+    <CardRow from="2xl" cols="3:2">
+      {/* The card decides by its own width: wide enough, the household's fields and the
+          people who sign in sit side by side instead of leaving half the card empty. */}
       <section
         aria-labelledby={householdId}
-        className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+        className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`}
       >
         <SectionHeader
           titleId={householdId}
           title={t("admin.general.household")}
           description={t("admin.general.householdDescription")}
         />
-        <HouseholdForm submitLabel={t("common.save")} columns={2} />
-        {/* Save stays with the fields it saves; each person is saved by their own action. */}
-        <div className="border-t border-border pt-4">
-          <People />
+        <div className="grid gap-6 [@container(min-width:56rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          {/* Save stays with the fields it saves; each person is saved by their own action. */}
+          <HouseholdForm submitLabel={t("common.save")} columns={2} />
+          <div className="border-t border-border pt-4 [@container(min-width:56rem)]:border-l [@container(min-width:56rem)]:border-t-0 [@container(min-width:56rem)]:pl-6 [@container(min-width:56rem)]:pt-0">
+            <People />
+          </div>
         </div>
       </section>
-      {/* Menu entries is short: Children's savings fills the space under it from 2xl, as one
-          grid item, instead of starting a row under the tall Household form. */}
-      <div className="flex min-w-0 flex-col gap-6">
+      {/* Menu entries and Children's savings are short: side by side under Household below
+          2xl, stacked beside it from 2xl, instead of each running the full width. */}
+      <div className="grid min-w-0 gap-6 xl:grid-cols-2 2xl:flex 2xl:flex-col">
         <section
           aria-labelledby={menuId}
           className={`${CARD} ${CARD_PADDING} flex flex-col gap-3`}
