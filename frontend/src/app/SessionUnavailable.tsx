@@ -8,6 +8,7 @@ import { isApiError } from "@/shared/api/errors";
 import { failedToLoad, useSession } from "@/features/auth/useSession";
 import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { useDocumentTitle } from "./useDocumentTitle";
+import { AuthGuard } from "./AuthGuard";
 
 type Kind = "tooMany" | "unreachable" | "failed";
 
@@ -136,7 +137,10 @@ export function SessionUnavailable({
  * Above the signed-in shell (router.tsx): while the session can't be read, the page saying so
  * stands alone, without a sidebar that has no one signed in to show. So do the first sign-in's
  * screens, for a session that hasn't finished signing in: the shell's own reads would all be
- * refused.
+ * refused. And until someone is known to be signed in (still reading, or signed out), the
+ * shell waits: its sidebar, bell and menu would each ask the API for something only to be
+ * refused, a row of 401s in the console before sign-in opens. AuthGuard alone decides where
+ * a signed-out visit goes and shows the loading outline meanwhile.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -149,5 +153,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         onRetry={() => void refetch()}
       />
     );
+  if (!session.data)
+    return <AuthGuard pathname={window.location.pathname}>{null}</AuthGuard>;
   return <FinishSignInGate>{children}</FinishSignInGate>;
 }
