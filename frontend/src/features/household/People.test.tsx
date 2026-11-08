@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { People } from "./People";
 import { TestProviders } from "@/test/providers";
 import { problem, server, http, HttpResponse } from "@/test/server";
@@ -412,4 +413,92 @@ test("someone removed already: the dialog says so and the list is read again", a
     "Person not found",
   );
   await vi.waitFor(() => expect(within(list()).queryByText("sam")).toBeNull());
+});
+
+/** What the app's caches hold, as text: no password may be left in it once a dialog closes. */
+const cached = (qc: QueryClient) =>
+  JSON.stringify([
+    qc
+      .getMutationCache()
+      .getAll()
+      .map((m) => [m.state.variables, m.state.data]),
+    qc
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.state.data),
+  ]);
+
+test("once each dialog has closed, the app keeps neither your password nor a temporary one", async () => {
+  const TEMP_ADD = "tmp-Pass-1234-abcd";
+  const TEMP_RESET = "new-Temp-9876-wxyz";
+  let people = [YOU, SAM];
+  server.use(
+    peopleHandler(() => people),
+    http.post("/api/v1/auth/people", () => {
+      people = [YOU, SAM, ALEX];
+      return HttpResponse.json(
+        { person: ALEX, temporary_password: TEMP_ADD },
+        { status: 201 },
+      );
+    }),
+    http.post("/api/v1/auth/people/2/reset", () =>
+      HttpResponse.json({ person: SAM, temporary_password: TEMP_RESET }),
+    ),
+    http.post("/api/v1/auth/people/2/remove", () => {
+      people = [YOU, ALEX];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <People />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const leftNothing = () =>
+    vi.waitFor(() => {
+      const text = cached(queryClient);
+      for (const secret of [PASSWORD, TEMP_ADD, TEMP_RESET])
+        expect(text).not.toContain(secret);
+    });
+
+  // Add.
+  await user.click(await screen.findByRole("button", { name: "Add person" }));
+  let dialog = await screen.findByRole("dialog", { name: "Add person" });
+  await user.type(within(dialog).getByLabelText("Username"), "alex");
+  await user.type(within(dialog).getByLabelText("Your password"), PASSWORD);
+  await user.click(within(dialog).getByRole("button", { name: "Add person" }));
+  dialog = await screen.findByRole("dialog", {
+    name: "Temporary password for alex",
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Done" }));
+  await leftNothing();
+
+  // Reset sign-in.
+  await user.click(
+    screen.getByRole("button", { name: "Reset sign-in for sam" }),
+  );
+  dialog = await screen.findByRole("dialog", {
+    name: "Reset sign-in for sam?",
+  });
+  await user.type(within(dialog).getByLabelText("Your password"), PASSWORD);
+  await user.click(
+    within(dialog).getByRole("button", { name: "Reset sign-in" }),
+  );
+  dialog = await screen.findByRole("dialog", {
+    name: "New temporary password for sam",
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Done" }));
+  await leftNothing();
+
+  // Remove.
+  await user.click(screen.getByRole("button", { name: "Remove sam" }));
+  dialog = await screen.findByRole("dialog", { name: "Remove sam?" });
+  await user.type(within(dialog).getByLabelText("Your password"), PASSWORD);
+  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  await screen.findByText("sam removed.");
+  await leftNothing();
 });

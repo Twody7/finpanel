@@ -40,8 +40,12 @@ function useRefetchIfGone() {
   };
 }
 
-/** The temporary password is shown once: its answer leaves the cache as the dialog closes. */
-const FORGET_ANSWER = { gcTime: 0 } as const;
+/**
+ * `gcTime: 0` on every people write: a mutation keeps what it sent (your own password) and
+ * what came back (a temporary password, shown once) in the app's cache, by default for five
+ * minutes after its dialog has gone. Never longer than the dialog here.
+ */
+const FORGET_SECRETS = { gcTime: 0 } as const;
 
 export function useAddPerson() {
   const invalidate = useInvalidatePeople();
@@ -49,7 +53,7 @@ export function useAddPerson() {
     mutationFn: async (body: { username: string; password: string }) =>
       unwrap(await api.POST("/auth/people", { body })),
     onSuccess: invalidate,
-    ...FORGET_ANSWER,
+    ...FORGET_SECRETS,
   });
 }
 
@@ -66,7 +70,7 @@ export function useResetSignIn() {
       ),
     onSuccess: invalidate,
     onError: refetchIfGone,
-    ...FORGET_ANSWER,
+    ...FORGET_SECRETS,
   });
 }
 
@@ -83,5 +87,6 @@ export function useRemovePerson() {
     },
     onSuccess: invalidate,
     onError: refetchIfGone,
+    ...FORGET_SECRETS,
   });
 }
