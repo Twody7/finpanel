@@ -183,7 +183,7 @@ test("Add person checks the username on blur, then shows the temporary password 
   ).toHaveFocus();
   expect(
     within(panel).getByText(
-      "Hand it to sam yourself. It won't be shown again, and they have 7 days to sign in with it.",
+      "Hand it to sam yourself. It won't be shown again, and they have 7 days to finish signing in.",
     ),
   ).toBeInTheDocument();
   expect(within(panel).queryByLabelText("Your password")).toBeNull();

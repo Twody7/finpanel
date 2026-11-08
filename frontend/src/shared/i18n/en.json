@@ -3286,7 +3286,7 @@
     "tempTitleReset": "New temporary password for {{username}}",
     "tempLabel": "Temporary password",
     "tempCopy": "Copy temporary password",
-    "tempBody": "Hand it to {{username}} yourself. It won't be shown again, and they have 7 days to sign in with it.",
+    "tempBody": "Hand it to {{username}} yourself. It won't be shown again, and they have 7 days to finish signing in.",
     "done": "Done",
     "resetTitle": "Reset sign-in for {{username}}?",
     "resetBody": "They're signed out everywhere, their 2FA is turned off, and they get a new temporary password.",
