@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SetupWizard } from "./SetupWizard";
+import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import {
@@ -183,47 +184,89 @@ test("existing account: every step is shown, Account is done and the wizard open
   expect(steps[2]).toHaveTextContent("3");
 });
 
-test("after reset-account the wizard jumps to Review and says the data survived", async () => {
-  // needs_bootstrap is true again, but the household is still fully configured: replaying
-  // all six steps (encryption included) over it would be wrong and unexplained.
+test("after reset-account the new login sets up 2FA on the first sign-in's screen, then opens Home", async () => {
+  // reset-account removes every login but keeps the household, set up: the wizard makes the
+  // new login, then the first sign-in's screen takes over (as /setup mounts it) for its 2FA
+  // and opens Home. The wizard's other steps (People included) never show again.
+  let bootstrapped = false;
+  let totp = false;
   server.use(
     http.get("/api/v1/setup/status", () =>
-      HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
-    ),
-    http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
-        user: {
-          id: "1",
-          username: "dave",
-          totp_enabled: true,
-          setup_completed: false,
-        },
-        csrf_token: "t",
-      }),
-    ),
-    http.get("/api/v1/household", () =>
-      HttpResponse.json({
-        id: "h",
-        name: "My household",
-        base_currency: "EUR",
-        locale: "en-GB",
-        number_format: "auto",
+        needs_bootstrap: !bootstrapped,
         setup_completed: true,
-        setup_progress: { encryption: "done", household: "done" },
       }),
     ),
+    http.post("/api/v1/setup/bootstrap", () => {
+      bootstrapped = true;
+      return HttpResponse.json({ status: "ok" });
+    }),
+    http.get("/api/v1/auth/session", () =>
+      bootstrapped
+        ? HttpResponse.json({
+            user: {
+              id: "1",
+              username: "new.login",
+              totp_enabled: totp,
+              setup_completed: true,
+            },
+            csrf_token: "t",
+          })
+        : HttpResponse.json({ status: 401 }, { status: 401 }),
+    ),
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:new.login?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
   );
+  const navigate = vi.fn();
   render(
-    <TestProviders>
-      <SetupWizard />
+    <TestProviders navigate={navigate}>
+      <FinishSignInGate inSetup>
+        <SetupWizard />
+      </FinishSignInGate>
     </TestProviders>,
   );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Set up a new finpanel" }),
+  );
+  await user.type(await screen.findByLabelText(/^username/i), "new.login");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
+  await user.click(screen.getByRole("button", { name: /set password/i }));
   expect(
-    await screen.findByRole("heading", { name: /^review$/i }),
+    await screen.findByText(
+      "finpanel now asks everyone for a code from an authenticator app. Set it up to continue.",
+    ),
   ).toBeInTheDocument();
+  expect(screen.queryByText(/Step \d of 7/)).not.toBeInTheDocument();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Open finpanel" }));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
   expect(
-    screen.getByText(/your household data is still here/i),
-  ).toBeInTheDocument();
+    screen.queryByRole("heading", { name: "Who else signs in?" }),
+  ).not.toBeInTheDocument();
 });
 
 test("a reload before 2FA reopens the account's 2FA, and Continue picks up where setup left off", async () => {

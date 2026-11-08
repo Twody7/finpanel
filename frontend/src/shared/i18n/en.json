@@ -77,7 +77,9 @@
     "step2": "Step 2 of 2",
     "totpIntro": "Everyone signs in with a code from an authenticator app.",
     "totpRequired": "finpanel now asks everyone for a code from an authenticator app. Set it up to continue.",
-    "open": "Open finpanel"
+    "open": "Open finpanel",
+    "savedTitle": "Password saved",
+    "totpAlreadyOn": "Two-factor authentication is already on for {{username}}."
   },
   "home": {
     "kpi": {

@@ -226,7 +226,7 @@ test("a refused Kraken key's notice lands on the Integrations tab with its Repla
   );
 });
 
-const unfinished = (setupCompleted: boolean) =>
+const unfinished = (setupCompleted: boolean, temporary = true) =>
   http.get("/api/v1/auth/session", () =>
     HttpResponse.json({
       user: {
@@ -234,7 +234,7 @@ const unfinished = (setupCompleted: boolean) =>
         username: "pat",
         totp_enabled: false,
         setup_completed: setupCompleted,
-        must_change_password: true,
+        must_change_password: temporary,
       },
       csrf_token: "t",
     }),
@@ -261,7 +261,7 @@ test("a session that hasn't finished signing in gets its screens on any page, wi
   expect(screen.getAllByRole("main")).toHaveLength(1);
 });
 
-test("on /setup once setup is completed too, but not while setup runs: the wizard sets up 2FA", async () => {
+test("on /setup once setup is completed too, and for a temporary password while setup runs; the first account's 2FA is the wizard's", async () => {
   server.use(unfinished(true));
   const done = createRouter({
     routeTree,
@@ -277,7 +277,25 @@ test("on /setup once setup is completed too, but not while setup runs: the wizar
   ).toBeInTheDocument();
   unmount();
 
+  // While setup runs, a temporary password still can't reach the wizard: it has no step
+  // to replace one, and every read past 2FA would be refused until it is replaced.
   server.use(unfinished(false));
+  const temporary = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/setup"] }),
+  });
+  const second = render(
+    <TestProviders>
+      <RouterProvider router={temporary} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Choose your password" }),
+  ).toBeInTheDocument();
+  second.unmount();
+
+  // The account that made the household sets up 2FA on the wizard's Account step.
+  server.use(unfinished(false, false));
   const running = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: ["/setup"] }),
@@ -290,6 +308,12 @@ test("on /setup once setup is completed too, but not while setup runs: the wizar
   await screen.findByRole("heading", { level: 1 });
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByText("Choose your password")).toBeNull();
+  expect(
+    screen.queryByRole("heading", {
+      name: "Set up two-factor authentication",
+      level: 1,
+    }),
+  ).toBeNull();
 });
 
 test("/login?expired=1 says the first sign-in ran out", async () => {

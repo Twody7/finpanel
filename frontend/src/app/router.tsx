@@ -144,7 +144,8 @@ const loginRoute = createRoute({
 // Reachable without a session so a fresh install can complete bootstrap; Task 12 adds the
 // needs_bootstrap-aware logic that decides whether to require auth here.
 // Once setup is completed, a session that hasn't finished signing in gets the first sign-in's
-// screens here too; before that, the wizard's Account step sets up 2FA itself.
+// screens here too; before that, the wizard's Account step sets up 2FA itself (a temporary
+// password always gets the first sign-in's screens).
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",

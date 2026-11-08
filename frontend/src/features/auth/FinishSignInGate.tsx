@@ -12,7 +12,9 @@ const FinishSignIn = lazy(() =>
  * The first sign-in's screens (a new password, then 2FA) in place of everything below,
  * whatever the path, for a session that hasn't finished signing in. Mounted above the
  * signed-in shell (SessionGate) and around the setup wizard (`inSetup`), where it steps aside
- * while setup isn't completed: the wizard's Account step sets up 2FA itself.
+ * while setup isn't completed for the account that made it: the wizard's Account step sets up
+ * 2FA itself. Never for a temporary password: the wizard has no step to replace one, and
+ * every read past 2FA would be refused until it is.
  *
  * Once shown, it stays until the person opens finpanel: confirming 2FA turns it on in the
  * session at once, and the recovery codes must stay on screen until they are saved. Signing
@@ -27,8 +29,9 @@ export function FinishSignInGate({
 }) {
   useSignInWatch();
   const user = useSession().data?.user;
-  const due =
-    !!user && mustFinishSignIn(user) && !(inSetup && !user.setup_completed);
+  const wizardSetsUp2fa =
+    inSetup && !user?.setup_completed && !user?.must_change_password;
+  const due = !!user && mustFinishSignIn(user) && !wizardSetsUp2fa;
   const [shown, setShown] = useState(false);
   // Derived during render, so the page behind never paints for a frame first.
   if (due && !shown) setShown(true);

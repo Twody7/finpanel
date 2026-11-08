@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { SessionGate } from "@/app/SessionUnavailable";
 import { AuthGuard } from "@/app/AuthGuard";
+import { FinishSignInGate } from "./FinishSignInGate";
 import { api, unwrap } from "@/shared/api/client";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse, problem } from "@/test/server";
@@ -316,4 +317,72 @@ test("once the first sign-in is done, the app keeps neither password, the 2FA se
     for (const secret of [TEMPORARY, STRONG, "JBSWY3DPEHPK3PXP", ...CODES])
       expect(text).not.toContain(secret);
   });
+});
+
+test("on /setup before setup is finished, a temporary password still gets the first sign-in's screens", async () => {
+  serve({
+    must_change_password: true,
+    totp_enabled: false,
+    setup_completed: false,
+  });
+  render(
+    <TestProviders>
+      <FinishSignInGate inSetup>
+        <p>the wizard</p>
+      </FinishSignInGate>
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Choose your password" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("the wizard")).not.toBeInTheDocument();
+});
+
+test("on /setup before setup is finished, the first account without 2FA stays in the wizard, which sets it up", async () => {
+  serve({
+    must_change_password: false,
+    totp_enabled: false,
+    setup_completed: false,
+  });
+  render(
+    <TestProviders>
+      <FinishSignInGate inSetup>
+        <p>the wizard</p>
+      </FinishSignInGate>
+    </TestProviders>,
+  );
+  expect(await screen.findByText("the wizard")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: /two-factor/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("2FA already on: once the password is saved, Open finpanel follows, with no 2FA step", async () => {
+  const { calls } = serve({ must_change_password: true, totp_enabled: true });
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <Shell />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Choose your password" });
+  await user.type(screen.getByLabelText("Temporary password"), TEMPORARY);
+  await user.type(screen.getByLabelText("New password"), STRONG);
+  await user.type(screen.getByLabelText("Confirm new password"), STRONG);
+  await user.click(screen.getByRole("button", { name: "Save password" }));
+  expect(
+    await screen.findByRole("heading", { name: "Password saved" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Two-factor authentication is already on for pat."),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: /two-factor/i }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("the page")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Open finpanel" }));
+  expect(await screen.findByText("the page")).toBeInTheDocument();
+  expect(navigate).toHaveBeenCalledWith({ to: "/" });
+  expect(calls.enroll).toBe(0);
 });

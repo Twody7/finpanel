@@ -122,7 +122,8 @@ function PasswordStep({ username }: { username: string }) {
 /**
  * What a session that hasn't finished signing in sees instead of finpanel (FinishSignInGate):
  * Choose your password while it holds a temporary one, then 2FA. Opening finpanel reads the
- * session again and goes Home.
+ * session again and goes Home. When 2FA was already on (the server takes the two in either
+ * order), the saved password leads straight to Open finpanel.
  */
 export function FinishSignIn({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation();
@@ -134,10 +135,24 @@ export function FinishSignIn({ onDone }: { onDone: () => void }) {
   // Whether this visit began with the password: the 2FA step is then "Step 2 of 2"; an
   // account that only lacks 2FA hears why finpanel asks for it now.
   const [twoSteps] = useState(passwordDue);
-  const step = passwordDue ? "password" : "totp";
+  // Once shown, the 2FA step stays: confirming turns 2FA on in the session at once, and the
+  // recovery codes must stay on screen until they are saved.
+  const totpDue = !!user && !user.totp_enabled;
+  const [totpShown, setTotpShown] = useState(false);
+  if (!passwordDue && totpDue && !totpShown) setTotpShown(true);
+  const step = passwordDue
+    ? "password"
+    : totpShown || totpDue
+      ? "totp"
+      : "open";
   const title = t(
-    step === "password" ? "firstSignIn.passwordTitle" : "firstSignIn.totpTitle",
+    step === "password"
+      ? "firstSignIn.passwordTitle"
+      : step === "totp"
+        ? "firstSignIn.totpTitle"
+        : "firstSignIn.savedTitle",
   );
+  const [opening, setOpening] = useState(false);
   useDocumentTitle(title);
 
   // Moving on to 2FA puts focus on its title, where the new step begins.
@@ -183,7 +198,7 @@ export function FinishSignIn({ onDone }: { onDone: () => void }) {
             >
               {title}
             </h1>
-            {(step === "password" || twoSteps) && (
+            {(step === "password" || (step === "totp" && twoSteps)) && (
               <p className="text-sm text-text-muted">
                 {step === "password"
                   ? t("firstSignIn.step1", { username: user.username })
@@ -193,6 +208,23 @@ export function FinishSignIn({ onDone }: { onDone: () => void }) {
           </div>
           {step === "password" ? (
             <PasswordStep username={user.username} />
+          ) : step === "open" ? (
+            <div className="mt-6 flex flex-col gap-4">
+              <p className="text-sm text-text">
+                {t("firstSignIn.totpAlreadyOn", { username: user.username })}
+              </p>
+              <Button
+                type="button"
+                className="mt-2 w-full"
+                loading={opening}
+                onClick={() => {
+                  setOpening(true);
+                  void open().finally(() => setOpening(false));
+                }}
+              >
+                {t("firstSignIn.open")}
+              </Button>
+            </div>
           ) : (
             <div className="mt-6 flex flex-col gap-4">
               <p className="text-sm text-text">
