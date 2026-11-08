@@ -16,4 +16,4 @@ It asks you to confirm (add `--yes` to skip the question), then:
 - keeps the household, its settings, categories and every other record;
 - prints a fresh setup token, and asks you to restart the api: `docker compose restart api`.
 
-Then open `/setup` on your finpanel's address, choose **Set up a new finpanel** (or **Restore from a backup** to bring back a backup instead), and create the new login with that token. The wizard's People step lets you add the others again. The reset is recorded in the audit log.
+Then open `/setup` on your finpanel's address, choose **Set up a new finpanel** (or **Restore from a backup** to bring back a backup instead), and create the new login with that token, then set up its two-factor authentication. finpanel opens on Home, with everything as you left it: add the others again from the People section of the Household card in Admin → General. The reset is recorded in the audit log.
