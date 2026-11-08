@@ -8,9 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
-from finpanel.core.errors import Forbidden, Unauthorized
+from finpanel.core.errors import Forbidden, SignInUnfinished, Unauthorized
 from finpanel.modules.auth.models import Session, User
-from finpanel.modules.auth.service import resolve_session
+from finpanel.modules.auth.service import resolve_session, sign_in_expired
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 SESSION_COOKIE = "finpanel_session"
@@ -94,13 +94,30 @@ async def current_session(
     return sess
 
 
-async def current_user(
+async def signed_in_user(
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> User:
+    """The session's person, whether or not they have finished signing in. Only the sign-in
+    routes (who am I, password, 2FA enrolment, sign-out) take this; everything else takes
+    `current_user`. A first sign-in left unfinished past its deadline is refused here too, so
+    a session opened in time can't carry on after it (sign-out takes the session only)."""
     user = await db.get(User, sess.user_id)
     if user is None:
         raise Unauthorized("Authentication required")
+    if sign_in_expired(user):
+        # Imported here: auth.errors imports this module for `pre_auth_delete_header`.
+        from finpanel.modules.auth.errors import SignInExpiredError
+
+        raise SignInExpiredError()
+    return user
+
+
+async def current_user(user: User = Depends(signed_in_user)) -> User:
+    """A person who has 2FA and no temporary password left to replace; anyone else's session
+    is refused here, whatever the route."""
+    if not user.sign_in_finished:
+        raise SignInUnfinished("Finish signing in first")
     return user
 
 

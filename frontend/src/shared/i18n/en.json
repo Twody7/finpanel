@@ -60,10 +60,26 @@
     "lockedNoTime": "Too many failed attempts. Try again later.",
     "noAccount": "This finpanel has no login yet.",
     "createAccount": "Set it up, or restore a backup",
-    "intro": "Use the account you created during setup.",
+    "intro": "Use your own username and password.",
     "totpIntro": "Two-factor authentication is on for this account.",
     "differentAccount": "Use a different account",
-    "restored": "Backup restored. Sign in as you did on the finpanel it came from."
+    "restored": "Backup restored. Sign in as you did on the finpanel it came from.",
+    "setupExpired": "Your first sign-in wasn't finished within 7 days. Ask someone in your household for a new temporary password."
+  },
+  "firstSignIn": {
+    "passwordTitle": "Choose your password",
+    "step1": "Step 1 of 2 · Signed in as {{username}}",
+    "temporary": "Temporary password",
+    "save": "Save password",
+    "wrongTemporary": "That isn't the temporary password.",
+    "sameAsTemporary": "Choose a password different from the temporary one.",
+    "totpTitle": "Set up two-factor authentication",
+    "step2": "Step 2 of 2",
+    "totpIntro": "Everyone signs in with a code from an authenticator app.",
+    "totpRequired": "finpanel now asks everyone for a code from an authenticator app. Set it up to continue.",
+    "open": "Open finpanel",
+    "savedTitle": "Password saved",
+    "totpAlreadyOn": "Two-factor authentication is already on for {{username}}."
   },
   "home": {
     "kpi": {
@@ -185,6 +201,7 @@
       "account": "Account",
       "encryption": "Encryption",
       "household": "Household",
+      "people": "People",
       "integrations": "Integrations",
       "categories": "Categories",
       "accounts": "Accounts",
@@ -209,7 +226,7 @@
     "account": {
       "title": "Create your account",
       "created": "Account created — you're signed in as {{username}}",
-      "intro": "This password protects everything stored here. You can add two-factor authentication afterwards.",
+      "intro": "This password protects everything stored here. Two-factor authentication comes next.",
       "username": "Username",
       "password": "Password",
       "confirmPassword": "Confirm password",
@@ -232,7 +249,8 @@
       "bootstrapToken": "Setup token",
       "tokenRequired": "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       "submit": "Set password",
-      "totpPrompt": "Set up two-factor authentication now (optional)",
+      "totpTitle": "Set up two-factor authentication",
+      "totpFirst": "Finish two-factor setup to continue.",
       "continue": "Continue",
       "tokenHint": "Printed in finpanel's api log when it started: docker compose logs api",
       "restoreRunning": "A backup is being restored on this finpanel, so no login was made. When it finishes, sign in with the login from the backup."
@@ -252,6 +270,10 @@
       "children": "Track children's savings separately",
       "childrenHint": "Their own page, outside your totals.",
       "removeChild": "Remove {{name}}"
+    },
+    "people": {
+      "title": "Who else signs in?",
+      "intro": "Add anyone who shares this household's money. They choose their own password and 2FA."
     },
     "integrations": {
       "title": "Integrations"
@@ -1140,7 +1162,7 @@
       "household": "Household",
       "menu": "Menu entries",
       "alwaysVisible": "Always visible",
-      "householdDescription": "Name, currency and how numbers and dates appear.",
+      "householdDescription": "Name, currency, formats and who signs in.",
       "menuDescription": "Pages shown in the sidebar. Admin is always there."
     },
     "categories": {
@@ -1440,7 +1462,7 @@
     "totp": {
       "title": "Two-factor authentication",
       "enable": "Enable two-factor authentication",
-      "enabledBadge": "Enabled",
+      "enabledBadge": "On",
       "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
       "disabledBadge": "Not enabled",
       "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
@@ -1453,12 +1475,16 @@
       "copyFailed": "Couldn't copy the codes. Select and copy them by hand.",
       "savedCodes": "I have saved these codes",
       "done": "Done",
-      "disable": "Disable two-factor authentication",
-      "password": "Password",
-      "confirmDisable": "Disable",
+      "password": "Your password",
+      "passwordRequired": "Type your password.",
+      "wrongPassword": "That password isn't right.",
+      "setUpAgain": "Set up again",
+      "setUpAgainBody": "Your current 2FA keeps working until you confirm the new code.",
+      "newRecoveryTitle": "Save your new recovery codes",
+      "newRecoveryIntro": "The old ones no longer work. Each new code can be used once if you lose your authenticator app.",
+      "setUpAgainDone": "Two-factor authentication set up again.",
       "scanIntro": "Scan this code with your authenticator app, then enter the code it shows to finish.",
-      "recoveryTitle": "Save your recovery codes",
-      "disableBody": "Enter your password to turn it off. Signing in will then need only your password."
+      "recoveryTitle": "Save your recovery codes"
     },
     "sessions": {
       "title": "Active sessions",
@@ -1544,6 +1570,9 @@
     "time": "Time",
     "actor": "Actor",
     "system": "System",
+    "you": "You",
+    "removed": "{{username}} <muted>(removed)</muted>",
+    "removedPerson": "Removed person",
     "target": "Target",
     "ip": "IP address",
     "prev": "Previous",
@@ -3233,5 +3262,36 @@
       "body": "Switch it on in Admin → General.",
       "action": "Open Admin"
     }
+  },
+  "people": {
+    "title": "People",
+    "hint": "Each has their own password and 2FA, and the same access.",
+    "you": "You",
+    "pending": "Not set up yet",
+    "expired": "Expired",
+    "lastSignIn": "Last signed in <time>{{when}}</time>",
+    "until": "Has until {{date}} to finish signing in",
+    "needsNew": "Needs a new temporary password",
+    "add": "Add person",
+    "username": "Username",
+    "reset": "Reset sign-in",
+    "resetNamed": "Reset sign-in for {{username}}",
+    "remove": "Remove",
+    "removeNamed": "Remove {{username}}",
+    "yourPassword": "Your password",
+    "passwordRequired": "Type your password.",
+    "wrongPassword": "That password isn't right.",
+    "usernameTaken": "That username is already in use.",
+    "tempTitle": "Temporary password for {{username}}",
+    "tempTitleReset": "New temporary password for {{username}}",
+    "tempLabel": "Temporary password",
+    "tempCopy": "Copy temporary password",
+    "tempBody": "Hand it to {{username}} yourself. It won't be shown again, and they have 7 days to finish signing in.",
+    "done": "Done",
+    "resetTitle": "Reset sign-in for {{username}}?",
+    "resetBody": "They're signed out everywhere, their 2FA is turned off, and they get a new temporary password.",
+    "removeTitle": "Remove {{username}}?",
+    "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
+    "removed": "{{username}} removed."
   }
 }

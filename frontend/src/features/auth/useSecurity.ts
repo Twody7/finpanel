@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
+import { FORGET_SECRETS } from "@/shared/api/forgetSecrets";
 import type { components } from "@/shared/api/schema";
 
 export type Session = components["schemas"]["SessionOut"];
@@ -22,9 +23,11 @@ export function useRevokeSession() {
   });
 }
 
+/** Sends the current (or temporary) password and the new one: kept no longer than its form. */
 export function useChangePassword() {
   const qc = useQueryClient();
   return useMutation({
+    ...FORGET_SECRETS,
     mutationFn: async (body: {
       current_password: string;
       new_password: string;
@@ -37,27 +40,29 @@ export function useChangePassword() {
   });
 }
 
+/** A new pending secret. With 2FA already on (Set up again) the password goes too; an empty
+ *  one is never sent (the server answers 422 to it), so a first setup sends no body. Both the
+ *  password and the secret that comes back are kept no longer than the QR code's screen. */
 export function useTotpEnrol() {
   return useMutation({
-    mutationFn: async () => unwrap(await api.POST("/auth/totp/enroll")),
+    ...FORGET_SECRETS,
+    mutationFn: async (password?: string) =>
+      unwrap(
+        await api.POST(
+          "/auth/totp/enroll",
+          password ? { body: { password } } : {},
+        ),
+      ),
   });
 }
 
+/** Returns the recovery codes: kept no longer than their screen. */
 export function useTotpConfirm() {
   const qc = useQueryClient();
   return useMutation({
+    ...FORGET_SECRETS,
     mutationFn: async (code: string) =>
       unwrap(await api.POST("/auth/totp/confirm", { body: { code } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
-  });
-}
-
-export function useTotpDisable() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (password: string) => {
-      await api.POST("/auth/totp/disable", { body: { password } });
-    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
   });
 }

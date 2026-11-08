@@ -1,8 +1,5 @@
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ZxcvbnFactory } from "@zxcvbn-ts/core";
-import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
-import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -10,7 +7,10 @@ import { Badge } from "@/shared/ui/Badge";
 import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Table } from "@/shared/ui/Table";
-import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
+import {
+  NewPasswordFields,
+  useNewPassword,
+} from "@/features/auth/NewPasswordFields";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { formatDate } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
@@ -31,17 +31,6 @@ import {
   useUnsetSetting,
 } from "@/features/settings/useSettings";
 
-// Built once at module scope: see AccountStep for why this isn't constructed per-render.
-const zxcvbn = new ZxcvbnFactory({
-  translations: zxcvbnEnPackage.translations,
-  graphs: zxcvbnCommonPackage.adjacencyGraphs,
-  dictionary: {
-    ...zxcvbnCommonPackage.dictionary,
-    ...zxcvbnEnPackage.dictionary,
-  },
-});
-const MIN_SCORE = 3;
-
 const CARD_CLASS = `${CARD} ${CARD_PADDING} flex flex-col gap-4`;
 
 function ChangePasswordForm() {
@@ -49,45 +38,29 @@ function ChangePasswordForm() {
   const toast = useToast();
   const changePassword = useChangePassword();
   const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [confirm, setConfirm] = useState("");
+  const next = useNewPassword();
   const [error, setError] = useState<string | null>(null);
-
-  const [touched, setTouched] = useState({ next: false, confirm: false });
-  const [submitted, setSubmitted] = useState(false);
   const headingId = useId();
-  const score = useMemo(() => (next ? zxcvbn.check(next).score : 0), [next]);
-
-  // Same rules as the first-run step, reported under the field they concern, shown as soon
-  // as the field is left or the form is submitted.
-  const problem = passwordProblem(next);
-  const nextErr = problem
-    ? t(passwordProblemKey[problem])
-    : score < MIN_SCORE
-      ? t("setup.account.tooWeak")
-      : null;
-  const confirmErr = confirm !== next ? t("setup.account.mismatch") : null;
-  const newError = touched.next || submitted ? nextErr : null;
-  const confirmError = touched.confirm || submitted ? confirmErr : null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setSubmitted(true);
-    if (nextErr || confirmErr) return;
+    // Same rules as the first-run step, reported under the field they concern, shown as
+    // soon as the field is left or the form is submitted.
+    if (!next.submit()) return;
     try {
       await changePassword.mutateAsync({
         current_password: current,
-        new_password: next,
+        new_password: next.password,
       });
       toast.push({ kind: "success", message: t("security.password.success") });
       setCurrent("");
-      setNext("");
-      setConfirm("");
-      setTouched({ next: false, confirm: false });
-      setSubmitted(false);
+      next.reset();
     } catch (err) {
       setError(errorMessage(err, t));
+    } finally {
+      // The form stays on screen: let go of the passwords the mutation kept.
+      changePassword.reset();
     }
   }
 
@@ -109,27 +82,21 @@ function ChangePasswordForm() {
           onChange={(e) => setCurrent(e.target.value)}
           required
         />
-        {/* The new password and its confirmation side by side: one pair, one line. */}
-        <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
-          <PasswordInput
-            className="w-full"
-            label={t("security.password.new")}
-            autoComplete="new-password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            onBlur={() => setTouched((p) => ({ ...p, next: true }))}
-            required
-            error={newError ?? undefined}
-          />
-          <PasswordInput
-            className="w-full"
-            label={t("security.password.confirm")}
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            onBlur={() => setTouched((p) => ({ ...p, confirm: true }))}
-            required
-            error={confirmError ?? undefined}
+        {/* The new password (with its strength meter) and its confirmation side by side:
+            one pair, one line. `items-start` keeps the confirmation level with the new
+            password rather than stretched beside its meter. */}
+        <div className="grid max-w-2xl grid-cols-1 items-start gap-4 sm:grid-cols-2">
+          <NewPasswordFields
+            {...next.fields}
+            inputClassName="w-full"
+            passwordLabel={t("security.password.new")}
+            confirmLabel={t("security.password.confirm")}
+            passwordError={
+              (next.due("password") && next.passwordRule) || undefined
+            }
+            confirmError={
+              (next.due("confirm") && next.confirmRule) || undefined
+            }
           />
         </div>
         {error && (

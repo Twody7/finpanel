@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   useMutation,
   useQuery,
@@ -14,11 +15,26 @@ export type SessionInfo = {
     username: string;
     totp_enabled: boolean;
     setup_completed: boolean;
+    /** Signed in with a temporary password, still to be replaced. */
+    must_change_password?: boolean;
   };
   csrf_token: string;
 };
 
+/** Sign-in is not finished: a temporary password to replace, or no 2FA yet. Such a session
+ *  reaches only the sign-in routes; everything else answers 403 sign-in-unfinished. */
+export const mustFinishSignIn = (user: SessionInfo["user"]): boolean =>
+  !!user.must_change_password || !user.totp_enabled;
+
+/** Set when the session ended because a first sign-in ran past its 7 days; read by the guard
+ *  to land on sign-in with the note saying so, cleared by the next sign-in. */
+const SIGN_IN_EXPIRED = ["sign-in-expired"] as const;
+
+export const signInExpired = (qc: QueryClient): boolean =>
+  qc.getQueryData<boolean>(SIGN_IN_EXPIRED) === true;
+
 export function useSession() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["session"],
     queryFn: async (): Promise<SessionInfo | null> => {
@@ -28,6 +44,12 @@ export function useSession() {
         return s;
       } catch (e) {
         if (isApiError(e) && e.status === 401) {
+          if (e.type === "sign-in-expired") {
+            qc.setQueryData(SIGN_IN_EXPIRED, true);
+            // The session itself is still open on the server: end it, so the next visitor
+            // starts from sign-in. Best effort: the guard leaves for sign-in either way.
+            await api.POST("/auth/logout").catch(() => undefined);
+          }
           setCsrfToken(null);
           return null;
         }
@@ -36,6 +58,44 @@ export function useSession() {
     },
     staleTime: 60_000,
   });
+}
+
+/** A 403 sign-in-unfinished or a 401 sign-in-expired: the session decides what shows next. */
+export const endsSignIn = (e: unknown): boolean =>
+  isApiError(e) &&
+  ((e.status === 403 && e.type === "sign-in-unfinished") ||
+    (e.status === 401 && e.type === "sign-in-expired"));
+
+/**
+ * Reads the session again whenever any other call says sign-in isn't finished (someone reset
+ * it mid-use) or ran out of time: the session then decides what shows, the first sign-in's
+ * screens or sign-in, never an error page.
+ */
+export function useSignInWatch() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const offQueries = qc.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "error" &&
+        event.query.queryKey[0] !== "session" &&
+        endsSignIn(event.action.error)
+      )
+        void refetchSession(qc);
+    });
+    const offMutations = qc.getMutationCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "error" &&
+        endsSignIn(event.action.error)
+      )
+        void refetchSession(qc);
+    });
+    return () => {
+      offQueries();
+      offMutations();
+    };
+  }, [qc]);
 }
 
 /**
@@ -64,7 +124,7 @@ export function useSetupStatus() {
 }
 
 /** Refetch the session even when no component observes it (see useLogin). */
-function refetchSession(qc: QueryClient) {
+export function refetchSession(qc: QueryClient) {
   return qc.invalidateQueries({ queryKey: ["session"], refetchType: "all" });
 }
 
@@ -78,6 +138,7 @@ export function useLogin() {
     // refetchType "all": on /login nothing observes the session query, and the default
     // ("active") would leave the cached "no session" in place and resolve immediately.
     onSuccess: async (r) => {
+      qc.removeQueries({ queryKey: SIGN_IN_EXPIRED });
       if (r.status === "ok") await refetchSession(qc);
     },
   });
@@ -89,6 +150,7 @@ export function useTotpLogin() {
     mutationFn: async (code: string) =>
       unwrap(await api.POST("/auth/totp", { body: { code } })),
     onSuccess: async () => {
+      qc.removeQueries({ queryKey: SIGN_IN_EXPIRED });
       await refetchSession(qc);
     },
   });

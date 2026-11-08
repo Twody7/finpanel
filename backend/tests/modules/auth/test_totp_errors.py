@@ -20,6 +20,12 @@ PROBLEMS = "https://finpanel.dev/problems"
 
 
 @pytest.fixture
+def user(user_without_2fa: User) -> User:
+    """These tests set 2FA up themselves."""
+    return user_without_2fa
+
+
+@pytest.fixture
 async def totp_secret(logged_in: httpx.AsyncClient) -> str:
     csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
     r = await logged_in.post("/api/v1/auth/totp/enroll", headers={"X-CSRF-Token": csrf})

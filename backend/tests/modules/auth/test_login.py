@@ -9,14 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import AuditLog
 from finpanel.core.config import reset_settings_cache
 from finpanel.modules.auth.models import Session, User
+from tests.conftest import login
 
 
 async def test_login_sets_secure_cookie_and_returns_ok(
-    client: httpx.AsyncClient, user: User
+    app: FastAPI, client: httpx.AsyncClient, user: User
 ) -> None:
-    r = await client.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
-    )
+    r = await login(app, client, user.id)
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     cookie = r.headers["set-cookie"]
     assert "finpanel_session=" in cookie and "HttpOnly" in cookie and "Secure" in cookie
@@ -126,10 +125,7 @@ async def test_session_idle_minutes_setting_overrides_env_default(
     )
     assert r.status_code == 200
 
-    login = await logged_in.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
-    )
-    assert login.status_code == 200
+    assert (await login(app, logged_in, user.id)).status_code == 200
 
     async with app.state.session_factory() as s:
         row = (
@@ -169,7 +165,10 @@ async def test_junk_x_forwarded_for_does_not_crash_login(
     assert row.ip is None
 
 
-async def test_login_username_is_case_insensitive(client: httpx.AsyncClient, user: User) -> None:
+async def test_login_username_is_case_insensitive(
+    client: httpx.AsyncClient, user_without_2fa: User
+) -> None:
+    user = user_without_2fa
     r = await client.post(
         "/api/v1/auth/login", json={"username": user.username.upper(), "password": "Pa55word!x"}
     )

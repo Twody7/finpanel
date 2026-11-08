@@ -14,21 +14,28 @@ from finpanel.core.deps import (
     current_session,
     current_user,
     data_keys,
+    pre_auth_delete_header,
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
+    signed_in_user,
 )
 from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
 from finpanel.modules.auth import service
-from finpanel.modules.auth.errors import AccountLockedError, TotpExpiredError, TotpInvalidError
+from finpanel.modules.auth.errors import (
+    AccountLockedError,
+    SignInExpiredError,
+    TotpExpiredError,
+    TotpInvalidError,
+)
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.schemas import (
     ChangePassword,
+    EnrolRequest,
     EnrolResponse,
     LoginRequest,
     LoginResponse,
-    PasswordOnly,
     RecoveryCodes,
     SessionInfo,
     SessionOut,
@@ -69,12 +76,14 @@ async def login(
             return LoginResponse(status="totp_required")
         case service.LoginFailed():
             raise Unauthorized("Invalid username or password")
+        case service.SignInExpired():
+            raise SignInExpiredError()
 
 
 @router.get("/session", response_model=SessionInfo)
 async def session_info(
     sess: Session = Depends(current_session),
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
 ) -> SessionInfo:
     household = await household_service.get_household(db)
@@ -83,6 +92,7 @@ async def session_info(
             id=user.id,
             username=user.username,
             totp_enabled=user.totp_enabled,
+            must_change_password=user.must_change_password,
             setup_completed=bool(household and household.setup_completed),
         ),
         csrf_token=sess.csrf_token,
@@ -104,7 +114,7 @@ async def logout(
     return response
 
 
-@router.get("/sessions", response_model=list[SessionOut])
+@router.get("/sessions", response_model=list[SessionOut], dependencies=[Depends(current_user)])
 async def sessions(
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
@@ -126,7 +136,7 @@ async def sessions(
 @router.delete(
     "/sessions/{session_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_csrf)],
+    dependencies=[Depends(current_user), Depends(require_csrf)],
 )
 async def revoke(
     session_id: uuid.UUID,
@@ -176,15 +186,18 @@ async def totp_login(
             raise TotpInvalidError()
         case service.AccountLocked(until=until):
             raise AccountLockedError(until)
+        case service.SignInExpired():
+            raise SignInExpiredError(headers=pre_auth_delete_header())
 
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])
 async def totp_enroll(
-    user: User = Depends(current_user),
+    body: EnrolRequest | None = None,
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> EnrolResponse:
-    uri = await service.start_totp_enrolment(db, user, keys)
+    uri = await service.start_totp_enrolment(db, user, keys, body.password if body else None)
     await db.commit()
     return EnrolResponse(otpauth_uri=uri)
 
@@ -192,7 +205,7 @@ async def totp_enroll(
 @router.post("/totp/confirm", response_model=RecoveryCodes, dependencies=[Depends(require_csrf)])
 async def totp_confirm(
     body: TotpCode,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> RecoveryCodes:
@@ -204,25 +217,11 @@ async def totp_confirm(
 
 
 @router.post(
-    "/totp/disable", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
-)
-async def totp_disable(
-    body: PasswordOnly,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_session),
-) -> Response:
-    if not await service.disable_totp(db, user, body.password):
-        raise BadRequest("Invalid password")
-    await db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post(
     "/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
 )
 async def change_password(
     body: ChangePassword,
-    user: User = Depends(current_user),
+    user: User = Depends(signed_in_user),
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> Response:

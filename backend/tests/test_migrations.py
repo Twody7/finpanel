@@ -369,3 +369,47 @@ def test_the_custom_months_migration_round_trips(pg_url: str) -> None:
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
         command.upgrade(cfg, "head")
+
+
+def test_the_people_migration_round_trips(pg_url: str) -> None:
+    """0013 adds the unfinished sign-in columns; a person already there has nothing to finish."""
+    cfg = _config(pg_url)
+    columns = (
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'user' "
+        "AND column_name IN ('must_change_password', 'sign_in_deadline', "
+        "'totp_pending_secret_encrypted') ORDER BY column_name"
+    )
+    command.downgrade(cfg, "0012")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000c0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            'INSERT INTO "user" (id, household_id, username, password_hash, totp_enabled, '
+            "recovery_codes_hash, failed_login_count) VALUES "
+            "('00000000-0000-7000-8000-0000000000c1', '00000000-0000-7000-8000-0000000000c0', "
+            "'sam', 'not-a-hash', true, '{}', 0)",
+        )
+        command.upgrade(cfg, "0013")
+        assert _sql(pg_url, columns) == [
+            ("must_change_password",),
+            ("sign_in_deadline",),
+            ("totp_pending_secret_encrypted",),
+        ]
+        assert _sql(
+            pg_url,
+            "SELECT must_change_password, sign_in_deadline, totp_pending_secret_encrypted "
+            'FROM "user" '
+            "WHERE id = '00000000-0000-7000-8000-0000000000c1'",
+        ) == [(False, None, None)]
+        command.downgrade(cfg, "0012")
+        assert _sql(pg_url, columns) == []
+        command.upgrade(cfg, "head")
+    finally:
+        _sql(pg_url, "DELETE FROM \"user\" WHERE id = '00000000-0000-7000-8000-0000000000c1'")
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000c0'")
+        command.upgrade(cfg, "head")

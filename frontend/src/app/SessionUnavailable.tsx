@@ -6,6 +6,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Logo } from "@/shared/ui/Logo";
 import { isApiError } from "@/shared/api/errors";
 import { failedToLoad, useSession } from "@/features/auth/useSession";
+import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { useDocumentTitle } from "./useDocumentTitle";
 
 type Kind = "tooMany" | "unreachable" | "failed";
@@ -133,7 +134,9 @@ export function SessionUnavailable({
 
 /**
  * Above the signed-in shell (router.tsx): while the session can't be read, the page saying so
- * stands alone, without a sidebar that has no one signed in to show.
+ * stands alone, without a sidebar that has no one signed in to show. So do the first sign-in's
+ * screens, for a session that hasn't finished signing in: the shell's own reads would all be
+ * refused.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -146,5 +149,5 @@ export function SessionGate({ children }: { children: ReactNode }) {
         onRetry={() => void refetch()}
       />
     );
-  return <>{children}</>;
+  return <FinishSignInGate>{children}</FinishSignInGate>;
 }

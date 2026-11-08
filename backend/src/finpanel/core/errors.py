@@ -42,6 +42,12 @@ class Forbidden(AppError):
     status, type, title = 403, "forbidden", "Forbidden"
 
 
+class SignInUnfinished(Forbidden):
+    """A session whose person has yet to set up 2FA or replace a temporary password."""
+
+    type, title = "sign-in-unfinished", "Finish signing in"
+
+
 class NotFound(AppError):
     status, type, title = 404, "not-found", "Not found"
 

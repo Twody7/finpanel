@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { lazy, Suspense, type ComponentType } from "react";
 import { LoginPage } from "@/features/auth/LoginPage";
+import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { validateExpensesSearch } from "@/features/expenses/search";
 import { validatePlanSearch } from "@/features/plan/search";
 import { validateRestartingSearch } from "@/features/restart/search";
@@ -123,26 +124,37 @@ const loginRoute = createRoute({
   path: "/login",
   // The restarting page lands here with ?restored=1. A number, so the URL reads that way: the
   // router quotes a string that looks like JSON. A typed "1" is taken too.
-  validateSearch: (search: Record<string, unknown>) => ({
+  // A first sign-in that ran past its 7 days lands here with ?expired=1.
+  // Both optional, so a link names only the one it means.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { restored?: 1; expired?: 1 } => ({
     restored:
       search.restored === 1 || search.restored === "1"
         ? (1 as const)
         : undefined,
+    expired:
+      search.expired === 1 || search.expired === "1" ? (1 as const) : undefined,
   }),
   component: function LoginRoute() {
-    const { restored } = loginRoute.useSearch();
-    return <LoginPage restored={restored === 1} />;
+    const { restored, expired } = loginRoute.useSearch();
+    return <LoginPage restored={restored === 1} expired={expired === 1} />;
   },
 });
 // Reachable without a session so a fresh install can complete bootstrap; Task 12 adds the
 // needs_bootstrap-aware logic that decides whether to require auth here.
+// Once setup is completed, a session that hasn't finished signing in gets the first sign-in's
+// screens here too; before that, the wizard's Account step sets up 2FA itself (a temporary
+// password always gets the first sign-in's screens).
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
   component: () => (
-    <Suspense fallback={<PageLoading />}>
-      <SetupWizard />
-    </Suspense>
+    <FinishSignInGate inSetup>
+      <Suspense fallback={<PageLoading />}>
+        <SetupWizard />
+      </Suspense>
+    </FinishSignInGate>
   ),
 });
 

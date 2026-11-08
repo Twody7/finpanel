@@ -174,23 +174,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/auth/totp/disable": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Totp Disable */
-    post: operations["totp_disable_api_v1_auth_totp_disable_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/auth/password": {
     parameters: {
       query?: never;
@@ -202,6 +185,74 @@ export interface paths {
     put?: never;
     /** Change Password */
     post: operations["change_password_api_v1_auth_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/household/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List People */
+    get: operations["list_people_api_v1_household_people_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add Person */
+    post: operations["add_person_api_v1_auth_people_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/people/{person_id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset Sign In */
+    post: operations["reset_sign_in_api_v1_auth_people__person_id__reset_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/people/{person_id}/remove": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Remove Person */
+    post: operations["remove_person_api_v1_auth_people__person_id__remove_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2264,6 +2315,13 @@ export interface components {
       /** Value */
       value: string;
     };
+    /** AddPerson */
+    AddPerson: {
+      /** Password */
+      password: string;
+      /** Username */
+      username: string;
+    };
     /** AuditOut */
     AuditOut: {
       /**
@@ -2278,6 +2336,10 @@ export interface components {
       created_at: string;
       /** Actor User Id */
       actor_user_id: string | null;
+      /** Actor Username */
+      actor_username: string | null;
+      /** Actor Removed */
+      actor_removed: boolean;
       /** Action */
       action: string;
       /** Target Type */
@@ -3319,6 +3381,11 @@ export interface components {
       /** Expired */
       expired: boolean;
     };
+    /** EnrolRequest */
+    EnrolRequest: {
+      /** Password */
+      password?: string | null;
+    };
     /** EnrolResponse */
     EnrolResponse: {
       /** Otpauth Uri */
@@ -4232,6 +4299,14 @@ export interface components {
       next_refresh_allowed_at: string | null;
     };
     /**
+     * OwnPassword
+     * @description Adding, resetting and removing someone ask for the actor's own password again.
+     */
+    OwnPassword: {
+      /** Password */
+      password: string;
+    };
+    /**
      * OwnedAccountOut
      * @description An account in a child's name.
      */
@@ -4264,11 +4339,6 @@ export interface components {
       /** Children */
       children: components["schemas"]["ChildUnitsOut"][];
     };
-    /** PasswordOnly */
-    PasswordOnly: {
-      /** Password */
-      password: string;
-    };
     /** PeerOut */
     PeerOut: {
       /**
@@ -4287,6 +4357,30 @@ export interface components {
        * Format: date
        */
       effective_date: string;
+    };
+    /** PersonAdded */
+    PersonAdded: {
+      person: components["schemas"]["PersonOut"];
+      /** Temporary Password */
+      temporary_password: string;
+    };
+    /** PersonOut */
+    PersonOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Username */
+      username: string;
+      /** Last Login At */
+      last_login_at: string | null;
+      /** You */
+      you: boolean;
+      /** Setup Until */
+      setup_until: string | null;
+      /** Expired */
+      expired: boolean;
     };
     /** PlanAccountIn */
     PlanAccountIn: {
@@ -5312,6 +5406,8 @@ export interface components {
       username: string;
       /** Totp Enabled */
       totp_enabled: boolean;
+      /** Must Change Password */
+      must_change_password: boolean;
       /** Setup Completed */
       setup_completed: boolean;
     };
@@ -5623,7 +5719,11 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["EnrolRequest"] | null;
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
@@ -5632,6 +5732,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EnrolResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -5669,7 +5778,7 @@ export interface operations {
       };
     };
   };
-  totp_disable_api_v1_auth_totp_disable_post: {
+  change_password_api_v1_auth_password_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -5678,7 +5787,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["PasswordOnly"];
+        "application/json": components["schemas"]["ChangePassword"];
       };
     };
     responses: {
@@ -5700,7 +5809,27 @@ export interface operations {
       };
     };
   };
-  change_password_api_v1_auth_password_post: {
+  list_people_api_v1_household_people_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonOut"][];
+        };
+      };
+    };
+  };
+  add_person_api_v1_auth_people_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -5709,7 +5838,77 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["ChangePassword"];
+        "application/json": components["schemas"]["AddPerson"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonAdded"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reset_sign_in_api_v1_auth_people__person_id__reset_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OwnPassword"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonAdded"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_person_api_v1_auth_people__person_id__remove_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OwnPassword"];
       };
     };
     responses: {

@@ -15,8 +15,15 @@ import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 
-/** `restored`: arrived from the restarting page after a restore (`/login?restored=1`). */
-export function LoginPage({ restored = false }: { restored?: boolean }) {
+/** `restored`: arrived from the restarting page after a restore (`/login?restored=1`).
+ *  `expired`: a first sign-in ran past its 7 days and its session ended (`/login?expired=1`). */
+export function LoginPage({
+  restored = false,
+  expired = false,
+}: {
+  restored?: boolean;
+  expired?: boolean;
+}) {
   const { t } = useTranslation();
   // Its own tab title: after a sign-out or a restore the last page's would stay.
   useDocumentTitle(t("login.title"));
@@ -30,7 +37,9 @@ export function LoginPage({ restored = false }: { restored?: boolean }) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [stage, setStage] = useState<"password" | "totp">("password");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    expired ? t("login.setupExpired") : null,
+  );
   const codeRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -83,6 +92,11 @@ export function LoginPage({ restored = false }: { restored?: boolean }) {
         navigate({ to: "/" });
       }
     } catch (err) {
+      // A first sign-in left unfinished past its 7 days: only someone else can help.
+      const expiredNow =
+        isApiError(err) && err.type === "sign-in-expired"
+          ? t("login.setupExpired")
+          : null;
       const locked = lockedMessage(err);
       if (stage === "totp") {
         setCode("");
@@ -90,6 +104,7 @@ export function LoginPage({ restored = false }: { restored?: boolean }) {
         // code, an expired window and a lock all mean signing in again. Anything else (the
         // rate limit, an outage) never reached the code: stay and let the person retry.
         const restart =
+          expiredNow ??
           locked ??
           (isApiError(err) && err.type === "totp-invalid"
             ? t("login.totpInvalid")
@@ -107,7 +122,7 @@ export function LoginPage({ restored = false }: { restored?: boolean }) {
         codeRef.current?.focus();
         return;
       }
-      setError(locked ?? errorMessage(err, t));
+      setError(expiredNow ?? locked ?? errorMessage(err, t));
     }
   }
 

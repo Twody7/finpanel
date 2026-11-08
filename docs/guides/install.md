@@ -63,7 +63,7 @@ The first start builds finpanel's images, which takes a few minutes. Later start
 
 Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). finpanel's first screen asks how you want to start:
 
-- **Set up a new finpanel** opens the setup wizard, which creates your login. Follow the steps below.
+- **Set up a new finpanel** opens the setup wizard, which creates your login and sets up its two-factor sign-in. Follow the steps below.
 - **Restore from a backup** brings back a finpanel you had, from a backup and your encryption key. See [Restore on a new machine](backups.md#restore-on-a-new-machine).
 
 ## 4. Get the setup token
@@ -93,6 +93,8 @@ To choose the token yourself instead, set `FINPANEL_BOOTSTRAP_TOKEN` in `.env` b
 ## 5. Save your encryption key
 
 The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys, the Google Drive connection and two-factor secrets) become unreadable. Two-factor sign-in then stops working, recovery codes included, and you [start over with a new login](reset-login.md). See [Backups and your encryption key](backups.md#your-encryption-key).
+
+The wizard's optional People step adds the others in your household, each with a temporary password they replace at first sign-in. You can add people later in Admin → General.
 
 The wizard's Household step also offers **Track children's savings separately**, off unless you turn it on. You can change it later in Admin → General ([Children's savings](investments.md#childrens-savings)).
 

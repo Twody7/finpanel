@@ -115,7 +115,7 @@ Nothing else goes out. Backups are written to a folder on the same machine, and 
 
 finpanel holds bank data, so it is built with security first. Each of these is in the code today:
 
-- **Sign-in.** Passwords hashed with Argon2id. Optional two-factor with an authenticator app, plus recovery codes. Sign-in is rate-limited, and repeated failures lock the account for a while.
+- **Sign-in.** Passwords hashed with Argon2id. Everyone in the household signs in with their own password. Two-factor with an authenticator app is required, plus recovery codes. Sign-in is rate-limited, and repeated failures lock the account for a while.
 - **Sessions.** Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, with no tokens kept in the browser's storage, and every change needs a CSRF token.
 - **Browser.** A strict Content Security Policy (no outside scripts, styles, fonts or connections) and security headers: HSTS, no framing, no referrer.
 - **HTTPS.** In production mode finpanel won't start without an `https://` address, served by your own reverse proxy: see the [HTTPS guide](docs/guides/https.md).
@@ -123,7 +123,7 @@ finpanel holds bank data, so it is built with security first. Each of these is i
 - **Bank connections.** The bank's redirect back to finpanel is checked against a single-use state token, stored only as a hash, and rate-limited.
 - **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore, and the copies in Google Drive are the same encrypted files. finpanel's Google Drive access reaches only the files it creates (`drive.file`). A restore from the browser needs your password (or the setup token on a fresh install), checks the files before it touches your data, and first saves a safety copy of the data it replaces: see the [backups guide](docs/guides/backups.md).
 - **Logs.** Card numbers, IBANs, passwords, tokens and keys are redacted from every log line.
-- **Audit log.** Sign-ins, lockouts, two-factor and password changes and settings changes are recorded, and readable in Admin → Audit.
+- **Audit log.** Sign-ins, lockouts, two-factor and password changes and settings changes are recorded with the person who made them, and readable in Admin → Audit.
 - **The code.** CI scans for leaked secrets (gitleaks), audits the Python and JavaScript dependencies (pip-audit, pnpm audit) and scans the Docker images (Trivy). Every pull request is reviewed against [`REVIEW.md`](REVIEW.md) before merge.
 
 It is self-hosted, so its safety also rests on you: keep the host and the Docker images up to date, and keep your encryption key safe and apart from the backups.

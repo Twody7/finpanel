@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AuditTab } from "./AuditTab";
 import { TestProviders } from "@/test/providers";
@@ -78,4 +78,76 @@ test("the filter row and the table each sit in their own card, not bare on the p
   expect(tableCard).toContainElement(screen.getByRole("table"));
   expect(tableCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(tableCard).not.toBe(filterCard);
+});
+
+test("the actor is You, a username, a removed person or System; a person event names its target", async () => {
+  const entry = (over: Record<string, unknown>) => ({
+    id: String(Math.random()),
+    created_at: "2026-11-07T10:00:00Z",
+    actor_user_id: null,
+    actor_username: null,
+    actor_removed: false,
+    action: "login.success",
+    target_type: "session",
+    target_id: null,
+    metadata: {},
+    ip: null,
+    ...over,
+  });
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "u1",
+          username: "first.person",
+          totp_enabled: true,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/audit", () =>
+      HttpResponse.json({
+        items: [
+          entry({
+            actor_user_id: "u1",
+            actor_username: "first.person",
+            action: "user.added",
+            target_type: "user",
+            target_id: "u2",
+            metadata: { username: "sam" },
+          }),
+          entry({ actor_user_id: "u3", actor_username: "alex" }),
+          entry({
+            actor_user_id: "u4",
+            actor_username: "robin",
+            actor_removed: true,
+          }),
+          // Gone with the host's reset-account: no username was kept.
+          entry({ actor_user_id: "u5", actor_removed: true }),
+          entry({ action: "backup.run", target_type: "job" }),
+        ],
+        total: 5,
+      }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <AuditTab />
+    </TestProviders>,
+  );
+  await screen.findByText("user.added");
+  const rows = screen.getAllByRole("row").slice(1);
+  const actor = (i: number) => within(rows[i]!).getAllByRole("cell")[2]!;
+  const target = (i: number) => within(rows[i]!).getAllByRole("cell")[3]!;
+  expect(actor(0)).toHaveTextContent(/^You$/);
+  expect(target(0)).toHaveTextContent(/^sam$/);
+  expect(actor(1)).toHaveTextContent(/^alex$/);
+  expect(target(1)).toHaveTextContent(/^session$/);
+  expect(actor(2)).toHaveTextContent(/^robin \(removed\)$/);
+  expect(within(actor(2)).getByText("(removed)")).toHaveClass(
+    "text-text-muted",
+  );
+  expect(actor(3)).toHaveTextContent(/^Removed person$/);
+  expect(actor(4)).toHaveTextContent(/^System$/);
 });

@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
-from finpanel.core.errors import Conflict
+from finpanel.core.errors import BadRequest, Forbidden
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -29,6 +29,9 @@ MAX_FAILURES = 5
 LOCK_BASE = timedelta(minutes=15)
 LOCK_CAP = timedelta(hours=24)
 PRE_AUTH_TTL = timedelta(minutes=5)
+# A first sign-in (new password and 2FA both) must be finished within this many days of the
+# person being added or reset; `sign_in_deadline` holds the moment.
+FIRST_SIGN_IN_DAYS = 7
 
 
 def hash_password(pw: str) -> str:
@@ -84,7 +87,12 @@ class LoginFailed:
     pass
 
 
-LoginOutcome = SessionCreated | TotpRequired | LoginFailed
+@dataclass(frozen=True)
+class SignInExpired:
+    """The right password, but a first sign-in left unfinished past its deadline."""
+
+
+LoginOutcome = SessionCreated | TotpRequired | LoginFailed | SignInExpired
 
 
 @dataclass(frozen=True)
@@ -102,7 +110,7 @@ class AccountLocked:
     until: datetime
 
 
-TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked
+TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked | SignInExpired
 
 
 async def verify_password_of(session: AsyncSession, user_id: uuid.UUID, password: str) -> bool:
@@ -267,6 +275,16 @@ def _locked(user: User) -> bool:
     return user.locked_until is not None and user.locked_until > _now()
 
 
+def sign_in_expired(user: User) -> bool:
+    """A first sign-in still unfinished once its deadline has passed: neither the password step
+    nor a session already open goes any further (`core.deps.signed_in_user`)."""
+    return (
+        user.sign_in_deadline is not None
+        and user.sign_in_deadline <= _now()
+        and not user.sign_in_finished
+    )
+
+
 async def authenticate(
     session: AsyncSession,
     *,
@@ -292,6 +310,9 @@ async def authenticate(
     if not ok:
         await _register_failure(session, user, ip)
         return LoginFailed()
+    # Only now, with the password proved and no lock, may the deadline be named.
+    if sign_in_expired(user):
+        return SignInExpired()
     if needs_rehash(user.password_hash):
         user.password_hash = await ahash_password(password)
     if user.totp_enabled:
@@ -354,41 +375,62 @@ async def revoke_all_other_sessions(
 
 
 _TOTP_AAD = b"finpanel:totp"
+# A 2FA set up again but not yet confirmed lives in its own column, under its own AAD, so its
+# ciphertext can never stand in for the confirmed one.
+_TOTP_PENDING_AAD = b"finpanel:totp-pending"
 
 
-async def start_totp_enrolment(session: AsyncSession, user: User, keys: DataKeyProvider) -> str:
+def _aad(prefix: bytes, user: User) -> bytes:
+    return prefix + str(user.id).encode()
+
+
+async def start_totp_enrolment(
+    session: AsyncSession, user: User, keys: DataKeyProvider, password: str | None
+) -> str:
+    """A fresh secret, kept pending until a code from it is confirmed: a 2FA already on keeps
+    working meanwhile. Setting it up again asks for the password; a wrong one is refused but
+    not counted towards the lock (the session already proved who this is)."""
     if user.totp_enabled:
-        raise Conflict("Two-factor authentication is already enabled; disable it first")
+        if not password:
+            raise Forbidden("Enter your password to set up 2FA again.")
+        if not await averify_password(user.password_hash, password):
+            raise Forbidden("That password wasn't accepted.")
     secret = totp_mod.generate_secret()
     dk = await keys.get(session)
-    user.totp_secret_encrypted = crypto.encrypt(
-        dk, secret.encode(), _TOTP_AAD + str(user.id).encode()
+    user.totp_pending_secret_encrypted = crypto.encrypt(
+        dk, secret.encode(), _aad(_TOTP_PENDING_AAD, user)
     )
-    user.totp_enabled = False
-    user.totp_last_counter = None
     await session.flush()
     return totp_mod.provisioning_uri(secret, user.username)
 
 
 async def _totp_secret(session: AsyncSession, user: User, keys: DataKeyProvider) -> str | None:
+    """The confirmed secret: the only one a sign-in's code step reads."""
     if user.totp_secret_encrypted is None:
         return None
     dk = await keys.get(session)
-    return crypto.decrypt(
-        dk, user.totp_secret_encrypted, _TOTP_AAD + str(user.id).encode()
-    ).decode()
+    return crypto.decrypt(dk, user.totp_secret_encrypted, _aad(_TOTP_AAD, user)).decode()
 
 
 async def confirm_totp(
     session: AsyncSession, user: User, code: str, keys: DataKeyProvider
 ) -> list[str] | None:
-    secret = await _totp_secret(session, user, keys)
-    if secret is None:
+    """Checks `code` against the pending secret; on success it becomes the 2FA, with new
+    recovery codes. None when nothing is pending or the code is wrong."""
+    if user.totp_pending_secret_encrypted is None:
         return None
-    counter = totp_mod.verify(secret, code, user.totp_last_counter)
+    dk = await keys.get(session)
+    secret = crypto.decrypt(
+        dk, user.totp_pending_secret_encrypted, _aad(_TOTP_PENDING_AAD, user)
+    ).decode()
+    # The last counter belongs to the old secret: a new one starts afresh.
+    counter = totp_mod.verify(secret, code, None)
     if counter is None:
         return None
+    replaced = user.totp_enabled
     codes = totp_mod.generate_recovery_codes()
+    user.totp_secret_encrypted = crypto.encrypt(dk, secret.encode(), _aad(_TOTP_AAD, user))
+    user.totp_pending_secret_encrypted = None
     user.totp_enabled = True
     # Persist the accepted counter: the confirmation code is a valid TOTP that an observer
     # could otherwise replay as the first login code. Strict replay protection applies from
@@ -399,33 +441,30 @@ async def confirm_totp(
     )
     await audit(
         session,
-        "totp.enabled",
+        "totp.replaced" if replaced else "totp.enabled",
         actor_user_id=user.id,
         target_type="user",
         target_id=str(user.id),
         metadata={},
     )
+    await finish_sign_in_if_done(session, user)
     await session.flush()
     return codes
 
 
-async def disable_totp(session: AsyncSession, user: User, password: str) -> bool:
-    if not await averify_password(user.password_hash, password):
-        return False
-    user.totp_enabled = False
-    user.totp_secret_encrypted = None
-    user.totp_last_counter = None
-    user.recovery_codes_hash = []
+async def finish_sign_in_if_done(session: AsyncSession, user: User) -> None:
+    """Once a first sign-in has both a new password and 2FA, its deadline goes."""
+    if not user.sign_in_finished or user.sign_in_deadline is None:
+        return
+    user.sign_in_deadline = None
     await audit(
         session,
-        "totp.disabled",
+        "user.sign_in_completed",
         actor_user_id=user.id,
         target_type="user",
         target_id=str(user.id),
         metadata={},
     )
-    await session.flush()
-    return True
 
 
 async def complete_totp_login(
@@ -447,6 +486,10 @@ async def complete_totp_login(
         await _register_blocked(session, user, ip)
         assert user.locked_until is not None
         return AccountLocked(until=user.locked_until)
+    # A window opened before the deadline can't finish after it. Checked before the code, so
+    # a recovery code sent now is never spent.
+    if sign_in_expired(user):
+        return SignInExpired()
     secret = await _totp_secret(session, user, keys)
     accepted = False
     if secret is not None:
@@ -483,7 +526,14 @@ async def change_password(
 ) -> bool:
     if not await averify_password(user.password_hash, current):
         return False
+    if new == current:
+        raise BadRequest(
+            "Pick a password other than the temporary one."
+            if user.must_change_password
+            else "Pick a password other than your current one."
+        )
     user.password_hash = await ahash_password(new)
+    user.must_change_password = False
     await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
     await audit(
         session,
@@ -493,6 +543,7 @@ async def change_password(
         target_id=str(user.id),
         metadata={},
     )
+    await finish_sign_in_if_done(session, user)
     await session.flush()
     return True
 

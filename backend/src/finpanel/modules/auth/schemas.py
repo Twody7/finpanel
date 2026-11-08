@@ -22,6 +22,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     totp_enabled: bool
+    must_change_password: bool
     setup_completed: bool
 
 
@@ -51,8 +52,9 @@ class RecoveryCodes(BaseModel):
     recovery_codes: list[str]
 
 
-class PasswordOnly(BaseModel):
-    password: str = Field(min_length=1, max_length=1024)
+class EnrolRequest(BaseModel):
+    # Setting 2FA up again needs the password; the first setup doesn't.
+    password: str | None = Field(default=None, min_length=1, max_length=1024)
 
 
 class ChangePassword(BaseModel):
@@ -63,3 +65,30 @@ class ChangePassword(BaseModel):
     @classmethod
     def _complexity(cls, v: str) -> str:
         return check_password_complexity(v)
+
+
+class PersonOut(BaseModel):
+    id: uuid.UUID
+    username: str
+    last_login_at: datetime | None
+    you: bool
+    # While the first sign-in (new password and 2FA) is unfinished: until when it's accepted.
+    setup_until: datetime | None
+    # Unfinished and past `setup_until`: only Reset sign-in lets them in again.
+    expired: bool
+
+
+class OwnPassword(BaseModel):
+    """Adding, resetting and removing someone ask for the actor's own password again."""
+
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class AddPerson(OwnPassword):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+class PersonAdded(BaseModel):
+    person: PersonOut
+    # Shown once, here only: never stored, logged or audited in the clear.
+    temporary_password: str

@@ -54,7 +54,7 @@ test("a successful login resolves only after the session query has been refetche
             user: {
               id: "1",
               username: "dave",
-              totp_enabled: false,
+              totp_enabled: true,
               setup_completed: true,
             },
             csrf_token: "t",
@@ -504,4 +504,45 @@ test("after a restore, sign-in says which login to use", () => {
   );
   expect(screen.queryByText(/Backup restored/)).toBeNull();
   expect(screen.queryByText(/stop finpanel there/)).toBeNull();
+});
+
+const EXPIRED =
+  "Your first sign-in wasn't finished within 7 days. Ask someone in your household for a new temporary password.";
+
+test("the intro speaks to anyone in the household, not only whoever ran setup", () => {
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  expect(
+    screen.getByText("Use your own username and password."),
+  ).toBeInTheDocument();
+});
+
+test("a first sign-in not finished within 7 days says so and what to do", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () => problem(401, "sign-in-expired")),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/username/i), "pat");
+  await user.type(screen.getByLabelText(/^password/i), "Temp-Password-2026!");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(EXPIRED);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+test("arriving from a first sign-in that ran out shows the same note", () => {
+  render(
+    <TestProviders>
+      <LoginPage expired />
+    </TestProviders>,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(EXPIRED);
 });

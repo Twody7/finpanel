@@ -23,13 +23,14 @@ from finpanel.core import master_key, restore_gate
 from finpanel.core.audit import AuditLog
 from finpanel.core.config import reset_settings_cache
 from finpanel.main import create_app
+from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import create_user
 from finpanel.modules.backup import restore_router, scratch, slot, uploads
 from finpanel.modules.backup.deps import restarter, safety, setup_safety, worker_gate
 from finpanel.modules.backup.restore import RestoreFiles
 from finpanel.modules.household.models import Household
 from finpanel.worker.runner import poll_queued
-from tests.conftest import BOOTSTRAP_TOKEN, MASTER_KEY, PASSWORD
+from tests.conftest import BOOTSTRAP_TOKEN, MASTER_KEY, PASSWORD, enable_totp, login
 from tests.modules.backup.conftest import (
     PgTools,
     fake_pg_dump,
@@ -293,10 +294,10 @@ async def _admin(rt: Rt) -> dict[str, str]:
         h = Household(name="After")
         s.add(h)
         await s.flush()
-        await create_user(s, h.id, "dave", PASSWORD)
+        u = await create_user(s, h.id, "dave", PASSWORD)
         await s.commit()
-    r = await rt.client.post("/api/v1/auth/login", json={"username": "dave", "password": PASSWORD})
-    assert r.status_code == 200
+    await enable_totp(rt.app, u.id)
+    assert (await login(rt.app, rt.client, u.id)).status_code == 200
     token = (await rt.client.get("/api/v1/auth/session")).json()["csrf_token"]
     return {"X-CSRF-Token": token}
 
@@ -616,8 +617,10 @@ async def test_a_restore_that_restarts_nothing_gives_the_slot_back(
 
 async def _admin_again(rt: Rt) -> dict[str, str]:
     """Signs in as the restored data's own login (tests.modules.backup.conftest.seed)."""
-    login = {"username": "dave", "password": PASSWORD}
-    assert (await rt.client.post("/api/v1/auth/login", json=login)).status_code == 200
+    async with rt.app.state.session_factory() as s:
+        dave = (await s.execute(select(User.id).where(User.username == "dave"))).scalar_one()
+    await enable_totp(rt.app, dave)
+    assert (await login(rt.app, rt.client, dave)).status_code == 200
     return {"X-CSRF-Token": (await rt.client.get("/api/v1/auth/session")).json()["csrf_token"]}
 
 

@@ -3,7 +3,18 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,6 +35,19 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A temporary password someone else set: it must be replaced before the app opens.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # When an unfinished first sign-in stops being accepted.
+    sign_in_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A 2FA set up again but not yet confirmed: the old one keeps working until it is.
+    totp_pending_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+    @property
+    def sign_in_finished(self) -> bool:
+        """Only then does a session reach more than the sign-in routes (`core.deps`)."""
+        return self.totp_enabled and not self.must_change_password
 
 
 # Usernames keep the case they were typed with, but "Dave" and "dave" are the same account.

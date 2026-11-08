@@ -1,9 +1,9 @@
-"""How the two-factor step fails over HTTP.
+"""How the two-factor step, and a first sign-in out of time, fail over HTTP.
 
 Each failure has its own problem type so the sign-in page can say what happened and what to
-do next without reading the English `detail`. They are only ever raised at the code step, to
-someone who has just proved the password: the password step keeps one answer for every
-failure, so it never tells anyone whether a username exists or is locked.
+do next without reading the English `detail`. They are only ever raised to someone who has
+just proved the password (at the code step, or past a first sign-in's deadline): every wrong
+password keeps one answer, so it never tells anyone whether a username exists or is locked.
 """
 
 from __future__ import annotations
@@ -53,4 +53,18 @@ class AccountLockedError(AppError):
             "Too many failed attempts. Try again later.",
             headers={**pre_auth_delete_header(), "Retry-After": str(seconds)},
             extra={"locked_until": until.isoformat()},
+        )
+
+
+class SignInExpiredError(Unauthorized):
+    """A first sign-in (new password and 2FA) left unfinished past its deadline. Told only once
+    the password is proved, at sign-in, or to a session already open."""
+
+    type, title = "sign-in-expired", "Sign-in not finished in time"
+
+    def __init__(self, headers: dict[str, str] | None = None) -> None:
+        super().__init__(
+            "Your first sign-in wasn't finished in time. Ask someone in your household to reset "
+            "your sign-in for a new temporary password.",
+            headers=headers,
         )

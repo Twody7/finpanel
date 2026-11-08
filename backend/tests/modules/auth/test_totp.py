@@ -2,10 +2,19 @@ import time
 
 import httpx
 import pyotp
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from finpanel.core.audit import AuditLog
 from finpanel.modules.auth.models import User
+from tests.conftest import PASSWORD, TOTP_SECRET, enable_totp, totp_code
+
+
+@pytest.fixture
+def user(user_without_2fa: User) -> User:
+    """These tests set 2FA up themselves."""
+    return user_without_2fa
 
 
 async def _csrf(c: httpx.AsyncClient) -> str:
@@ -113,42 +122,97 @@ async def test_totp_login_rejects_the_confirmation_code(
     await fresh.aclose()
 
 
-async def test_reenroll_when_already_enabled_conflicts(
+async def _fresh_sign_in(app: FastAPI, user: User, secret: str) -> httpx.Response:
+    """Password then the next code from `secret`, from a client of its own."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as c:
+        r = await c.post(
+            "/api/v1/auth/login", json={"username": user.username, "password": PASSWORD}
+        )
+        assert r.json() == {"status": "totp_required"}
+        return await c.post(
+            "/api/v1/auth/totp", json={"code": await totp_code(app, user.id, secret)}
+        )
+
+
+async def test_enrolling_again_keeps_the_old_2fa_until_confirmed(
     logged_in: httpx.AsyncClient, user: User, app: FastAPI
 ) -> None:
+    await enable_totp(app, user.id)
     csrf = await _csrf(logged_in)
-    r = await logged_in.post("/api/v1/auth/totp/enroll", headers={"X-CSRF-Token": csrf})
-    secret = pyotp.parse_uri(r.json()["otpauth_uri"]).secret
-    confirm = await logged_in.post(
+    r = await logged_in.post(
+        "/api/v1/auth/totp/enroll", json={"password": PASSWORD}, headers={"X-CSRF-Token": csrf}
+    )
+    assert r.status_code == 200
+    new = pyotp.parse_uri(r.json()["otpauth_uri"]).secret
+    assert new != TOTP_SECRET
+
+    # Not confirmed yet: the old 2FA still signs in, the new one doesn't.
+    assert (await _fresh_sign_in(app, user, TOTP_SECRET)).status_code == 200
+    async with app.state.session_factory() as s:
+        row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
+        assert row.totp_enabled and row.totp_pending_secret_encrypted is not None
+        assert new.encode() not in row.totp_pending_secret_encrypted
+
+    r = await logged_in.post(
         "/api/v1/auth/totp/confirm",
-        json={"code": pyotp.TOTP(secret).now()},
+        json={"code": pyotp.TOTP(new).now()},
         headers={"X-CSRF-Token": csrf},
     )
-    assert confirm.status_code == 200
+    assert r.status_code == 200 and len(r.json()["recovery_codes"]) == 10
+    async with app.state.session_factory() as s:
+        row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
+        assert row.totp_enabled and row.totp_pending_secret_encrypted is None
+        actions = list(
+            (
+                await s.execute(select(AuditLog.action).where(AuditLog.action.like("totp.%")))
+            ).scalars()
+        )
+    assert actions == ["totp.replaced"]
 
-    again = await logged_in.post("/api/v1/auth/totp/enroll", headers={"X-CSRF-Token": csrf})
-    assert again.status_code == 409
+    assert (await _fresh_sign_in(app, user, TOTP_SECRET)).status_code == 401
+    assert (await _fresh_sign_in(app, user, new)).status_code == 200
 
+
+async def test_enrolling_again_needs_the_password(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    await enable_totp(app, user.id)
+    headers = {"X-CSRF-Token": await _csrf(logged_in)}
+    for body in (None, {}, {"password": "Wr0ng-password!"}):
+        r = await logged_in.post("/api/v1/auth/totp/enroll", json=body, headers=headers)
+        assert r.status_code == 403, (body, r.text)
+    async with app.state.session_factory() as s:
+        row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
+        assert row.failed_login_count == 0 and row.locked_until is None
+        assert row.totp_pending_secret_encrypted is None
+    assert (await _fresh_sign_in(app, user, TOTP_SECRET)).status_code == 200
+
+
+async def test_confirming_with_nothing_pending_is_refused(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    await enable_totp(app, user.id)
+    r = await logged_in.post(
+        "/api/v1/auth/totp/confirm",
+        json={"code": await totp_code(app, user.id)},
+        headers={"X-CSRF-Token": await _csrf(logged_in)},
+    )
+    assert r.status_code == 400
+
+
+async def test_there_is_no_way_to_turn_2fa_off(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    await enable_totp(app, user.id)
+    r = await logged_in.post(
+        "/api/v1/auth/totp/disable",
+        json={"password": PASSWORD},
+        headers={"X-CSRF-Token": await _csrf(logged_in)},
+    )
+    assert r.status_code in (404, 405)
+    assert not [p for p in app.openapi()["paths"] if "disable" in p]
     async with app.state.session_factory() as s:
         row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
         assert row.totp_enabled
-
-    # the original secret still works for login: enrolment changed nothing
-    fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await fresh.post(
-        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
-    )
-    login_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
-    r = await fresh.post("/api/v1/auth/totp", json={"code": login_code})
-    assert r.status_code == 200
-    await fresh.aclose()
-
-
-async def test_disable_requires_password(logged_in: httpx.AsyncClient, user: User) -> None:
-    csrf = await _csrf(logged_in)
-    r = await logged_in.post(
-        "/api/v1/auth/totp/disable",
-        json={"password": "wrong"},
-        headers={"X-CSRF-Token": csrf},
-    )
-    assert r.status_code == 400

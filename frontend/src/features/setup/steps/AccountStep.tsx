@@ -1,48 +1,23 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ZxcvbnFactory } from "@zxcvbn-ts/core";
-import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
-import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Input } from "@/shared/ui/Input";
-import { PasswordInput } from "@/shared/ui/PasswordInput";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { AppLink } from "@/app/AppLink";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useBootstrap } from "@/features/household/useHousehold";
-import { useSetupStatus } from "@/features/auth/useSession";
+import { useSession, useSetupStatus } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
 import { usernameProblem } from "@/features/auth/username";
-import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
+import {
+  NewPasswordFields,
+  newPasswordProblemKey,
+  usePasswordScore,
+} from "@/features/auth/NewPasswordFields";
 import { WizardActions } from "../WizardActions";
-
-// Built once at module scope: loading the dictionaries and constructing the matcher is
-// relatively expensive, and the options never change between renders.
-const zxcvbn = new ZxcvbnFactory({
-  translations: zxcvbnEnPackage.translations,
-  graphs: zxcvbnCommonPackage.adjacencyGraphs,
-  dictionary: {
-    ...zxcvbnCommonPackage.dictionary,
-    ...zxcvbnEnPackage.dictionary,
-  },
-});
-
-const MIN_SCORE = 3;
-
-/** Bar fill per level: danger, warning, success, always next to the level in words. */
-const METER_FILL = {
-  weak: "bg-danger",
-  fair: "bg-warning",
-  strong: "bg-success",
-} as const;
-
-/** The three words the strength meter's four bars are worth saying out loud. */
-function strengthLevel(score: number): "weak" | "fair" | "strong" {
-  if (score >= MIN_SCORE) return "strong";
-  return score >= 2 ? "fair" : "weak";
-}
 
 const FIELDS = ["username", "password", "bootstrap_token"] as const;
 type Field = (typeof FIELDS)[number] | "confirm";
@@ -53,9 +28,12 @@ type Props = {
   /** Back to a fresh install's first screen. Offered only until the account exists: it can't
    *  be undone. */
   onBack?: () => void;
+  /** The account exists already, signed in as this username, but its 2FA isn't on yet (a
+   *  reload before it was): the step opens on its 2FA section. */
+  createdAs?: string;
 };
 
-export function AccountStep({ onDone, onBack }: Props) {
+export function AccountStep({ onDone, onBack, createdAs }: Props) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   // The step is reached by choosing "Set up a new finpanel": focus moves to its title.
@@ -77,12 +55,18 @@ export function AccountStep({ onDone, onBack }: Props) {
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
-  const [bootstrapped, setBootstrapped] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState(createdAs !== undefined);
+  // 2FA is part of the account: Continue waits until the session says it is on and the
+  // recovery codes are saved. Nothing past this step can be read before (the server refuses
+  // a session without 2FA everything but finishing it).
+  const signedIn = useSession().data?.user;
+  const totpOn = signedIn?.totp_enabled === true;
+  const [codesSaved, setCodesSaved] = useState(false);
+  const ready = totpOn && codesSaved;
+  const totpTitleId = useId();
+  const waitId = useId();
 
-  const score = useMemo(
-    () => (password ? zxcvbn.check(password).score : 0),
-    [password],
-  );
+  const score = usePasswordScore(password);
 
   /** Client-side rules, mirrored from the API, so obvious mistakes never leave the browser. */
   function validate(): FieldErrors {
@@ -94,9 +78,8 @@ export function AccountStep({ onDone, onBack }: Props) {
       errors.username = t("setup.account.usernameTooLong");
     else if (problem === "chars")
       errors.username = t("setup.account.usernameChars");
-    const pw = passwordProblem(password);
-    if (pw) errors.password = t(passwordProblemKey[pw]);
-    else if (score < MIN_SCORE) errors.password = t("setup.account.tooWeak");
+    const pw = newPasswordProblemKey(password, score);
+    if (pw) errors.password = t(pw);
     if (confirm !== password) errors.confirm = t("setup.account.mismatch");
     return errors;
   }
@@ -110,13 +93,11 @@ export function AccountStep({ onDone, onBack }: Props) {
     (touched[field] || submitted ? clientErrors[field] : undefined);
   const touch = (field: Field) => () =>
     setTouched((prev) => ({ ...prev, [field]: true }));
-  const edit =
-    (field: Field, set: (v: string) => void) =>
-    (e: { target: { value: string } }) => {
-      set(e.target.value);
-      if (serverErrors[field])
-        setServerErrors((prev) => ({ ...prev, [field]: undefined }));
-    };
+  const edit = (field: Field, set: (v: string) => void) => (value: string) => {
+    set(value);
+    if (serverErrors[field])
+      setServerErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -170,33 +151,60 @@ export function AccountStep({ onDone, onBack }: Props) {
             <Check className="h-5 w-5" />
           </span>
           <h2 className="text-lg font-semibold tracking-tight text-text">
-            {t("setup.account.created", { username: username.trim() })}
+            {t("setup.account.created", {
+              username: createdAs ?? username.trim(),
+            })}
           </h2>
         </div>
-        <details className="group rounded-md border border-border">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-4 text-sm font-medium text-text hover:bg-surface-subtle [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-90 rtl:rotate-180 rtl:group-open:rotate-90"
+        {/* Open, not behind a disclosure: it can't be skipped. The QR is asked for at once. */}
+        <section
+          aria-labelledby={totpTitleId}
+          className="flex flex-col gap-4 rounded-md border border-border p-4"
+        >
+          <h3
+            id={totpTitleId}
+            className="text-base font-semibold tracking-tight text-text"
+          >
+            {t("setup.account.totpTitle")}
+          </h3>
+          {/* Asked for once the new session has been read: that read hands over the CSRF
+              token every write needs, and bootstrap's answer carries none. */}
+          {signedIn ? (
+            <TotpEnrolment
+              enabled={false}
+              required
+              onSavedChange={setCodesSaved}
             />
-            {t("setup.account.totpPrompt")}
-          </summary>
-          <div className="border-t border-border p-4">
-            <TotpEnrolment enabled={false} />
-          </div>
-        </details>
+          ) : (
+            <div role="status" aria-busy="true">
+              <span className="sr-only">{t("common.loading")}</span>
+              <Skeleton className="h-56 w-56 rounded-md" />
+            </div>
+          )}
+        </section>
         <WizardActions
           primary={
-            <Button type="button" onClick={onDone}>
-              {t("setup.account.continue")}
-            </Button>
+            <>
+              {!ready && (
+                <p id={waitId} className="text-sm text-text-muted">
+                  {t("setup.account.totpFirst")}
+                </p>
+              )}
+              <Button
+                type="button"
+                disabled={!ready}
+                aria-describedby={ready ? undefined : waitId}
+                onClick={onDone}
+              >
+                {t("setup.account.continue")}
+              </Button>
+            </>
           }
         />
       </div>
     );
   }
 
-  const level = strengthLevel(score);
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
@@ -214,62 +222,23 @@ export function AccountStep({ onDone, onBack }: Props) {
         type="text"
         autoComplete="username"
         value={username}
-        onChange={edit("username", setUsername)}
+        onChange={(e) => edit("username", setUsername)(e.target.value)}
         onBlur={touch("username")}
         required
         error={shownError("username")}
       />
-      <div className="flex flex-col gap-2">
-        <PasswordInput
-          label={t("setup.account.password")}
-          autoComplete="new-password"
-          value={password}
-          onChange={edit("password", setPassword)}
-          onBlur={touch("password")}
-          required
-          error={shownError("password")}
-        />
-        <div className="flex items-center gap-3">
-          <div
-            aria-hidden="true"
-            className="flex flex-1 gap-1"
-            data-testid="password-strength"
-          >
-            {[0, 1, 2, 3].map((i) => (
-              <span
-                key={i}
-                // A typed password always lights the first bar, so "weak" is never an empty
-                // track. The fill follows the level; the word beside it carries the meaning.
-                className={`h-1.5 flex-1 rounded-full transition-colors ${
-                  password && i < Math.max(score, 1)
-                    ? METER_FILL[level]
-                    : "bg-border-strong"
-                }`}
-              />
-            ))}
-          </div>
-          {/* The bars are decorative; this is the same reading in words, announced as it
-              changes. */}
-          <span
-            aria-live="polite"
-            className="min-w-[9.5rem] whitespace-nowrap text-right text-xs text-text-muted"
-          >
-            {password
-              ? t("setup.account.strength", {
-                  level: t(`setup.account.strengthLevel.${level}`),
-                })
-              : ""}
-          </span>
-        </div>
-      </div>
-      <PasswordInput
-        label={t("setup.account.confirmPassword")}
-        autoComplete="new-password"
-        value={confirm}
-        onChange={edit("confirm", setConfirm)}
-        onBlur={touch("confirm")}
-        required
-        error={shownError("confirm")}
+      <NewPasswordFields
+        password={password}
+        confirm={confirm}
+        score={score}
+        onPasswordChange={edit("password", setPassword)}
+        onConfirmChange={edit("confirm", setConfirm)}
+        onPasswordBlur={touch("password")}
+        onConfirmBlur={touch("confirm")}
+        passwordLabel={t("setup.account.password")}
+        confirmLabel={t("setup.account.confirmPassword")}
+        passwordError={shownError("password")}
+        confirmError={shownError("confirm")}
       />
       {needsToken && (
         <Input
@@ -278,7 +247,9 @@ export function AccountStep({ onDone, onBack }: Props) {
           autoComplete="off"
           className="font-mono"
           value={bootstrapToken}
-          onChange={edit("bootstrap_token", setBootstrapToken)}
+          onChange={(e) =>
+            edit("bootstrap_token", setBootstrapToken)(e.target.value)
+          }
           onBlur={touch("bootstrap_token")}
           required
           error={shownError("bootstrap_token")}

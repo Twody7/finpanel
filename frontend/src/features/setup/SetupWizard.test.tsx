@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SetupWizard } from "./SetupWizard";
+import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import {
@@ -14,8 +15,11 @@ import {
 // The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
 vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
-test("fresh instance starts at Account, bootstrap then moves to Household; skipping reaches Review", async () => {
+test("fresh instance starts at Account, bootstrap and 2FA then move to Household; skipping reaches Review", async () => {
   let bootstrapped = false;
+  let totp = false;
+  // Nothing past the account is read until its 2FA is on: the server would refuse it.
+  let householdReadEarly = false;
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({
@@ -33,15 +37,26 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
             user: {
               id: "1",
               username: "dave",
-              totp_enabled: false,
+              totp_enabled: totp,
               setup_completed: false,
             },
             csrf_token: "t",
           })
         : HttpResponse.json({ status: 401 }, { status: 401 }),
     ),
-    http.get("/api/v1/household", () =>
+    http.post("/api/v1/auth/totp/enroll", () =>
       HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:dave?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
+    http.get("/api/v1/household", () => {
+      if (!totp) householdReadEarly = true;
+      return HttpResponse.json({
         id: "h",
         name: "My household",
         base_currency: "EUR",
@@ -49,8 +64,8 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
         number_format: "auto",
         setup_completed: false,
         setup_progress: { encryption: "done" },
-      }),
-    ),
+      });
+    }),
     http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
     http.get("/api/v1/categories", () => HttpResponse.json([])),
     http.post("/api/v1/setup/complete", () =>
@@ -83,7 +98,20 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   );
   await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
   await user.click(screen.getByRole("button", { name: /set password/i }));
-  await user.click(await screen.findByRole("button", { name: /^continue$/i }));
+  // 2FA is part of the account: Continue waits for it.
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  expect(screen.getByRole("button", { name: /^continue$/i })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  const next = screen.getByRole("button", { name: /^continue$/i });
+  await vi.waitFor(() => expect(next).toBeEnabled());
+  expect(householdReadEarly).toBe(false);
+  await user.click(next);
   // The encryption key comes right after the account and cannot be skipped.
   expect(
     await screen.findByRole("heading", { name: /save your encryption key/i }),
@@ -110,7 +138,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
 });
 
-test("existing account: all five steps are shown, Account is done and the wizard opens on Household", async () => {
+test("existing account: every step is shown, Account is done and the wizard opens on Household", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
@@ -120,7 +148,7 @@ test("existing account: all five steps are shown, Account is done and the wizard
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -147,7 +175,7 @@ test("existing account: all five steps are shown, Account is done and the wizard
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
-  expect(steps).toHaveLength(6);
+  expect(steps).toHaveLength(7);
   expect(steps[0]).toHaveTextContent(/account/i);
   expect(steps[0]).toHaveTextContent("✓"); // completed, not renumbered away
   expect(steps[1]).toHaveTextContent(/encryption/i);
@@ -156,35 +184,131 @@ test("existing account: all five steps are shown, Account is done and the wizard
   expect(steps[2]).toHaveTextContent("3");
 });
 
-test("after reset-account the wizard jumps to Review and says the data survived", async () => {
-  // needs_bootstrap is true again, but the household is still fully configured: replaying
-  // all six steps (encryption included) over it would be wrong and unexplained.
+test("after reset-account the new login sets up 2FA on the first sign-in's screen, then opens Home", async () => {
+  // reset-account removes every login but keeps the household, set up: the wizard makes the
+  // new login, then the first sign-in's screen takes over (as /setup mounts it) for its 2FA
+  // and opens Home. The wizard's other steps (People included) never show again.
+  let bootstrapped = false;
+  let totp = false;
   server.use(
     http.get("/api/v1/setup/status", () =>
-      HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
+      HttpResponse.json({
+        needs_bootstrap: !bootstrapped,
+        setup_completed: true,
+      }),
+    ),
+    http.post("/api/v1/setup/bootstrap", () => {
+      bootstrapped = true;
+      return HttpResponse.json({ status: "ok" });
+    }),
+    http.get("/api/v1/auth/session", () =>
+      bootstrapped
+        ? HttpResponse.json({
+            user: {
+              id: "1",
+              username: "new.login",
+              totp_enabled: totp,
+              setup_completed: true,
+            },
+            csrf_token: "t",
+          })
+        : HttpResponse.json({ status: 401 }, { status: 401 }),
+    ),
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:new.login?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <FinishSignInGate inSetup>
+        <SetupWizard />
+      </FinishSignInGate>
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Set up a new finpanel" }),
+  );
+  await user.type(await screen.findByLabelText(/^username/i), "new.login");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
+  await user.click(screen.getByRole("button", { name: /set password/i }));
+  expect(
+    await screen.findByText(
+      "finpanel now asks everyone for a code from an authenticator app. Set it up to continue.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Step \d of 7/)).not.toBeInTheDocument();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Open finpanel" }));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
+  expect(
+    screen.queryByRole("heading", { name: "Who else signs in?" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a reload before 2FA reopens the account's 2FA, and Continue picks up where setup left off", async () => {
+  let totp = false;
+  let householdReadEarly = false;
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
     ),
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: totp,
           setup_completed: false,
         },
         csrf_token: "t",
       }),
     ),
-    http.get("/api/v1/household", () =>
+    http.post("/api/v1/auth/totp/enroll", () =>
       HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:dave?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
+    http.get("/api/v1/household", () => {
+      if (!totp) householdReadEarly = true;
+      return HttpResponse.json({
         id: "h",
         name: "My household",
         base_currency: "EUR",
         locale: "en-GB",
         number_format: "auto",
-        setup_completed: true,
-        setup_progress: { encryption: "done", household: "done" },
-      }),
-    ),
+        setup_completed: false,
+        setup_progress: { encryption: "done" },
+      });
+    }),
   );
   render(
     <TestProviders>
@@ -192,11 +316,31 @@ test("after reset-account the wizard jumps to Review and says the data survived"
     </TestProviders>,
   );
   expect(
-    await screen.findByRole("heading", { name: /^review$/i }),
+    await screen.findByRole("heading", {
+      name: "Account created — you're signed in as dave",
+    }),
   ).toBeInTheDocument();
+  const steps = screen.getAllByRole("listitem");
+  expect(steps[0]).toHaveAttribute("aria-current", "step");
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  // 2FA is on and the household can be read now, but the codes stay until Continue.
+  const next = screen.getByRole("button", { name: /^continue$/i });
+  await vi.waitFor(() => expect(next).toBeEnabled());
+  expect(screen.getByTestId("recovery-code")).toBeInTheDocument();
+  expect(householdReadEarly).toBe(false);
+  await user.click(next);
   expect(
-    screen.getByText(/your household data is still here/i),
+    await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("✓");
 });
 
 test("existing account: reopens on the first unfinished step and saves progress after each step", async () => {
@@ -210,7 +354,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -227,6 +371,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
         setup_progress: {
           encryption: "done",
           household: "done",
+          people: "skipped",
           integrations: "skipped",
         },
       }),
@@ -260,7 +405,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
   expect(steps[2]).toHaveTextContent("✓");
-  expect(steps[4]).toHaveAttribute("aria-current", "step");
+  expect(steps[5]).toHaveAttribute("aria-current", "step");
 
   // Visited steps are clickable to go back; the account and future steps are not.
   const user = userEvent.setup();
@@ -290,10 +435,210 @@ test("existing account: reopens on the first unfinished step and saves progress 
       {
         encryption: "done",
         household: "done",
+        people: "skipped",
         integrations: "skipped",
         categories: "done",
       },
     ]),
+  );
+});
+
+function peopleStepHandlers(saved: unknown[]) {
+  return [
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "first.person",
+          totp_enabled: true,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { encryption: "done", household: "done" },
+      }),
+    ),
+    http.put("/api/v1/setup/progress", async ({ request }) => {
+      saved.push(((await request.json()) as { steps: unknown }).steps);
+      return HttpResponse.json({});
+    }),
+    http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
+  ];
+}
+
+test("People follows Household: Skip while nobody was added, and Continue saves it done once someone was", async () => {
+  const saved: unknown[] = [];
+  const you = {
+    id: "1",
+    username: "first.person",
+    last_login_at: null,
+    you: true,
+    setup_until: null as string | null,
+    expired: false,
+  };
+  let people = [you];
+  server.use(
+    ...peopleStepHandlers(saved),
+    http.get("/api/v1/household/people", () => HttpResponse.json(people)),
+    http.post("/api/v1/auth/people", () => {
+      const sam = {
+        ...you,
+        id: "2",
+        username: "sam",
+        you: false,
+        setup_until: "2026-11-15T10:00:00Z",
+      };
+      people = [you, sam];
+      return HttpResponse.json(
+        { person: sam, temporary_password: "tmp-Pass-1234-abcd" },
+        { status: 201 },
+      );
+    }),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Who else signs in?" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Add anyone who shares this household's money. They choose their own password and 2FA.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Step 4 of 7 — People")).toBeInTheDocument();
+  expect(await screen.findByRole("list", { name: "People" })).toHaveTextContent(
+    "first.person",
+  );
+  expect(
+    screen.getByRole("button", { name: /skip this step/i }),
+  ).toBeInTheDocument();
+  // Back to Household: People is not the first step that can be revisited.
+  expect(screen.getByRole("button", { name: /^back$/i })).toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Add person" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add person" });
+  await user.type(screen.getByLabelText("Username"), "sam");
+  await user.type(
+    screen.getByLabelText("Your password"),
+    "Correct-horse-battery-2026",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Add person" }));
+  await user.click(await screen.findByRole("button", { name: "Done" }));
+  await vi.waitFor(() =>
+    expect(screen.getByRole("list", { name: "People" })).toHaveTextContent(
+      "sam",
+    ),
+  );
+  expect(screen.queryByRole("button", { name: /skip this step/i })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^continue$/i }));
+  expect(
+    await screen.findByRole("heading", { name: /^integrations$/i }),
+  ).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { encryption: "done", household: "done", people: "done" },
+    ]),
+  );
+});
+
+test("Skip the rest on People saves it done once someone else can sign in", async () => {
+  const saved: unknown[] = [];
+  const person = {
+    id: "1",
+    username: "first.person",
+    last_login_at: null,
+    you: true,
+    setup_until: null,
+    expired: false,
+  };
+  server.use(
+    ...peopleStepHandlers(saved),
+    http.get("/api/v1/household/people", () =>
+      HttpResponse.json([
+        person,
+        {
+          ...person,
+          id: "2",
+          username: "sam",
+          you: false,
+          setup_until: "2026-11-15T10:00:00Z",
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { name: "Who else signs in?" });
+  await vi.waitFor(() =>
+    expect(screen.getByRole("list", { name: "People" })).toHaveTextContent(
+      "sam",
+    ),
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
+  await screen.findByRole("heading", { name: /^review$/i });
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      {
+        encryption: "done",
+        household: "done",
+        people: "done",
+        integrations: "skipped",
+        categories: "skipped",
+      },
+    ]),
+  );
+  expect(screen.getByRole("row", { name: /people/i })).not.toHaveTextContent(
+    /skipped/i,
+  );
+});
+
+test("Skip on People saves it skipped, and Review lists it", async () => {
+  const saved: unknown[] = [];
+  server.use(...peopleStepHandlers(saved));
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { name: "Who else signs in?" });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /skip this step/i }),
+  );
+  await screen.findByRole("heading", { name: /^integrations$/i });
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { encryption: "done", household: "done", people: "skipped" },
+    ]),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
+  await screen.findByRole("heading", { name: /^review$/i });
+  expect(screen.getByRole("row", { name: /people/i })).toHaveTextContent(
+    /skipped/i,
   );
 });
 
@@ -323,7 +668,7 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -337,7 +682,11 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: { encryption: "done", household: "done" },
+        setup_progress: {
+          encryption: "done",
+          household: "done",
+          people: "skipped",
+        },
       }),
     ),
     http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
@@ -410,7 +759,7 @@ test("the CoinGecko guide opens on the Integrations step too, and closes when th
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -424,7 +773,11 @@ test("the CoinGecko guide opens on the Integrations step too, and closes when th
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: { encryption: "done", household: "done" },
+        setup_progress: {
+          encryption: "done",
+          household: "done",
+          people: "skipped",
+        },
       }),
     ),
     http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
@@ -497,7 +850,7 @@ describe("a fresh install's first screen", () => {
         "Start a new finpanel, or bring back one you had from its backup.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
     expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
     // "New" first, and the context's one primary; the restore is secondary.
     const buttons = screen
@@ -536,7 +889,7 @@ describe("a fresh install's first screen", () => {
       name: "Create your account",
     });
     await vi.waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText("Step 1 of 6 — Account")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 7 — Account")).toBeInTheDocument();
     expect(
       screen.getByRole("list", { name: "Setup progress" }),
     ).toBeInTheDocument();
@@ -545,7 +898,7 @@ describe("a fresh install's first screen", () => {
       name: "Set up a new finpanel",
     });
     expect(again).toHaveFocus();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
   });
 
   test("from the moment the account is being made, the account step offers no way back", async () => {
@@ -632,7 +985,7 @@ describe("a fresh install's first screen", () => {
     ).toBeInTheDocument();
     // Not a wizard step: no stepper, no step count, and the tab says what the page is.
     expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
     expect(document.title).toBe("Restore from a backup — finpanel");
 
     await user.click(screen.getByRole("button", { name: "Back" }));
