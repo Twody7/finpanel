@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy } from "lucide-react";
+import { Copy, RefreshCw } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { isApiError } from "@/shared/api/errors";
 import { useTotpConfirm, useTotpEnrol } from "./useSecurity";
 
 type Props = {
@@ -21,19 +23,25 @@ type Props = {
   doneLabel?: string;
   /** Called once the recovery codes are saved; the button spins until it settles. */
   onDone?: () => void | Promise<void>;
+  /** Required only: the caller's own button moves on (the wizard's Continue), so the
+   *  recovery codes carry no last button of their own and their checkbox is reported here. */
+  onSavedChange?: (saved: boolean) => void;
 };
 
 /**
  * Self-contained TOTP enrolment flow, reused by the setup wizard's AccountStep (right after
  * bootstrap), the first sign-in and the admin panel's SecurityTab. `enabled` is owned by the
  * caller (it comes from the session), so after a successful confirm the caller re-fetches the
- * session and this component naturally flips to the enabled view. 2FA can't be turned off.
+ * session and this component naturally flips to the enabled view. 2FA can't be turned off:
+ * once on, it can only be set up again (the password, a new QR code, new recovery codes), and
+ * the old one keeps working until the new code is confirmed.
  */
 export function TotpEnrolment({
   enabled,
   required = false,
   doneLabel,
   onDone,
+  onSavedChange,
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -46,6 +54,24 @@ export function TotpEnrolment({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // Set up again: the password panel, then the same QR and codes steps, with Cancel on the
+  // QR step and the codes' own words. `replacing` holds from the password to Done.
+  const [askPassword, setAskPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const setUpAgainRef = useRef<HTMLButtonElement>(null);
+  // Leaving the flow hands focus back to Set up again, which only renders after the change.
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (askPassword) passwordRef.current?.focus();
+  }, [askPassword]);
+  useEffect(() => {
+    if (!refocus) return;
+    setUpAgainRef.current?.focus();
+    setRefocus(false);
+  }, [refocus]);
 
   // Required: ask for the QR as soon as the step shows. Once only, even when an effect runs
   // twice: every request makes a new secret, and only the last one asked for would confirm.
@@ -65,6 +91,39 @@ export function TotpEnrolment({
     } catch (err) {
       setError(errorMessage(err, t));
     }
+  }
+
+  async function submitPassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    // Checked here: the server answers an empty password with a 422, not a message.
+    if (!password) {
+      setPasswordError(t("security.totp.passwordRequired"));
+      return;
+    }
+    try {
+      const r = await enrol.mutateAsync(password);
+      setReplacing(true);
+      setAskPassword(false);
+      setPassword("");
+      setOtpauthUri(r.otpauth_uri);
+    } catch (err) {
+      if (isApiError(err) && err.status === 403 && err.type === "forbidden")
+        setPasswordError(t("security.totp.wrongPassword"));
+      else setError(errorMessage(err, t));
+    }
+  }
+
+  /** Back to the enabled view with nothing changed (or, after Done, the new 2FA in place). */
+  function leaveSetUpAgain() {
+    setAskPassword(false);
+    setPassword("");
+    setPasswordError(null);
+    setReplacing(false);
+    setOtpauthUri(null);
+    setCode("");
+    setError(null);
+    setRefocus(true);
   }
 
   async function submitConfirm() {
@@ -92,6 +151,13 @@ export function TotpEnrolment({
     setCode("");
     setRecoveryCodes(null);
     setSaved(false);
+    if (replacing) {
+      leaveSetUpAgain();
+      toast.push({
+        kind: "success",
+        message: t("security.totp.setUpAgainDone"),
+      });
+    }
     void onDone?.();
   }
 
@@ -122,10 +188,18 @@ export function TotpEnrolment({
         {/* High attention but calm: these are credentials to keep, not an error. */}
         <Alert
           tone="info"
-          title={t("security.totp.recoveryTitle")}
+          title={t(
+            replacing
+              ? "security.totp.newRecoveryTitle"
+              : "security.totp.recoveryTitle",
+          )}
           className="w-full"
         >
-          {t("security.totp.recoveryIntro")}
+          {t(
+            replacing
+              ? "security.totp.newRecoveryIntro"
+              : "security.totp.recoveryIntro",
+          )}
         </Alert>
         <ul className="grid w-full grid-cols-1 gap-x-6 gap-y-1 rounded-md bg-surface-subtle p-4 font-mono text-sm text-text sm:grid-cols-2">
           {recoveryCodes.map((c) => (
@@ -146,31 +220,23 @@ export function TotpEnrolment({
           <input
             type="checkbox"
             checked={saved}
-            onChange={(e) => setSaved(e.target.checked)}
+            onChange={(e) => {
+              setSaved(e.target.checked);
+              onSavedChange?.(e.target.checked);
+            }}
           />
           {t("security.totp.savedCodes")}
         </label>
-        <Button
-          type="button"
-          disabled={!saved}
-          loading={leaving}
-          onClick={() => void done()}
-        >
-          {doneLabel ?? t("security.totp.done")}
-        </Button>
-      </div>
-    );
-  }
-
-  if (enabled) {
-    return (
-      // `items-start` on the column keeps the rows below from stretching to the card width.
-      <div className="flex flex-col items-start gap-3">
-        <Badge tone="success">{t("security.totp.enabledBadge")}</Badge>
-        <p className="max-w-prose text-sm text-text-muted">
-          {t("security.totp.enabledBody")}
-        </p>
-        {errorAlert}
+        {!(required && onSavedChange) && (
+          <Button
+            type="button"
+            disabled={!saved}
+            loading={leaving}
+            onClick={() => void done()}
+          >
+            {doneLabel ?? t("security.totp.done")}
+          </Button>
+        )}
       </div>
     );
   }
@@ -209,14 +275,88 @@ export function TotpEnrolment({
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
-        <Button
-          type="button"
-          loading={confirm.isPending}
-          onClick={() => void submitConfirm()}
-        >
-          {t("security.totp.confirm")}
-        </Button>
+        {/* Setting up again can still be called off here: the new secret is dropped, and
+            the 2FA in use never changed. Cancel left of Confirm. */}
+        <div className="flex gap-2">
+          {replacing && (
+            <Button type="button" variant="secondary" onClick={leaveSetUpAgain}>
+              {t("common.cancel")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            loading={confirm.isPending}
+            onClick={() => void submitConfirm()}
+          >
+            {t("security.totp.confirm")}
+          </Button>
+        </div>
         {errorAlert}
+      </div>
+    );
+  }
+
+  if (enabled) {
+    return (
+      // Status left, action right, as the disabled state's row. `items-start` on the column
+      // keeps the rows below from stretching to the card width.
+      <div className="flex flex-col items-start gap-3">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <Badge tone="success">{t("security.totp.enabledBadge")}</Badge>
+          {!askPassword && (
+            <Button
+              ref={setUpAgainRef}
+              type="button"
+              variant="secondary"
+              className="w-fit"
+              icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+              onClick={() => setAskPassword(true)}
+            >
+              {t("security.totp.setUpAgain")}
+            </Button>
+          )}
+        </div>
+        <p className="max-w-prose text-sm text-text-muted">
+          {t("security.totp.enabledBody")}
+        </p>
+        {askPassword && (
+          <form
+            onSubmit={(e) => void submitPassword(e)}
+            className="flex w-full flex-col gap-3 border-t border-border pt-4"
+          >
+            {/* What happens to the 2FA in use, before asking for the password. */}
+            <p className="max-w-prose text-sm text-text">
+              {t("security.totp.setUpAgainBody")}
+            </p>
+            <PasswordInput
+              ref={passwordRef}
+              className="w-full max-w-sm"
+              label={t("security.totp.password")}
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setPasswordError(null);
+              }}
+              error={passwordError ?? undefined}
+            />
+            {errorAlert}
+            {/* Cancel left, the way forward right. */}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={leaveSetUpAgain}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" loading={enrol.isPending}>
+                {t("common.continueOnly")}
+              </Button>
+            </div>
+          </form>
+        )}
+        {!askPassword && errorAlert}
       </div>
     );
   }

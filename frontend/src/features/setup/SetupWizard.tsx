@@ -117,14 +117,28 @@ export function SetupWizard() {
   // On an instance that already has its account, pick up where the user left off: the
   // per-step outcome is stored on the household, and the wizard opens on the first step
   // without one (or on Review when every step has one).
-  const household = useHousehold(session.data != null);
+  // Read only once 2FA is on: the server refuses a session without it everything else.
+  const household = useHousehold(session.data?.user.totp_enabled === true);
+  // The first account sets up 2FA on the Account step before anything else. A session still
+  // without it (a reload before 2FA was confirmed) reopens that step, which stays up until its
+  // Continue even once 2FA is on: the recovery codes must stay until they are saved. Held from
+  // the first read, so the step list never jumps under the person.
+  const [accountOpen, setAccountOpen] = useState(false);
   const [restored, setRestored] = useState(false);
+  if (
+    mode === "normal" &&
+    !restored &&
+    !accountOpen &&
+    session.data &&
+    !session.data.user.totp_enabled
+  )
+    setAccountOpen(true);
   // After `reset-account` the instance needs bootstrapping again but every other setting
   // survived. Without this the wizard would replay all six steps on top of a configured
   // household, and say nothing about the data still being there.
   const [reusedExisting, setReusedExisting] = useState(false);
   useEffect(() => {
-    if (restored || !household.data) return;
+    if (restored || accountOpen || !household.data) return;
     const alreadySetUp = household.data.setup_completed;
     if (mode !== "normal" && !alreadySetUp) return;
     const saved: Outcome = household.data.setup_progress ?? {};
@@ -138,7 +152,7 @@ export function SetupWizard() {
     setFurthest(target);
     setRestored(true);
     if (mode !== "normal") setReusedExisting(true);
-  }, [mode, restored, household.data, steps]);
+  }, [mode, restored, accountOpen, household.data, steps]);
 
   // A normal (already-bootstrapped) instance requires a session to run the rest of the wizard;
   // redirect to /login rather than rendering steps the visitor can't complete.
@@ -177,7 +191,11 @@ export function SetupWizard() {
       />
     );
   if (mode === null || (mode === "normal" && session.isPending)) return null;
-  if (mode === "normal" && (session.data === null || !restored)) return null;
+  if (
+    mode === "normal" &&
+    (session.data === null || (!restored && !accountOpen))
+  )
+    return null;
 
   const current = steps[Math.min(index, steps.length - 1)]!;
   const commit = (next: Outcome, nextIndex: number) => {
@@ -292,7 +310,15 @@ export function SetupWizard() {
             {!choosing && current === "account" && (
               <Suspense fallback={<TableSkeleton rows={4} />}>
                 <AccountStep
-                  onDone={() => advance("done")}
+                  // Reopened: Continue lets the wizard pick up where setup left off.
+                  onDone={
+                    accountOpen
+                      ? () => setAccountOpen(false)
+                      : () => advance("done")
+                  }
+                  createdAs={
+                    accountOpen ? session.data?.user.username : undefined
+                  }
                   // Only a fresh install came from the choice.
                   onBack={
                     mode === "bootstrap" ? () => backToChoice("new") : undefined

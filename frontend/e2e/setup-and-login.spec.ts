@@ -11,7 +11,7 @@ const password = "Correct-horse-battery-2026";
 // scripts/e2e.sh writes this same token into .env.e2e for the throwaway stack.
 const setupToken = "e2e-setup-token";
 
-test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
+test("fresh instance: bootstrap + TOTP -> wizard -> TOTP set up again -> login -> admin", async ({
   page,
   context,
 }) => {
@@ -28,7 +28,25 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.getByLabel(/setup token/i).fill(setupToken);
   await page.getByRole("button", { name: /set password/i }).click();
 
-  // Account created: success state with a collapsed optional TOTP prompt and a Continue button.
+  // Account created: 2FA is part of it, open at once, and Continue waits for it. Nothing
+  // past this step can be read before (the server refuses a session without 2FA).
+  const totpSection = page.getByRole("region", {
+    name: "Set up two-factor authentication",
+  });
+  const firstSecret = (
+    await totpSection.getByTestId("totp-secret").innerText()
+  ).trim();
+  await expect(
+    page.getByRole("button", { name: /^continue$/i }),
+  ).toBeDisabled();
+  await totpSection
+    .getByLabel(/authentication code/i)
+    .fill(new TOTP({ secret: firstSecret, digits: 6, period: 30 }).generate());
+  await totpSection.getByRole("button", { name: /^confirm$/i }).click();
+  await expect(totpSection.getByTestId("recovery-code")).toHaveCount(10);
+  await totpSection
+    .getByRole("checkbox", { name: /saved these codes/i })
+    .check();
   await page.getByRole("button", { name: /^continue$/i }).click();
 
   // The e2e stack sets no FINPANEL_MASTER_KEY, so the api generated one: shown once here.
@@ -66,12 +84,14 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.getByRole("button", { name: /finish setup/i }).click();
   await expect(page).toHaveURL(/\/$/);
 
-  // enable TOTP in admin
+  // 2FA can't be turned off, only set up again: the password, then a new QR code.
   await page.goto("/admin/security");
-  await page
-    .getByRole("button", { name: /enable two-factor authentication/i })
-    .click();
+  await expect(page.getByRole("button", { name: /disable/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Set up again" }).click();
+  await page.getByLabel("Your password").fill(password);
+  await page.getByRole("button", { name: /^continue$/i }).click();
   const secretText = await page.getByTestId("totp-secret").innerText();
+  expect(secretText.trim()).not.toBe(firstSecret);
   const totp = new TOTP({ secret: secretText.trim(), digits: 6, period: 30 });
   // e2e/restore.spec.ts signs in after restoring this instance, two-factor included: it reads
   // the secret from the storage state saved at the end of this spec.
@@ -87,6 +107,9 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   expect(codes).toHaveLength(10);
   await page.getByRole("checkbox", { name: /saved these codes/i }).check();
   await page.getByRole("button", { name: /^done$/i }).click();
+  await expect(
+    page.getByText("Two-factor authentication set up again."),
+  ).toBeVisible();
 
   // edit a category and revoke a session
   await page.goto("/admin/categories");

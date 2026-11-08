@@ -15,7 +15,7 @@ const idleMinutesSetting = {
   value: 30,
 };
 
-test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async () => {
+test("lists sessions, revokes one, sets 2FA up again and shows the new recovery codes", async () => {
   let sessions = [
     {
       id: "a",
@@ -40,7 +40,7 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: true,
         },
         csrf_token: "t",
@@ -81,7 +81,13 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   await vi.waitFor(() =>
     expect(screen.queryByText("Safari")).not.toBeInTheDocument(),
   );
-  await user.click(screen.getByRole("button", { name: /enable two-factor/i }));
+  // 2FA is always on: it can only be set up again, behind the password.
+  expect(
+    screen.queryByRole("button", { name: /disable/i }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  await user.type(screen.getByLabelText("Your password"), "My-password-2026");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(/JBSWY3DPEHPK3PXP/)).toBeInTheDocument();
   // Scannable QR: at least 192px and a 4-module quiet zone (the dark modules start at 4,4
   // in the viewBox rather than hugging the edge), otherwise phone cameras cannot lock on.
@@ -91,7 +97,7 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   const modules = qr!.querySelector('path[fill="#000000"]');
   expect(modules!.getAttribute("d")!.startsWith("M4 4")).toBe(true);
   await user.type(screen.getByLabelText(/authentication code/i), "123456");
-  await user.click(screen.getByRole("button", { name: /confirm/i }));
+  await user.click(screen.getByRole("button", { name: /^confirm$/i }));
   expect(await screen.findByText("aaaa-bbbb-cccc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^done$/i })).toBeDisabled();
   // Copying gives visible feedback, and copies one code per line.

@@ -14,8 +14,11 @@ import {
 // The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
 vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
-test("fresh instance starts at Account, bootstrap then moves to Household; skipping reaches Review", async () => {
+test("fresh instance starts at Account, bootstrap and 2FA then move to Household; skipping reaches Review", async () => {
   let bootstrapped = false;
+  let totp = false;
+  // Nothing past the account is read until its 2FA is on: the server would refuse it.
+  let householdReadEarly = false;
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({
@@ -33,15 +36,26 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
             user: {
               id: "1",
               username: "dave",
-              totp_enabled: false,
+              totp_enabled: totp,
               setup_completed: false,
             },
             csrf_token: "t",
           })
         : HttpResponse.json({ status: 401 }, { status: 401 }),
     ),
-    http.get("/api/v1/household", () =>
+    http.post("/api/v1/auth/totp/enroll", () =>
       HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:dave?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
+    http.get("/api/v1/household", () => {
+      if (!totp) householdReadEarly = true;
+      return HttpResponse.json({
         id: "h",
         name: "My household",
         base_currency: "EUR",
@@ -49,8 +63,8 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
         number_format: "auto",
         setup_completed: false,
         setup_progress: { encryption: "done" },
-      }),
-    ),
+      });
+    }),
     http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
     http.get("/api/v1/categories", () => HttpResponse.json([])),
     http.post("/api/v1/setup/complete", () =>
@@ -83,7 +97,20 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   );
   await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
   await user.click(screen.getByRole("button", { name: /set password/i }));
-  await user.click(await screen.findByRole("button", { name: /^continue$/i }));
+  // 2FA is part of the account: Continue waits for it.
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  expect(screen.getByRole("button", { name: /^continue$/i })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  const next = screen.getByRole("button", { name: /^continue$/i });
+  await vi.waitFor(() => expect(next).toBeEnabled());
+  expect(householdReadEarly).toBe(false);
+  await user.click(next);
   // The encryption key comes right after the account and cannot be skipped.
   expect(
     await screen.findByRole("heading", { name: /save your encryption key/i }),
@@ -120,7 +147,7 @@ test("existing account: all five steps are shown, Account is done and the wizard
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -168,7 +195,7 @@ test("after reset-account the wizard jumps to Review and says the data survived"
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -199,6 +226,80 @@ test("after reset-account the wizard jumps to Review and says the data survived"
   ).toBeInTheDocument();
 });
 
+test("a reload before 2FA reopens the account's 2FA, and Continue picks up where setup left off", async () => {
+  let totp = false;
+  let householdReadEarly = false;
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: totp,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:dave?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      totp = true;
+      return HttpResponse.json({ recovery_codes: ["aaaa-1111"] });
+    }),
+    http.get("/api/v1/household", () => {
+      if (!totp) householdReadEarly = true;
+      return HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { encryption: "done" },
+      });
+    }),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", {
+      name: "Account created — you're signed in as dave",
+    }),
+  ).toBeInTheDocument();
+  const steps = screen.getAllByRole("listitem");
+  expect(steps[0]).toHaveAttribute("aria-current", "step");
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  // 2FA is on and the household can be read now, but the codes stay until Continue.
+  const next = screen.getByRole("button", { name: /^continue$/i });
+  await vi.waitFor(() => expect(next).toBeEnabled());
+  expect(screen.getByTestId("recovery-code")).toBeInTheDocument();
+  expect(householdReadEarly).toBe(false);
+  await user.click(next);
+  expect(
+    await screen.findByRole("heading", { name: /household/i }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("✓");
+});
+
 test("existing account: reopens on the first unfinished step and saves progress after each step", async () => {
   const saved: unknown[] = [];
   server.use(
@@ -210,7 +311,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -323,7 +424,7 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",
@@ -410,7 +511,7 @@ test("the CoinGecko guide opens on the Integrations step too, and closes when th
         user: {
           id: "1",
           username: "dave",
-          totp_enabled: false,
+          totp_enabled: true,
           setup_completed: false,
         },
         csrf_token: "t",

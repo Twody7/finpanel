@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Input } from "@/shared/ui/Input";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { AppLink } from "@/app/AppLink";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useBootstrap } from "@/features/household/useHousehold";
-import { useSetupStatus } from "@/features/auth/useSession";
+import { useSession, useSetupStatus } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
 import { usernameProblem } from "@/features/auth/username";
 import {
@@ -27,9 +28,12 @@ type Props = {
   /** Back to a fresh install's first screen. Offered only until the account exists: it can't
    *  be undone. */
   onBack?: () => void;
+  /** The account exists already, signed in as this username, but its 2FA isn't on yet (a
+   *  reload before it was): the step opens on its 2FA section. */
+  createdAs?: string;
 };
 
-export function AccountStep({ onDone, onBack }: Props) {
+export function AccountStep({ onDone, onBack, createdAs }: Props) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   // The step is reached by choosing "Set up a new finpanel": focus moves to its title.
@@ -51,7 +55,16 @@ export function AccountStep({ onDone, onBack }: Props) {
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
-  const [bootstrapped, setBootstrapped] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState(createdAs !== undefined);
+  // 2FA is part of the account: Continue waits until the session says it is on and the
+  // recovery codes are saved. Nothing past this step can be read before (the server refuses
+  // a session without 2FA everything but finishing it).
+  const signedIn = useSession().data?.user;
+  const totpOn = signedIn?.totp_enabled === true;
+  const [codesSaved, setCodesSaved] = useState(false);
+  const ready = totpOn && codesSaved;
+  const totpTitleId = useId();
+  const waitId = useId();
 
   const score = usePasswordScore(password);
 
@@ -138,26 +151,54 @@ export function AccountStep({ onDone, onBack }: Props) {
             <Check className="h-5 w-5" />
           </span>
           <h2 className="text-lg font-semibold tracking-tight text-text">
-            {t("setup.account.created", { username: username.trim() })}
+            {t("setup.account.created", {
+              username: createdAs ?? username.trim(),
+            })}
           </h2>
         </div>
-        <details className="group rounded-md border border-border">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-4 text-sm font-medium text-text hover:bg-surface-subtle [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-90 rtl:rotate-180 rtl:group-open:rotate-90"
+        {/* Open, not behind a disclosure: it can't be skipped. The QR is asked for at once. */}
+        <section
+          aria-labelledby={totpTitleId}
+          className="flex flex-col gap-4 rounded-md border border-border p-4"
+        >
+          <h3
+            id={totpTitleId}
+            className="text-base font-semibold tracking-tight text-text"
+          >
+            {t("setup.account.totpTitle")}
+          </h3>
+          {/* Asked for once the new session has been read: that read hands over the CSRF
+              token every write needs, and bootstrap's answer carries none. */}
+          {signedIn ? (
+            <TotpEnrolment
+              enabled={false}
+              required
+              onSavedChange={setCodesSaved}
             />
-            {t("setup.account.totpPrompt")}
-          </summary>
-          <div className="border-t border-border p-4">
-            <TotpEnrolment enabled={false} />
-          </div>
-        </details>
+          ) : (
+            <div role="status" aria-busy="true">
+              <span className="sr-only">{t("common.loading")}</span>
+              <Skeleton className="h-56 w-56 rounded-md" />
+            </div>
+          )}
+        </section>
         <WizardActions
           primary={
-            <Button type="button" onClick={onDone}>
-              {t("setup.account.continue")}
-            </Button>
+            <>
+              {!ready && (
+                <p id={waitId} className="text-sm text-text-muted">
+                  {t("setup.account.totpFirst")}
+                </p>
+              )}
+              <Button
+                type="button"
+                disabled={!ready}
+                aria-describedby={ready ? undefined : waitId}
+                onClick={onDone}
+              >
+                {t("setup.account.continue")}
+              </Button>
+            </>
           }
         />
       </div>

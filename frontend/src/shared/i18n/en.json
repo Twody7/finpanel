@@ -223,7 +223,7 @@
     "account": {
       "title": "Create your account",
       "created": "Account created — you're signed in as {{username}}",
-      "intro": "This password protects everything stored here. You can add two-factor authentication afterwards.",
+      "intro": "This password protects everything stored here. Two-factor authentication comes next.",
       "username": "Username",
       "password": "Password",
       "confirmPassword": "Confirm password",
@@ -246,7 +246,8 @@
       "bootstrapToken": "Setup token",
       "tokenRequired": "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       "submit": "Set password",
-      "totpPrompt": "Set up two-factor authentication now (optional)",
+      "totpTitle": "Set up two-factor authentication",
+      "totpFirst": "Finish two-factor setup to continue.",
       "continue": "Continue",
       "tokenHint": "Printed in finpanel's api log when it started: docker compose logs api",
       "restoreRunning": "A backup is being restored on this finpanel, so no login was made. When it finishes, sign in with the login from the backup."
@@ -1454,7 +1455,7 @@
     "totp": {
       "title": "Two-factor authentication",
       "enable": "Enable two-factor authentication",
-      "enabledBadge": "Enabled",
+      "enabledBadge": "On",
       "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
       "disabledBadge": "Not enabled",
       "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
@@ -1467,7 +1468,14 @@
       "copyFailed": "Couldn't copy the codes. Select and copy them by hand.",
       "savedCodes": "I have saved these codes",
       "done": "Done",
-      "password": "Password",
+      "password": "Your password",
+      "passwordRequired": "Type your password.",
+      "wrongPassword": "That password isn't right.",
+      "setUpAgain": "Set up again",
+      "setUpAgainBody": "Your current 2FA keeps working until you confirm the new code.",
+      "newRecoveryTitle": "Save your new recovery codes",
+      "newRecoveryIntro": "The old ones no longer work. Each new code can be used once if you lose your authenticator app.",
+      "setUpAgainDone": "Two-factor authentication set up again.",
       "scanIntro": "Scan this code with your authenticator app, then enter the code it shows to finish.",
       "recoveryTitle": "Save your recovery codes"
     },

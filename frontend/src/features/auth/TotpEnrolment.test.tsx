@@ -63,20 +63,168 @@ test("enrolling: the QR/code-entry container has items-start", async () => {
   expect(container.className).toContain("items-start");
 });
 
-test("enabled state: shows a positive badge and offers no way to turn 2FA off", async () => {
+test("enabled state: an On badge and Set up again, never a way to turn 2FA off", async () => {
   render(
     <TestProviders>
       <TotpEnrolment enabled={true} />
     </TestProviders>,
   );
-  const badge = screen.getByText("Enabled");
+  const badge = screen.getByText("On");
   expect(
     screen.getByText(
       "You'll be asked for a code from your authenticator app after your password.",
     ),
   ).toBeInTheDocument();
   expect(flexColContainer(badge).className).toContain("items-start");
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Set up again" })).toHaveClass(
+    "w-fit",
+  );
+  expect(
+    screen.queryByRole("button", { name: /disable|turn off/i }),
+  ).not.toBeInTheDocument();
+});
+
+const NEW_URI =
+  "otpauth://totp/finpanel:a?secret=KRSXG5CTMVRXEZLU&issuer=finpanel";
+
+test("Set up again: your password, then a new QR code, then new recovery codes; Done says so and returns", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ otpauth_uri: NEW_URI });
+    }),
+    http.post("/api/v1/auth/totp/confirm", () =>
+      HttpResponse.json({ recovery_codes: ["new1-aaaa", "new2-bbbb"] }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <TotpEnrolment enabled={true} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  expect(
+    screen.getByText(
+      "Your current 2FA keeps working until you confirm the new code.",
+    ),
+  ).toBeInTheDocument();
+  // The panel replaces the button, so there is one way forward at a time.
+  expect(
+    screen.queryByRole("button", { name: "Set up again" }),
+  ).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText("Your password"), "My-password-2026");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByTestId("totp-secret")).toHaveTextContent(
+    "KRSXG5CTMVRXEZLU",
+  );
+  expect(sent).toEqual([{ password: "My-password-2026" }]);
+  // Cancel sits left of Confirm.
+  const confirm = screen.getByRole("button", { name: "Confirm" });
+  const cancel = screen.getByRole("button", { name: "Cancel" });
+  expect(cancel.compareDocumentPosition(confirm)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  await user.type(screen.getByLabelText("Authentication code"), "123456");
+  await user.click(confirm);
+  expect(
+    await screen.findByText("Save your new recovery codes"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "The old ones no longer work. Each new code can be used once if you lose your authenticator app.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getAllByTestId("recovery-code")).toHaveLength(2);
+  await user.click(
+    screen.getByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(
+    await screen.findByText("Two-factor authentication set up again."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("On")).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Set up again" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByTestId("recovery-code")).not.toBeInTheDocument();
+});
+
+test("Set up again: an empty password never leaves the browser, and a wrong one is named under the field", async () => {
+  let calls = 0;
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", () => {
+      calls += 1;
+      return HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/forbidden",
+          title: "Forbidden",
+          status: 403,
+          detail: "That password wasn't accepted.",
+        },
+        {
+          status: 403,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      );
+    }),
+  );
+  render(
+    <TestProviders>
+      <TotpEnrolment enabled={true} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  const password = screen.getByLabelText("Your password");
+  // The panel asks for the password at once.
+  expect(password).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(password).toHaveAccessibleDescription(/Type your password\./);
+  expect(calls).toBe(0);
+  await user.type(password, "not-it");
+  // Typing again takes the message away.
+  expect(password).not.toHaveAccessibleDescription(/Type your password\./);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(password).toHaveAccessibleDescription(/That password isn't right\./),
+  );
+  expect(calls).toBe(1);
+  expect(screen.queryByTestId("totp-secret")).not.toBeInTheDocument();
+});
+
+test("Set up again: Cancel at the QR code drops the new one and leaves 2FA as it was", async () => {
+  let confirmed = false;
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({ otpauth_uri: NEW_URI }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () => {
+      confirmed = true;
+      return HttpResponse.json({ recovery_codes: ["x"] });
+    }),
+  );
+  render(
+    <TestProviders>
+      <TotpEnrolment enabled={true} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Set up again" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  // The password typed before is gone.
+  expect(screen.getByLabelText("Your password")).toHaveValue("");
+  await user.type(screen.getByLabelText("Your password"), "My-password-2026");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByTestId("totp-secret");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByTestId("totp-secret")).not.toBeInTheDocument();
+  expect(screen.getByText("On")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Set up again" })).toHaveFocus();
+  expect(confirmed).toBe(false);
 });
 
 test("recovery codes state: the container has items-start so Copy codes and Done shrink to their labels", async () => {
@@ -184,4 +332,37 @@ test("required: the last button carries the caller's label and hands over", asyn
   expect(onDone).toHaveBeenCalledTimes(1);
   // The codes stay up while the caller moves on.
   expect(screen.getByTestId("recovery-code")).toBeInTheDocument();
+});
+
+test("required with onSavedChange: the caller's own button moves on, told when the codes are saved", async () => {
+  server.use(
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({ otpauth_uri: NEW_URI }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () =>
+      HttpResponse.json({ recovery_codes: ["aaaa-1111"] }),
+    ),
+  );
+  const onSavedChange = vi.fn();
+  render(
+    <TestProviders>
+      <TotpEnrolment enabled={false} required onSavedChange={onSavedChange} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  const saved = await screen.findByRole("checkbox", {
+    name: "I have saved these codes",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Done" }),
+  ).not.toBeInTheDocument();
+  await user.click(saved);
+  expect(onSavedChange).toHaveBeenLastCalledWith(true);
+  await user.click(saved);
+  expect(onSavedChange).toHaveBeenLastCalledWith(false);
 });

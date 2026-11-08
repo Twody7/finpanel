@@ -37,9 +37,17 @@ export function useChangePassword() {
   });
 }
 
+/** A new pending secret. With 2FA already on (Set up again) the password goes too; an empty
+ *  one is never sent (the server answers 422 to it), so a first setup sends no body. */
 export function useTotpEnrol() {
   return useMutation({
-    mutationFn: async () => unwrap(await api.POST("/auth/totp/enroll")),
+    mutationFn: async (password?: string) =>
+      unwrap(
+        await api.POST(
+          "/auth/totp/enroll",
+          password ? { body: { password } } : {},
+        ),
+      ),
   });
 }
 
