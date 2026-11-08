@@ -11,7 +11,15 @@ export default defineConfig({
     // check they match the copy they are generated from. Nothing else outside frontend/.
     fs: { allow: [".", "../docs"] },
   },
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    // Fonts always ship as files. Vite inlines any asset under 4 KB as a data: URL, which caught
+    // JetBrains Mono's small cyrillic-ext and vietnamese subsets, and nginx's CSP (no font-src,
+    // so default-src 'self') refuses data: fonts: three errors in the console on every page.
+    // Other small assets keep Vite's default (img-src allows data:).
+    assetsInlineLimit: (file: string) =>
+      /\.(woff2?|ttf|otf|eot)$/i.test(file) ? false : undefined,
+  },
   test: {
     environment: "jsdom",
     environmentOptions: { jsdom: { url: "http://localhost:3000" } },

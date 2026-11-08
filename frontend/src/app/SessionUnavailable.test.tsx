@@ -397,3 +397,51 @@ test("setup's household read failing says so too", async () => {
     await screen.findByRole("heading", { name: "Something went wrong" }),
   ).toBeInTheDocument();
 });
+
+test("signed out, the shell never mounts, so its reads never go out, and sign-in opens", async () => {
+  const navigate = vi.fn();
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Unauthorized", status: 401 },
+        { status: 401 },
+      ),
+    ),
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false }),
+    ),
+  );
+  render(
+    <TestProviders navigate={navigate}>
+      <Shell />
+    </TestProviders>,
+  );
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({ to: "/login" }),
+  );
+  expect(screen.queryByText("shell")).not.toBeInTheDocument();
+  expect(screen.queryByText("secret")).not.toBeInTheDocument();
+});
+
+test("while the session is still being read, the shell waits too", async () => {
+  let answer: (() => void) | undefined;
+  server.use(
+    http.get(
+      "/api/v1/auth/session",
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(HttpResponse.json(SESSION));
+        }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <Shell />
+    </TestProviders>,
+  );
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  expect(screen.queryByText("shell")).not.toBeInTheDocument();
+  answer?.();
+  expect(await screen.findByText("secret")).toBeInTheDocument();
+  expect(screen.getByText("shell")).toBeInTheDocument();
+});

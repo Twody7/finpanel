@@ -131,7 +131,7 @@ export function HouseholdForm({
       onSubmit={submit}
       className={
         columns === 2
-          ? "flex w-full flex-col gap-4"
+          ? "flex w-full flex-col gap-4 [container-type:inline-size]"
           : "flex w-full max-w-2xl flex-col gap-4"
       }
     >
@@ -145,7 +145,7 @@ export function HouseholdForm({
       <div
         className={
           columns === 2
-            ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
+            ? "grid grid-cols-1 gap-4 [@container(min-width:36rem)]:grid-cols-2"
             : "flex flex-wrap items-start gap-4"
         }
       >
@@ -184,11 +184,11 @@ export function HouseholdForm({
         />
         {/* Its own row spanning both sub-columns, not the locale Select's hint: as a per-field
             hint it inflated the locale cell's row height and read as a caption for Region
-            alone, when it is actually about the whole locale/format group. sm:col-span-2 is
+            alone, when it is actually about the whole locale/format group. The col-span is
             inert (and harmless) in the columns===1 flex-wrap layout. */}
         <p
           id={localeHintId}
-          className="max-w-prose text-xs text-text-muted sm:col-span-2"
+          className="max-w-prose text-xs text-text-muted [@container(min-width:36rem)]:col-span-2"
         >
           {t("setup.household.localeHint")}
         </p>
