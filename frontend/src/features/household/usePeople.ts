@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
+import { FORGET_SECRETS } from "@/shared/api/forgetSecrets";
 import type { components } from "@/shared/api/schema";
 
 export type Person = components["schemas"]["PersonOut"];
@@ -40,13 +41,8 @@ function useRefetchIfGone() {
   };
 }
 
-/**
- * `gcTime: 0` on every people write: a mutation keeps what it sent (your own password) and
- * what came back (a temporary password, shown once) in the app's cache, by default for five
- * minutes after its dialog has gone. Never longer than the dialog here.
- */
-const FORGET_SECRETS = { gcTime: 0 } as const;
-
+// Every people write sends your own password, and Add and Reset sign-in return a temporary
+// one, shown once: none outlives its dialog (FORGET_SECRETS).
 export function useAddPerson() {
   const invalidate = useInvalidatePeople();
   return useMutation({

@@ -58,6 +58,9 @@ function ChangePasswordForm() {
       next.reset();
     } catch (err) {
       setError(errorMessage(err, t));
+    } finally {
+      // The form stays on screen: let go of the passwords the mutation kept.
+      changePassword.reset();
     }
   }
 

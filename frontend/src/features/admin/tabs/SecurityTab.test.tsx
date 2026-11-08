@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SecurityTab } from "./SecurityTab";
 import { TestProviders } from "@/test/providers";
@@ -339,4 +340,94 @@ test("change-password form shows the strength meter under the new password", asy
   expect(screen.getByTestId("password-strength")).toBeInTheDocument();
   await user.type(next, "Plum-Orbit-Cascade-71!");
   expect(screen.getByText("Password strength: strong")).toBeInTheDocument();
+});
+
+/** Everything the app keeps of its writes and reads, as text. */
+const cached = (qc: QueryClient) =>
+  JSON.stringify([
+    qc
+      .getMutationCache()
+      .getAll()
+      .map((m) => [m.state.variables, m.state.data]),
+    qc
+      .getQueryCache()
+      .getAll()
+      .map((q) => q.state.data),
+  ]);
+
+test("once each change is done, the app keeps neither password, the new 2FA secret nor the recovery codes", async () => {
+  const CURRENT = "Old-password-2026!";
+  const NEXT = "Plum-Orbit-Cascade-71!";
+  const SECRET = "KRSXG5CTMVRXEZLU";
+  const URI = `otpauth://totp/finpanel:a?secret=${SECRET}&issuer=finpanel`;
+  const CODES = ["kept-aaaa-1111", "kept-bbbb-2222"];
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "first.person",
+          totp_enabled: true,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+    http.post(
+      "/api/v1/auth/password",
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({ otpauth_uri: URI }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () =>
+      HttpResponse.json({ recovery_codes: CODES }),
+    ),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const leftNothing = () =>
+    vi.waitFor(() => {
+      const text = cached(queryClient);
+      for (const secret of [CURRENT, NEXT, SECRET, ...CODES])
+        expect(text).not.toContain(secret);
+    });
+
+  // Change password.
+  await user.type(await screen.findByLabelText(/^current password/i), CURRENT);
+  await user.type(screen.getByLabelText(/^new password/i), NEXT);
+  await user.type(screen.getByLabelText(/^confirm new password/i), NEXT);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await screen.findByText(/password changed/i);
+  await leftNothing();
+
+  // Set up again, called off at the QR code.
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  await user.type(screen.getByLabelText("Your password"), CURRENT);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByTestId("totp-secret");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await leftNothing();
+
+  // Set up again, through to the recovery codes and Done.
+  await user.click(screen.getByRole("button", { name: "Set up again" }));
+  await user.type(screen.getByLabelText("Your password"), CURRENT);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByTestId("totp-secret");
+  await user.type(screen.getByLabelText("Authentication code"), "123456");
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  await screen.findByText("Two-factor authentication set up again.");
+  await leftNothing();
 });

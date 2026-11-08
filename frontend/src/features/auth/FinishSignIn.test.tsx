@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { SessionGate } from "@/app/SessionUnavailable";
 import { AuthGuard } from "@/app/AuthGuard";
 import { api, unwrap } from "@/shared/api/client";
@@ -278,4 +278,42 @@ test("a 403 sign-in-unfinished from any read brings the first sign-in back", asy
   expect(heading).toBeInTheDocument();
   expect(screen.queryByText("the page")).not.toBeInTheDocument();
   expect(within(document.body).queryByText("read failed")).toBeNull();
+});
+
+test("once the first sign-in is done, the app keeps neither password, the 2FA secret nor the recovery codes", async () => {
+  serve({ must_change_password: true, totp_enabled: false });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <Shell />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Choose your password" });
+  await user.type(screen.getByLabelText("Temporary password"), TEMPORARY);
+  await user.type(screen.getByLabelText("New password"), STRONG);
+  await user.type(screen.getByLabelText("Confirm new password"), STRONG);
+  await user.click(screen.getByRole("button", { name: "Save password" }));
+  await user.type(
+    await screen.findByLabelText("Authentication code"),
+    "123456",
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  await user.click(
+    await screen.findByRole("checkbox", { name: "I have saved these codes" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Open finpanel" }));
+  await screen.findByText("the page");
+  await vi.waitFor(() => {
+    const text = JSON.stringify(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => [m.state.variables, m.state.data]),
+    );
+    for (const secret of [TEMPORARY, STRONG, "JBSWY3DPEHPK3PXP", ...CODES])
+      expect(text).not.toContain(secret);
+  });
 });

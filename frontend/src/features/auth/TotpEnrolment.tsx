@@ -116,6 +116,9 @@ export function TotpEnrolment({
 
   /** Back to the enabled view with nothing changed (or, after Done, the new 2FA in place). */
   function leaveSetUpAgain() {
+    // The password sent and the secret that came back go with the screen (FORGET_SECRETS).
+    enrol.reset();
+    confirm.reset();
     setAskPassword(false);
     setPassword("");
     setPasswordError(null);
@@ -151,6 +154,9 @@ export function TotpEnrolment({
     setCode("");
     setRecoveryCodes(null);
     setSaved(false);
+    // This component stays on screen: let go of the secret and the codes the mutations kept.
+    enrol.reset();
+    confirm.reset();
     if (replacing) {
       leaveSetUpAgain();
       toast.push({
