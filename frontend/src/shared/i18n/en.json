@@ -199,6 +199,7 @@
       "account": "Account",
       "encryption": "Encryption",
       "household": "Household",
+      "people": "People",
       "integrations": "Integrations",
       "categories": "Categories",
       "accounts": "Accounts",
@@ -267,6 +268,10 @@
       "children": "Track children's savings separately",
       "childrenHint": "Their own page, outside your totals.",
       "removeChild": "Remove {{name}}"
+    },
+    "people": {
+      "title": "Who else signs in?",
+      "intro": "Add anyone who shares this household's money. They choose their own password and 2FA."
     },
     "integrations": {
       "title": "Integrations"
@@ -1155,7 +1160,7 @@
       "household": "Household",
       "menu": "Menu entries",
       "alwaysVisible": "Always visible",
-      "householdDescription": "Name, currency and how numbers and dates appear.",
+      "householdDescription": "Name, currency, formats and who signs in.",
       "menuDescription": "Pages shown in the sidebar. Admin is always there."
     },
     "categories": {
@@ -1563,6 +1568,9 @@
     "time": "Time",
     "actor": "Actor",
     "system": "System",
+    "you": "You",
+    "removed": "{{username}} <muted>(removed)</muted>",
+    "removedPerson": "Removed person",
     "target": "Target",
     "ip": "IP address",
     "prev": "Previous",
@@ -3252,5 +3260,36 @@
       "body": "Switch it on in Admin → General.",
       "action": "Open Admin"
     }
+  },
+  "people": {
+    "title": "People",
+    "hint": "Each has their own password and 2FA, and the same access.",
+    "you": "You",
+    "pending": "Not set up yet",
+    "expired": "Expired",
+    "lastSignIn": "Last signed in <time>{{when}}</time>",
+    "until": "Has until {{date}} to finish signing in",
+    "needsNew": "Needs a new temporary password",
+    "add": "Add person",
+    "username": "Username",
+    "reset": "Reset sign-in",
+    "resetNamed": "Reset sign-in for {{username}}",
+    "remove": "Remove",
+    "removeNamed": "Remove {{username}}",
+    "yourPassword": "Your password",
+    "passwordRequired": "Type your password.",
+    "wrongPassword": "That password isn't right.",
+    "usernameTaken": "That username is already in use.",
+    "tempTitle": "Temporary password for {{username}}",
+    "tempTitleReset": "New temporary password for {{username}}",
+    "tempLabel": "Temporary password",
+    "tempCopy": "Copy temporary password",
+    "tempBody": "Hand it to {{username}} yourself. It won't be shown again, and they have 7 days to sign in with it.",
+    "done": "Done",
+    "resetTitle": "Reset sign-in for {{username}}?",
+    "resetBody": "They're signed out everywhere, their 2FA is turned off, and they get a new temporary password.",
+    "removeTitle": "Remove {{username}}?",
+    "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
+    "removed": "{{username}} removed."
   }
 }

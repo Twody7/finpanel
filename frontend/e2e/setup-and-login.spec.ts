@@ -66,7 +66,18 @@ test("fresh instance: bootstrap + TOTP -> wizard -> TOTP set up again -> login -
   ).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: /save & continue/i }).click();
 
-  // Integrations: the Enable Banking guide opens beside the wizard, and belongs to this
+  // Who else signs in: optional. e2e/people.spec.ts adds someone from Admin → General.
+  await expect(
+    page.getByRole("heading", { name: "Who else signs in?" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "People" }).getByText(username, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /skip this step/i }).click();
+
+  // Integrations:the Enable Banking guide opens beside the wizard, and belongs to this
   // step - moving on closes it.
   await page
     .getByRole("button", { name: "Set up Enable Banking: step by step" })

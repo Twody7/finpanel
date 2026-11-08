@@ -61,6 +61,19 @@ export const handlers = [
       setup_progress: {},
     }),
   ),
+  // The Household card (and the wizard's People step) list who signs in: you alone.
+  http.get("/api/v1/household/people", () =>
+    HttpResponse.json([
+      {
+        id: "1",
+        username: "first.person",
+        last_login_at: null,
+        you: true,
+        setup_until: null,
+        expired: false,
+      },
+    ]),
+  ),
   // Children's savings off, with no children, unless a test says otherwise.
   http.get("/api/v1/household/children", () =>
     HttpResponse.json({ enabled: false, children: [] }),

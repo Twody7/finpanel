@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SetupWizard } from "./SetupWizard";
@@ -137,7 +137,7 @@ test("fresh instance starts at Account, bootstrap and 2FA then move to Household
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
 });
 
-test("existing account: all five steps are shown, Account is done and the wizard opens on Household", async () => {
+test("existing account: every step is shown, Account is done and the wizard opens on Household", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
@@ -174,7 +174,7 @@ test("existing account: all five steps are shown, Account is done and the wizard
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
-  expect(steps).toHaveLength(6);
+  expect(steps).toHaveLength(7);
   expect(steps[0]).toHaveTextContent(/account/i);
   expect(steps[0]).toHaveTextContent("✓"); // completed, not renumbered away
   expect(steps[1]).toHaveTextContent(/encryption/i);
@@ -328,6 +328,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
         setup_progress: {
           encryption: "done",
           household: "done",
+          people: "skipped",
           integrations: "skipped",
         },
       }),
@@ -361,7 +362,7 @@ test("existing account: reopens on the first unfinished step and saves progress 
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
   expect(steps[2]).toHaveTextContent("✓");
-  expect(steps[4]).toHaveAttribute("aria-current", "step");
+  expect(steps[5]).toHaveAttribute("aria-current", "step");
 
   // Visited steps are clickable to go back; the account and future steps are not.
   const user = userEvent.setup();
@@ -391,10 +392,153 @@ test("existing account: reopens on the first unfinished step and saves progress 
       {
         encryption: "done",
         household: "done",
+        people: "skipped",
         integrations: "skipped",
         categories: "done",
       },
     ]),
+  );
+});
+
+function peopleStepHandlers(saved: unknown[]) {
+  return [
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "first.person",
+          totp_enabled: true,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { encryption: "done", household: "done" },
+      }),
+    ),
+    http.put("/api/v1/setup/progress", async ({ request }) => {
+      saved.push(((await request.json()) as { steps: unknown }).steps);
+      return HttpResponse.json({});
+    }),
+    http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
+  ];
+}
+
+test("People follows Household: Skip while nobody was added, and Continue saves it done once someone was", async () => {
+  const saved: unknown[] = [];
+  const you = {
+    id: "1",
+    username: "first.person",
+    last_login_at: null,
+    you: true,
+    setup_until: null as string | null,
+    expired: false,
+  };
+  let people = [you];
+  server.use(
+    ...peopleStepHandlers(saved),
+    http.get("/api/v1/household/people", () => HttpResponse.json(people)),
+    http.post("/api/v1/auth/people", () => {
+      const sam = {
+        ...you,
+        id: "2",
+        username: "sam",
+        you: false,
+        setup_until: "2026-11-15T10:00:00Z",
+      };
+      people = [you, sam];
+      return HttpResponse.json(
+        { person: sam, temporary_password: "tmp-Pass-1234-abcd" },
+        { status: 201 },
+      );
+    }),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Who else signs in?" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Add anyone who shares this household's money. They choose their own password and 2FA.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Step 4 of 7 — People")).toBeInTheDocument();
+  expect(await screen.findByRole("list", { name: "People" })).toHaveTextContent(
+    "first.person",
+  );
+  expect(
+    screen.getByRole("button", { name: /skip this step/i }),
+  ).toBeInTheDocument();
+  // Back to Household: People is not the first step that can be revisited.
+  expect(screen.getByRole("button", { name: /^back$/i })).toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Add person" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add person" });
+  await user.type(screen.getByLabelText("Username"), "sam");
+  await user.type(
+    screen.getByLabelText("Your password"),
+    "Correct-horse-battery-2026",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Add person" }));
+  await user.click(await screen.findByRole("button", { name: "Done" }));
+  await vi.waitFor(() =>
+    expect(screen.getByRole("list", { name: "People" })).toHaveTextContent(
+      "sam",
+    ),
+  );
+  expect(screen.queryByRole("button", { name: /skip this step/i })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^continue$/i }));
+  expect(
+    await screen.findByRole("heading", { name: /^integrations$/i }),
+  ).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { encryption: "done", household: "done", people: "done" },
+    ]),
+  );
+});
+
+test("Skip on People saves it skipped, and Review lists it", async () => {
+  const saved: unknown[] = [];
+  server.use(...peopleStepHandlers(saved));
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { name: "Who else signs in?" });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /skip this step/i }),
+  );
+  await screen.findByRole("heading", { name: /^integrations$/i });
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { encryption: "done", household: "done", people: "skipped" },
+    ]),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
+  await screen.findByRole("heading", { name: /^review$/i });
+  expect(screen.getByRole("row", { name: /people/i })).toHaveTextContent(
+    /skipped/i,
   );
 });
 
@@ -438,7 +582,11 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: { encryption: "done", household: "done" },
+        setup_progress: {
+          encryption: "done",
+          household: "done",
+          people: "skipped",
+        },
       }),
     ),
     http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
@@ -525,7 +673,11 @@ test("the CoinGecko guide opens on the Integrations step too, and closes when th
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: { encryption: "done", household: "done" },
+        setup_progress: {
+          encryption: "done",
+          household: "done",
+          people: "skipped",
+        },
       }),
     ),
     http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
@@ -598,7 +750,7 @@ describe("a fresh install's first screen", () => {
         "Start a new finpanel, or bring back one you had from its backup.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
     expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
     // "New" first, and the context's one primary; the restore is secondary.
     const buttons = screen
@@ -637,7 +789,7 @@ describe("a fresh install's first screen", () => {
       name: "Create your account",
     });
     await vi.waitFor(() => expect(heading).toHaveFocus());
-    expect(screen.getByText("Step 1 of 6 — Account")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 7 — Account")).toBeInTheDocument();
     expect(
       screen.getByRole("list", { name: "Setup progress" }),
     ).toBeInTheDocument();
@@ -646,7 +798,7 @@ describe("a fresh install's first screen", () => {
       name: "Set up a new finpanel",
     });
     expect(again).toHaveFocus();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
   });
 
   test("from the moment the account is being made, the account step offers no way back", async () => {
@@ -733,7 +885,7 @@ describe("a fresh install's first screen", () => {
     ).toBeInTheDocument();
     // Not a wizard step: no stepper, no step count, and the tab says what the page is.
     expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
-    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByText(/step 1 of 7/i)).toBeNull();
     expect(document.title).toBe("Restore from a backup — finpanel");
 
     await user.click(screen.getByRole("button", { name: "Back" }));

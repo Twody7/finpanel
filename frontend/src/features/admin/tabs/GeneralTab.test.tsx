@@ -100,3 +100,25 @@ test("Menu entries never lists Children, and toggling another page keeps it on",
     expect(saved).toEqual(["home", "plan", "investments", "children"]),
   );
 });
+
+test("the Household card lists who signs in under its fields, below their Save", async () => {
+  render(
+    <TestProviders>
+      <GeneralTab />
+    </TestProviders>,
+  );
+  const card = await screen.findByRole("region", { name: "Household" });
+  expect(
+    within(card).getByText("Name, currency, formats and who signs in."),
+  ).toBeInTheDocument();
+  const people = await within(card).findByRole("list", { name: "People" });
+  expect(within(people).getByText("first.person")).toBeInTheDocument();
+  const save = within(card).getByRole("button", { name: "Save" });
+  const add = within(card).getByRole("button", { name: "Add person" });
+  // Save stays with the fields it saves; the people come after it.
+  expect(
+    save.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // One card: the people are a section of it, never a card inside it.
+  expect(screen.queryByRole("region", { name: "People" })).toBeNull();
+});

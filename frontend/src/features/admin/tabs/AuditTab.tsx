@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Table } from "@/shared/ui/Table";
 import { Input } from "@/shared/ui/Input";
@@ -59,13 +59,30 @@ export function AuditTab() {
     setOffset(0);
   }
 
-  /** The audit log stores actor ids; on a single-account instance that id is almost always you. */
-  function actorLabel(a: AuditEntry) {
+  /** You, the person's username, or theirs marked removed; System when nobody acted. */
+  function actorLabel(a: AuditEntry): ReactNode {
     if (!a.actor_user_id) return t("audit.system");
-    const user = session.data?.user;
-    return user && user.id === a.actor_user_id
-      ? user.username
-      : a.actor_user_id;
+    if (session.data?.user.id === a.actor_user_id) return t("audit.you");
+    if (a.actor_removed)
+      // No username kept (the host's reset-account removed everyone): still not "System".
+      return a.actor_username ? (
+        <Trans
+          i18nKey="audit.removed"
+          values={{ username: a.actor_username }}
+          components={{ muted: <span className="text-text-muted" /> }}
+        />
+      ) : (
+        t("audit.removedPerson")
+      );
+    return a.actor_username ?? a.actor_user_id;
+  }
+
+  /** A person event names the person (kept in its metadata); anything else its type. */
+  function targetLabel(a: AuditEntry): string {
+    const username = a.metadata.username;
+    return a.target_type === "user" && typeof username === "string"
+      ? username
+      : a.target_type;
   }
 
   return (
@@ -161,7 +178,7 @@ export function AuditTab() {
                     className="text-text-muted"
                     title={a.target_id ?? undefined}
                   >
-                    {a.target_type}
+                    {targetLabel(a)}
                   </span>
                 ),
               },

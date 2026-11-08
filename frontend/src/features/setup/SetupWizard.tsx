@@ -25,6 +25,7 @@ import {
 } from "@/features/household/useHousehold";
 import { EncryptionKeyStep } from "./steps/EncryptionKeyStep";
 import { HouseholdStep } from "./steps/HouseholdStep";
+import { PeopleStep } from "./steps/PeopleStep";
 import { IntegrationsStep } from "./steps/IntegrationsStep";
 import { CategoriesStep } from "./steps/CategoriesStep";
 import { ReviewStep } from "./steps/ReviewStep";
@@ -41,6 +42,7 @@ export type StepKey =
   | "account"
   | "encryption"
   | "household"
+  | "people"
   | "integrations"
   | "categories"
   | "review";
@@ -50,6 +52,7 @@ export type StepState = "done" | "skipped" | "current" | "todo";
 const SAVED_STEPS = [
   "encryption",
   "household",
+  "people",
   "integrations",
   "categories",
 ] as const;
@@ -87,6 +90,7 @@ export function SetupWizard() {
       "account",
       "encryption",
       "household",
+      "people",
       "integrations",
       "categories",
       "review",
@@ -134,7 +138,7 @@ export function SetupWizard() {
   )
     setAccountOpen(true);
   // After `reset-account` the instance needs bootstrapping again but every other setting
-  // survived. Without this the wizard would replay all six steps on top of a configured
+  // survived. Without this the wizard would replay every step on top of a configured
   // household, and say nothing about the data still being there.
   const [reusedExisting, setReusedExisting] = useState(false);
   useEffect(() => {
@@ -330,6 +334,7 @@ export function SetupWizard() {
               <EncryptionKeyStep onDone={() => advance("done")} />
             )}
             {current === "household" && <HouseholdStep {...common} />}
+            {current === "people" && <PeopleStep {...common} />}
             {current === "integrations" && <IntegrationsStep {...common} />}
             {current === "categories" && <CategoriesStep {...common} />}
             {current === "review" && (

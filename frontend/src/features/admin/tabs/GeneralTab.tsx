@@ -6,6 +6,7 @@ import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Switch } from "@/shared/ui/Switch";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { HouseholdForm } from "@/features/household/HouseholdForm";
+import { People } from "@/features/household/People";
 import { useSetSetting, useSetting } from "@/features/settings/useSettings";
 import { ChildrenSection } from "@/features/children/ChildrenSection";
 
@@ -57,6 +58,10 @@ export function GeneralTab() {
           description={t("admin.general.householdDescription")}
         />
         <HouseholdForm submitLabel={t("common.save")} columns={2} />
+        {/* Save stays with the fields it saves; each person is saved by their own action. */}
+        <div className="border-t border-border pt-4">
+          <People />
+        </div>
       </section>
       {/* Menu entries is short: Children's savings fills the space under it from 2xl, as one
           grid item, instead of starting a row under the tall Household form. */}
