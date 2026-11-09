@@ -5,10 +5,11 @@ import {
   ChevronUp,
   Info,
   PiggyBank,
+  RefreshCw,
   Settings2,
 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
-import { Spinner } from "@/shared/ui/Button";
+import { Button, Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
@@ -27,7 +28,22 @@ export type AccountRowHandlers = {
   onManage: (account: Account) => void;
   /** The in-flight (or just-finished) Sync all run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
+  /** Sync this one account: offered on a bank row whose sync failed (see `canSyncAgain`). */
+  onSync?: (account: Account) => void;
+  /** Whether that account's Sync is still asking the server for its run. */
+  syncStarting?: (account: Account) => boolean;
 };
+
+/** A bank account whose last sync failed while its bank still accepts the connection: one it
+ * is worth asking again now. A rate-limited one waits for the automatic sync, and one behind
+ * an ended consent has Reconnect on its bank's card. */
+export function canSyncAgain(a: Account): boolean {
+  return (
+    a.kind === "bank" &&
+    a.connection_status === "active" &&
+    syncTone(a) === "negative"
+  );
+}
 
 /**
  * A group's accounts as a divided list that is still a table to assistive tech (and to the
@@ -103,6 +119,8 @@ function AccountRow({
   account: a,
   onManage,
   syncState,
+  onSync,
+  syncStarting,
 }: { account: Account } & AccountRowHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -205,11 +223,24 @@ function AccountRow({
         />
       </div>
 
-      {/* The account's settings, the row's one control. Syncing is the page's Sync all. */}
+      {/* The account's settings, the control every row has, keeps the outer slot. Syncing is
+          the page's Sync all; a row whose sync failed also offers Sync for itself, before it. */}
       <div
         role="cell"
-        className={`${CELL} justify-end justify-self-end [grid-area:actions]`}
+        className={`${CELL} justify-end justify-self-end gap-2 [grid-area:actions]`}
       >
+        {onSync && canSyncAgain(a) && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+            loading={!!syncStarting?.(a) || syncRow?.phase === "polling"}
+            aria-label={t("accounts.syncOneNamed", { name: a.display_name })}
+            onClick={() => onSync(a)}
+          >
+            {t("accounts.syncOne")}
+          </Button>
+        )}
         {/* Bordered and as tall as the card's Reconnect and Disconnect: borderless, it read
             as smaller than the buttons around it. */}
         <IconButton

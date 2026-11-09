@@ -385,6 +385,8 @@
     "addManual": "Add manually",
     "manageButton": "Manage",
     "manageNamed": "Settings for {{name}}",
+    "syncOne": "Sync",
+    "syncOneNamed": "Sync {{name}}",
     "restore": "Restore",
     "restoreNamed": "Restore {{name}}",
     "archivedCount_one": "{{count}} archived account",

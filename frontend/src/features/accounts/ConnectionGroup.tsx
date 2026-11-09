@@ -12,6 +12,7 @@ import { focusAccountsHeading } from "./focus";
 import { ProviderErrorAlert, isProviderRefusal } from "./ProviderErrorAlert";
 import { consentState } from "./status";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
+import { useSyncOne } from "./useSyncOne";
 import type { SyncTracking } from "./useSyncTracking";
 import {
   useConnectionMutations,
@@ -49,9 +50,12 @@ export function ConnectionGroup({
 
   const state = consentState(connection);
 
+  const syncOne = useSyncOne(tracking);
   const handlers: AccountRowHandlers = {
     onManage,
     syncState: (a) => tracking.state(a.id),
+    onSync: syncOne.sync,
+    syncStarting: syncOne.starting,
   };
 
   const alerting = state.tone === "warning" || state.tone === "negative";

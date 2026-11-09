@@ -1278,3 +1278,129 @@ test("a Kraken row whose key was refused says only when it last synced: the card
     screen.getByText("Kraken refused the key for Kraken."),
   ).toBeInTheDocument();
 });
+
+describe("Sync on a row whose sync failed", () => {
+  const failed = {
+    ...bankAccount,
+    last_sync_status: "error",
+    last_sync_error: "ASPSP said no",
+  };
+
+  test("only a failed bank row offers it, before its settings", async () => {
+    show(
+      [
+        failed,
+        { ...bankAccount, id: "a2", display_name: "Savings" },
+        {
+          ...failed,
+          id: "a3",
+          display_name: "Limited",
+          last_sync_status: "rate_limited",
+        },
+      ],
+      [connection],
+    );
+    const row = await rowOf("Current account");
+    const sync = within(row).getByRole("button", {
+      name: "Sync Current account",
+    });
+    expect(sync).toHaveTextContent("Sync");
+    const settings = within(row).getByRole("button", {
+      name: "Settings for Current account",
+    });
+    // The conditional action comes before the one every row has.
+    expect(
+      sync.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    for (const other of ["Savings", "Limited"])
+      expect(
+        within(await rowOf(other)).queryByRole("button", {
+          name: `Sync ${other}`,
+        }),
+      ).not.toBeInTheDocument();
+  });
+
+  test("it syncs that account alone and follows the run until it ends", async () => {
+    const posted: string[] = [];
+    let synced = false;
+    server.use(
+      http.get("/api/v1/accounts", () =>
+        HttpResponse.json([synced ? bankAccount : failed]),
+      ),
+      http.get("/api/v1/banking/connections", () =>
+        HttpResponse.json([connection]),
+      ),
+      http.post("/api/v1/accounts/:id/sync", ({ params }) => {
+        posted.push(String(params.id));
+        return HttpResponse.json(
+          { account_id: "a1", run: jobRun({ status: "queued" }) },
+          { status: 202 },
+        );
+      }),
+      http.post("/api/v1/accounts/sync", () =>
+        HttpResponse.json({ runs: [], skipped: [] }, { status: 202 }),
+      ),
+      http.get("/api/v1/jobs/runs/:id", async () => {
+        await delay(40);
+        synced = true;
+        return HttpResponse.json(jobRun());
+      }),
+    );
+    render(<Tracked />, { wrapper: TestProviders });
+    const user = userEvent.setup();
+    const row = await rowOf("Current account");
+    await user.click(
+      within(row).getByRole("button", { name: "Sync Current account" }),
+    );
+    expect(posted).toEqual(["a1"]);
+    expect(
+      await within(trackedRow()).findByText("Syncing"),
+    ).toBeInTheDocument();
+    // Once the run has ended and the account reads back as synced, the button has done its job.
+    await waitFor(() =>
+      expect(
+        within(trackedRow()).queryByRole("button", {
+          name: "Sync Current account",
+        }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  test("a refusal says why and re-reads the accounts", async () => {
+    let reads = 0;
+    server.use(
+      http.get("/api/v1/accounts", () => {
+        reads += 1;
+        return HttpResponse.json([failed]);
+      }),
+      http.get("/api/v1/banking/connections", () =>
+        HttpResponse.json([connection]),
+      ),
+      http.post("/api/v1/accounts/:id/sync", () =>
+        HttpResponse.json(
+          {
+            type: "https://finpanel.dev/problems/conflict",
+            title: "Conflict",
+            status: 409,
+            detail:
+              "The bank is limiting requests for this account: the next automatic sync tries again.",
+            reason: "rate_limited",
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+      wrapper: TestProviders,
+    });
+    const row = await rowOf("Current account");
+    const before = reads;
+    await userEvent
+      .setup()
+      .click(within(row).getByRole("button", { name: "Sync Current account" }));
+    expect(
+      await screen.findByText(/the next automatic sync tries again/i),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
+});
