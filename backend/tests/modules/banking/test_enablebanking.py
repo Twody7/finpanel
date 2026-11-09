@@ -489,3 +489,55 @@ async def test_retry_after_is_always_a_bounded_integer(
     with pytest.raises(ProviderRateLimited) as exc:
         await _provider(private_key_pem, handler).list_banks(None)
     assert exc.value.retry_after == expected
+
+
+async def test_a_transaction_code_sent_as_an_object_is_stored_as_its_code(
+    private_key_pem: str,
+) -> None:
+    """Some banks send `bank_transaction_code` as {description, code, sub_code} rather than a
+    string. Stored as the object's text it overflowed its 40-character column and failed the
+    whole sync; the code (with its sub-code) is what the column is for."""
+
+    def entry(code: object, mcc: object = None) -> dict[str, object]:
+        return {
+            "transaction_amount": {"amount": "1.00", "currency": "EUR"},
+            "credit_debit_indicator": "DBIT",
+            "status": "BOOK",
+            "booking_date": "2026-09-01",
+            "bank_transaction_code": code,
+            "merchant_category_code": mcc,
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "transactions": [
+                    entry({"description": None, "code": "TRANSFER", "sub_code": None}),
+                    entry({"description": "Card payment", "code": "PMNT", "sub_code": "CCRD"}),
+                    entry({"description": "Only a description", "code": None, "sub_code": None}),
+                    entry({"description": None, "code": None, "sub_code": None}),
+                    entry("PMNT-ICDT-STDO"),
+                    entry("X" * 60, mcc="5411"),
+                    entry(None, mcc="not-an-mcc-at-all"),
+                ]
+            },
+        )
+
+    page = await _provider(private_key_pem, handler).fetch_transactions(
+        "uid-1", date(2026, 8, 1), date(2026, 9, 14), None
+    )
+    codes = [t.bank_transaction_code for t in page.transactions]
+    assert codes == [
+        "TRANSFER",
+        "PMNT/CCRD",
+        "Only a description",
+        None,
+        "PMNT-ICDT-STDO",
+        "X" * 40,
+        None,
+    ]
+    # Both bounded columns always fit: a code is cut to 40, an MCC that can't be one is dropped.
+    assert all(c is None or len(c) <= 40 for c in codes)
+    mccs = [t.merchant_category_code for t in page.transactions]
+    assert mccs[5] == "5411" and mccs[6] is None

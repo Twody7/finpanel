@@ -142,6 +142,31 @@ def _remittance(node: Any) -> str | None:
     return _text(node)
 
 
+# The two bounded columns a bank fills in (models.BankTransaction): a value that doesn't fit
+# must never fail the sync of every other entry.
+_TRANSACTION_CODE_MAX = 40
+_MCC_MAX = 10
+
+
+def _transaction_code(node: Any) -> str | None:
+    """The bank's transaction code. Some banks send a string, others an object
+    {description, code, sub_code}: its code (with the sub-code, `PMNT/CCRD`), else its
+    description. Cut to the column's 40 characters; the whole entry stays in `raw`."""
+    if isinstance(node, dict):
+        code, sub = _text(node.get("code")), _text(node.get("sub_code"))
+        text = "/".join(p for p in (code, sub) if p) or _text(node.get("description"))
+    else:
+        text = _text(node)
+    return text[:_TRANSACTION_CODE_MAX] if text else None
+
+
+def _merchant_category_code(node: Any) -> str | None:
+    """A merchant category code is a short code (ISO 18245: four digits); anything longer than
+    its column can't be one, so it is dropped rather than cut."""
+    text = _text(node)
+    return text if text and len(text) <= _MCC_MAX else None
+
+
 def _entries(body: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     raw = body.get(key)
     return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
@@ -408,8 +433,8 @@ class EnableBankingProvider:
             provider_transaction_id=_text(entry.get("transaction_id")),
             counterparty_name=_text(party.get("name")) if isinstance(party, dict) else None,
             remittance_information=_remittance(entry.get("remittance_information")),
-            merchant_category_code=_text(entry.get("merchant_category_code")),
-            bank_transaction_code=_text(entry.get("bank_transaction_code")),
+            merchant_category_code=_merchant_category_code(entry.get("merchant_category_code")),
+            bank_transaction_code=_transaction_code(entry.get("bank_transaction_code")),
             raw=entry,
             counterparty_iban=_iban(iban),
         )
