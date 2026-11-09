@@ -469,12 +469,108 @@ async def test_two_sync_alls_at_once_queue_one_run_per_account(
     assert count == 2
 
 
-async def test_the_per_account_sync_route_is_gone(
-    app: FastAPI, household: Household, banking_client: httpx.AsyncClient, csrf_token: str
+async def test_sync_one_account_queues_a_run_for_it_alone(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
 ) -> None:
-    """Sync all is the one way to ask for a sync now."""
-    account = await _due_bank_account(app, household, "one")
+    """The row's Sync asks the bank about that account only, through the same targeted run."""
+    failed = await _due_bank_account(app, household, "failed")
+    await _set(app, failed, last_sync_status="error")
+    await _due_bank_account(app, household, "other")
+
     r = await banking_client.post(
+        f"/api/v1/accounts/{failed.id}/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+
+    assert r.status_code == 202, r.text
+    body = r.json()
+    assert body["account_id"] == str(failed.id)
+    assert body["run"]["job_name"] == jobs.JOB_NAME and body["run"]["status"] == "queued"
+    assert body["run"]["payload"] == {"account_id": str(failed.id)}
+    async with app.state.session_factory() as s:
+        queued = list((await s.execute(select(JobRun))).scalars())
+    assert [run.payload for run in queued] == [{"account_id": str(failed.id)}]
+
+
+async def test_sync_one_account_follows_a_run_already_waiting(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+) -> None:
+    """A click while Sync all's run for that account is still on its way follows it."""
+    account = await _due_bank_account(app, household, "one")
+    everything = await banking_client.post(
+        "/api/v1/accounts/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+    one = await banking_client.post(
         f"/api/v1/accounts/{account.id}/sync", headers={"X-CSRF-Token": csrf_token}
     )
-    assert r.status_code in (404, 405)
+    assert one.status_code == 202
+    assert one.json()["run"] == everything.json()["runs"][0]["run"]
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 1
+
+
+async def test_sync_one_account_refuses_what_cannot_sync_now(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+) -> None:
+    """Behind an ended consent the bank's card holds Reconnect; a bank that limited it waits
+    for the automatic sync; manual, archived or disconnected accounts have nothing to sync.
+    Each is a 409 naming why, and nothing is queued."""
+    expired = await _due_bank_account(app, household, "expired")
+    await _set(app, expired, connection_status="expired")
+    limited = await _due_bank_account(app, household, "limited")
+    await _set(app, limited, last_sync_status="rate_limited")
+    gone = await _due_bank_account(app, household, "gone")
+    await _set(app, gone, connection_status="revoked")
+    archived = await _due_bank_account(app, household, "archived")
+    await _set(app, archived, archived_at=datetime.now(UTC))
+    cash = await banking_client.post(
+        "/api/v1/accounts",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "Cash", "manual_kind": "cash", "currency": "EUR", "amount": "1"},
+    )
+    expected = {
+        str(expired.id): "reconnect",
+        str(limited.id): "rate_limited",
+        str(gone.id): "not_syncable",
+        str(archived.id): "not_syncable",
+        cash.json()["id"]: "not_syncable",
+    }
+    for account_id, reason in expected.items():
+        r = await banking_client.post(
+            f"/api/v1/accounts/{account_id}/sync", headers={"X-CSRF-Token": csrf_token}
+        )
+        assert r.status_code == 409, (account_id, r.text)
+        assert r.json()["reason"] == reason
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 0
+
+
+async def test_sync_one_account_answers_404_for_an_unknown_account(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    r = await banking_client.post(
+        "/api/v1/accounts/01890000-0000-7000-8000-000000000000/sync",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 404
+
+
+async def test_sync_one_account_needs_the_csrf_token(
+    app: FastAPI, household: Household, banking_client: httpx.AsyncClient
+) -> None:
+    account = await _due_bank_account(app, household, "one")
+    r = await banking_client.post(f"/api/v1/accounts/{account.id}/sync")
+    assert r.status_code == 403
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 0

@@ -275,6 +275,22 @@ export function useAccountMutations() {
       onSuccess: refresh,
       onError,
     }),
+    // One account, from the Sync on a row whose sync failed. A refusal (its bank's consent
+    // ended, or the bank is limiting it) says why in a toast and re-reads the accounts, so the
+    // row moves to the state that holds the fix (Reconnect on the bank's card, or Rate-limited).
+    syncOne: useMutation({
+      mutationFn: async (id: string) =>
+        unwrap(
+          await api.POST("/accounts/{account_id}/sync", {
+            params: { path: { account_id: id } },
+          }),
+        ),
+      onSuccess: refresh,
+      onError: (err: unknown) => {
+        refresh();
+        onError(err);
+      },
+    }),
   };
 }
 
