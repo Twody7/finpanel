@@ -174,6 +174,32 @@ async def restore(
 
 
 @router.post(
+    "/{account_id}/sync",
+    response_model=AccountSyncRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+)
+async def sync_one(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountSyncRunOut:
+    """Queue a sync of one bank account: the button on a row whose sync failed.
+
+    Sync all's rules and lock: a run already queued or running for the account is handed back
+    instead of a second one, and an account Sync all would leave waiting is a 409 with its
+    `reason` (see `service.sync_one_target`).
+    """
+    await service.lock_sync_all(db, user.household_id)
+    account = await service.sync_one_target(db, user.household_id, account_id)
+    run = (await jobs_service.active_runs_by(db, JOB_NAME, "account_id")).get(str(account.id))
+    if run is None:
+        run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account.id)})
+    await db.commit()
+    return AccountSyncRunOut(account_id=account.id, run=jobs_service.run_out(run))
+
+
+@router.post(
     "/sync",
     response_model=SyncAllOut,
     status_code=status.HTTP_202_ACCEPTED,

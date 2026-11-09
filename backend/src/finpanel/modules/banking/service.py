@@ -1366,6 +1366,44 @@ async def lock_sync_all(session: AsyncSession, household_id: uuid.UUID) -> None:
     )
 
 
+async def sync_one_target(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> Account:
+    """The one bank account a row's Sync asks the bank about, under Sync all's rules.
+
+    Anything Sync all would leave out is refused with a 409 naming why, so the row can say
+    so: `reconnect` (its bank's consent ended; the bank's card holds Reconnect),
+    `rate_limited` (the bank limited it; the next automatic sync retries) and `not_syncable`
+    (manual, archived or disconnected: nothing syncs it). Another household's account is a
+    404, like everywhere else.
+    """
+    account = await get_account(session, account_id, household_id)
+    connection_status = (
+        await session.scalar(
+            select(BankConnection.status).where(BankConnection.id == account.connection_id)
+        )
+        if account.connection_id is not None
+        else None
+    )
+    if (
+        account.kind != "bank"
+        or account.archived_at is not None
+        or connection_status in (None, "revoked")
+    ):
+        raise Conflict("This account doesn't sync.", extra={"reason": "not_syncable"})
+    if connection_status != "active":
+        raise Conflict(
+            "Its bank's consent has ended: reconnect the bank first.",
+            extra={"reason": "reconnect"},
+        )
+    if account.last_sync_status == "rate_limited":
+        raise Conflict(
+            "The bank is limiting requests for this account: the next automatic sync tries again.",
+            extra={"reason": "rate_limited"},
+        )
+    return account
+
+
 async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> SyncAllTargets:
     """The household's bank accounts that Sync all asks the bank about, oldest first.
 

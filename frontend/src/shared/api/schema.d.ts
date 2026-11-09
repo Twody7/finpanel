@@ -1146,6 +1146,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/accounts/{account_id}/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sync One
+     * @description Queue a sync of one bank account: the button on a row whose sync failed.
+     *
+     *     Sync all's rules and lock: a run already queued or running for the account is handed back
+     *     instead of a second one, and an account Sync all would leave waiting is a 409 with its
+     *     `reason` (see `service.sync_one_target`).
+     */
+    post: operations["sync_one_api_v1_accounts__account_id__sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/accounts/sync": {
     parameters: {
       query?: never;
@@ -7482,6 +7506,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccountOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_one_api_v1_accounts__account_id__sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountSyncRunOut"];
         };
       };
       /** @description Validation Error */
