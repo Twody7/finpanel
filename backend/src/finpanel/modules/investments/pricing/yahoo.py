@@ -4,6 +4,14 @@ Unofficial and keyless. Search is `/v1/finance/search`. Quotes and history both 
 `/v8/finance/chart/{symbol}`, one symbol per request: the batch `/v7/finance/quote` endpoint now
 refuses requests without a session cookie and crumb, which the chart endpoint doesn't ask for.
 Search results carry no currency, so each one is looked up on the chart endpoint too.
+
+Sectors come from `/v10/finance/quoteSummary/{symbol}?modules=assetProfile,topHoldings` on
+query1, which does want a session: a cookie from fc.yahoo.com, then a crumb for it from
+`/v1/test/getcrumb`, sent as `crumb=` in the query string. Both live on a client of their own,
+so price and search calls never carry the cookie; the crumb is kept for the source's life and
+fetched again once when Yahoo refuses it (401). A share is all in its `assetProfile.sector`; a
+fund is its `topHoldings.sectorWeightings` (the shares part) scaled by its `stockPosition`,
+the rest being bonds, cash and anything else (`bonds_cash`).
 """
 
 from __future__ import annotations
@@ -24,6 +32,7 @@ from finpanel.modules.investments.pricing._common import (
     retry_after,
 )
 from finpanel.modules.investments.pricing.provider import (
+    SECTORS,
     HistoryRow,
     Hit,
     Listing,
@@ -31,6 +40,8 @@ from finpanel.modules.investments.pricing.provider import (
     PriceRateLimited,
     PriceUnavailable,
     Quote,
+    Weights,
+    exact_weights,
     in_main_unit,
     main_unit,
     storable,
@@ -39,8 +50,13 @@ from finpanel.modules.investments.quiet import quiet
 
 HOST = "query2.finance.yahoo.com"
 BASE = f"https://{HOST}"
-# A search carries an ISIN, a ticker or a name; a chart call the ticker: never logged.
-quiet(HOST)
+# Sectors: the session cookie's host, and the crumb's and quoteSummary's.
+COOKIE_HOST = "fc.yahoo.com"
+SUMMARY_HOST = "query1.finance.yahoo.com"
+SUMMARY_BASE = f"https://{SUMMARY_HOST}"
+# A search carries an ISIN, a ticker or a name; a chart or quoteSummary call the ticker, and
+# quoteSummary's the crumb too: never logged.
+quiet(HOST, COOKIE_HOST, SUMMARY_HOST)
 # Yahoo turns away clients that don't look like a browser.
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; finpanel)", "Accept": "application/json"}
 SEARCH_RESULTS = 10
@@ -52,6 +68,26 @@ AV_SUFFIXES = {"": "", "L": ".LON", "DE": ".DEX", "TO": ".TRT"}
 # The kinds Alpha Vantage prices (not indices, currencies or futures).
 AV_KINDS = {"etf", "stock", "fund"}
 _ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+BOTH_MODULES = "assetProfile,topHoldings"
+# The module a kind's sectors are in, asked alone when Yahoo refuses the pair.
+OWN_MODULE = {"stock": "assetProfile", "etf": "topHoldings", "fund": "topHoldings"}
+# Yahoo's sector names (a fund's weighting keys, a share's `sectorKey`, its `sector` in lower
+# case with `_` for spaces and hyphens) -> finpanel's.
+YAHOO_SECTORS = {
+    "basic_materials": "materials",
+    "consumer_cyclical": "consumer_discretionary",
+    "financial_services": "financials",
+    "realestate": "real_estate",
+    "real_estate": "real_estate",
+    "consumer_defensive": "consumer_staples",
+    "healthcare": "health_care",
+    "technology": "technology",
+    "industrials": "industrials",
+    "energy": "energy",
+    "utilities": "utilities",
+    "communication_services": "communication_services",
+}
+assert set(YAHOO_SECTORS.values()) <= set(SECTORS)
 
 
 def _split(yahoo_symbol: str) -> tuple[str, str]:
@@ -79,17 +115,86 @@ def _chart_result(payload: Any) -> dict[str, Any]:
     return results[0]
 
 
+def _sector(name: Any) -> str | None:
+    if not isinstance(name, str):
+        return None
+    return YAHOO_SECTORS.get(re.sub(r"[\s-]+", "_", name.strip().lower()))
+
+
+def _figure(value: Any) -> Decimal | None:
+    """quoteSummary's number: `{"raw": 0.38, "fmt": "38.00%"}`, or a bare one."""
+    return decimal(value.get("raw") if isinstance(value, dict) else value)
+
+
+def _fund_sectors(top: Any) -> Weights | None:
+    """A fund's shares part by its sector weights, scaled by `stockPosition`; the rest (bonds,
+    cash and anything else) is `bonds_cash`. Shares with no weights are `unknown`. Without a
+    `stockPosition`, what the weights leave is the rest. None when it says nothing."""
+    if not isinstance(top, dict):
+        return None
+    raw: dict[str, Decimal] = {}
+    listed = top.get("sectorWeightings")
+    for item in listed if isinstance(listed, list) else []:
+        for key, value in item.items() if isinstance(item, dict) else ():
+            sector, weight = _sector(key), _figure(value)
+            if sector is not None and weight is not None and weight > 0:
+                raw[sector] = raw.get(sector, Decimal(0)) + weight
+    weighed = sum(raw.values(), Decimal(0))
+    stocks = _figure(top.get("stockPosition"))
+    if stocks is None:
+        if weighed <= 0:
+            return None
+        # The weights are of the whole fund: what they leave is the rest.
+        stocks = weighed
+    stocks = min(max(stocks, Decimal(0)), Decimal(1))
+    out = {k: v / weighed * stocks for k, v in raw.items()} if weighed > 0 else {}
+    if weighed <= 0 and stocks > 0:
+        out["unknown"] = stocks
+    if stocks < 1:
+        out["bonds_cash"] = Decimal(1) - stocks
+    return exact_weights(out)
+
+
+def _summary_sectors(payload: Any) -> Weights | None:
+    summary = payload.get("quoteSummary") if isinstance(payload, dict) else None
+    results = summary.get("result") if isinstance(summary, dict) else None
+    if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+        return None
+    result = results[0]
+    fund = _fund_sectors(result.get("topHoldings"))
+    if fund is not None:
+        return fund
+    profile = result.get("assetProfile")
+    if not isinstance(profile, dict):
+        return None
+    sector = _sector(profile.get("sectorKey")) or _sector(profile.get("sector"))
+    return None if sector is None else {sector: Decimal(1)}
+
+
 class YahooSource:
     name = "yahoo"
 
-    def __init__(self, *, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient | None = None,
+        profile_client: httpx.AsyncClient | None = None,
+    ) -> None:
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=TIMEOUT_S)
         self._gate = asyncio.Semaphore(CONCURRENCY)
+        # Sectors' own client, built on first use: it alone holds Yahoo's session cookie.
+        self._owns_profiles = profile_client is None
+        self._profiles = profile_client
+        self._crumb: str | None = None
+        self._crumb_lock = asyncio.Lock()
+        self._profile_gate = asyncio.Semaphore(CONCURRENCY)
 
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+        if self._owns_profiles and self._profiles is not None:
+            await self._profiles.aclose()
 
     async def _get(self, path: str, params: dict[str, str | int]) -> Any:
         try:
@@ -117,6 +222,71 @@ class YahooSource:
         if not isinstance(meta, dict):
             raise PriceUnavailable("Yahoo has no quote for this symbol")
         return meta
+
+    # Sectors
+
+    def _profile_client(self) -> httpx.AsyncClient:
+        if self._profiles is None:
+            self._profiles = httpx.AsyncClient(timeout=TIMEOUT_S)
+        return self._profiles
+
+    async def _profile_get(self, url: str, params: dict[str, str] | None = None) -> httpx.Response:
+        try:
+            return await self._profile_client().get(
+                url, params=params, headers=HEADERS, timeout=TIMEOUT_S
+            )
+        except httpx.HTTPError:
+            raise PriceUnavailable("Yahoo did not answer") from None
+
+    async def _session_crumb(self, refused: str | None) -> str:
+        """The crumb, fetched with a fresh cookie when none is kept or Yahoo refused `refused`
+        (unless another request already replaced it). One fetch at a time."""
+        async with self._crumb_lock:
+            if self._crumb is not None and self._crumb != refused:
+                return self._crumb
+            self._crumb = None
+            client = self._profile_client()
+            client.cookies.clear()
+            # Any answer will do (it is usually a 404): only its cookie is wanted.
+            await self._profile_get(f"https://{COOKIE_HOST}")
+            response = await self._profile_get(f"{SUMMARY_BASE}/v1/test/getcrumb")
+            if response.status_code == 429:
+                raise PriceRateLimited(retry_after(response), "Yahoo answered 429")
+            crumb = response.text.strip() if response.status_code == 200 else ""
+            if not crumb or len(crumb) > 64 or any(c in crumb for c in "<>{} "):
+                raise PriceUnavailable(f"Yahoo gave no crumb ({response.status_code})")
+            self._crumb = crumb
+            return crumb
+
+    async def _summary(self, yahoo_symbol: str, modules: str) -> Any | None:
+        """quoteSummary's answer; None when Yahoo has nothing for these modules (404)."""
+        url = f"{SUMMARY_BASE}/v10/finance/quoteSummary/{urlquote(yahoo_symbol, safe='')}"
+        refused: str | None = None
+        for _ in range(2):
+            crumb = await self._session_crumb(refused)
+            async with self._profile_gate:
+                response = await self._profile_get(url, {"modules": modules, "crumb": crumb})
+            if response.status_code != 401:
+                break
+            refused = crumb
+        if response.status_code == 404:
+            return None
+        if response.status_code == 429:
+            raise PriceRateLimited(retry_after(response), "Yahoo answered 429")
+        if response.status_code != 200:
+            raise PriceUnavailable(f"Yahoo answered {response.status_code}")
+        try:
+            return body(response)
+        except ValueError:
+            raise PriceUnavailable("Yahoo sent an answer finpanel can't read") from None
+
+    async def sectors(self, listing: Listing) -> Weights | None:
+        if not listing.yahoo_symbol:
+            raise PriceUnavailable("This listing has no Yahoo symbol")
+        payload = await self._summary(listing.yahoo_symbol, BOTH_MODULES)
+        if payload is None and listing.kind in OWN_MODULE:
+            payload = await self._summary(listing.yahoo_symbol, OWN_MODULE[listing.kind])
+        return None if payload is None else _summary_sectors(payload)
 
     # Search
 

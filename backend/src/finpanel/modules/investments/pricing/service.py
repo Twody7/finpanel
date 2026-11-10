@@ -26,12 +26,13 @@ from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
     Hit,
     Listing,
-    ListingSource,
     PriceError,
     PriceRateLimited,
     PriceSource,
     PriceUnavailable,
     Quote,
+    StockSource,
+    Weights,
 )
 from finpanel.modules.investments.pricing.yahoo import YahooSource
 from finpanel.modules.settings.service import SettingsService
@@ -91,7 +92,7 @@ class Pricing:
     def __init__(
         self,
         *,
-        yahoo: ListingSource,
+        yahoo: StockSource,
         coingecko: CoinSource,
         alpha_vantage: PriceSource | None,
         settings: SettingsService,
@@ -193,6 +194,16 @@ class Pricing:
         except PriceError as exc:
             _failed(self.yahoo, exc)
             return None
+
+    async def sectors(self, listing: Listing) -> Weights | None:
+        """How the listing spreads across the sectors, from Yahoo alone (never Alpha Vantage,
+        whose daily budget is the prices'; a coin is never asked). None when Yahoo has nothing
+        on it. Raises the source's error when it didn't answer."""
+        try:
+            return await self.yahoo.sectors(listing)
+        except PriceError as exc:
+            _failed(self.yahoo, exc)
+            raise
 
     # Quotes
 
