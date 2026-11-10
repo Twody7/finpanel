@@ -14,6 +14,7 @@ import {
   CalendarCheck,
   Eye,
   EyeOff,
+  Gem,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -21,7 +22,6 @@ import {
   Pin,
   PiggyBank,
   ReceiptText,
-  Scale,
   Settings,
   TrendingUp,
   X,
@@ -50,7 +50,7 @@ const ICONS: Record<PageKey, LucideIcon> = {
   expenses: ReceiptText,
   plan: CalendarCheck,
   investments: TrendingUp,
-  networth: Scale,
+  networth: Gem,
   children: PiggyBank,
 };
 

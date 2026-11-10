@@ -35,6 +35,31 @@ test("shows error on bad credentials and TOTP step when required", async () => {
   ).toBeInTheDocument();
 });
 
+test("the code step puts the cursor in a new, empty code field", async () => {
+  // Regression: both steps render a field first, so the username's input was reused for the
+  // code and autoFocus (which only acts when an input is created) never ran: the Sign in
+  // button that was clicked went away and focus fell back to the page.
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const username = screen.getByLabelText(/username/i);
+  await user.type(username, "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  const code = await screen.findByLabelText(/authentication code/i);
+  expect(code).not.toBe(username);
+  expect(code).toHaveValue("");
+  expect(code).toHaveFocus();
+});
+
 test("a successful login resolves only after the session query has been refetched", async () => {
   // Regression: the guard used to bounce back to /login on the first attempt. Visiting a
   // protected page first leaves "no session" in the cache, and on /login nothing observes that

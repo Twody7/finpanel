@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -200,8 +200,11 @@ export function LoginPage({
                 {error}
               </Alert>
             )}
+            {/* Keyed, so each step makes its own fields: unkeyed, the username's input was
+                reused for the code (both come first), and autoFocus, which acts only when an
+                input is created, never put the cursor there. */}
             {stage === "password" ? (
-              <>
+              <Fragment key="password">
                 <Input
                   ref={usernameRef}
                   label={t("login.username")}
@@ -226,9 +229,9 @@ export function LoginPage({
                 >
                   {t("login.submit")}
                 </Button>
-              </>
+              </Fragment>
             ) : (
-              <>
+              <Fragment key="totp">
                 <Input
                   ref={codeRef}
                   label={t("login.totp")}
@@ -257,7 +260,7 @@ export function LoginPage({
                 >
                   {t("login.differentAccount")}
                 </Button>
-              </>
+              </Fragment>
             )}
           </form>
         </Card>
