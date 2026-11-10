@@ -1479,6 +1479,23 @@ describe("a crypto wallet's row", () => {
     expect(jar).not.toHaveTextContent("EUR");
   });
 
+  test("stacked, its figure sits over a caption, as a bank balance does; each version at its own width", async () => {
+    worth([{ account_id: "w1", value: "2340.00" }]);
+    show([wallet], []);
+    const balance = (await cells())[1]!;
+    // The sentence takes the table (from 70rem); below it, its whole width would squeeze the
+    // status line beside it, so the figure goes over a short caption.
+    const line = await within(balance).findByText(holdsLine);
+    expect(line).toHaveClass("hidden", "[@container(min-width:70rem)]:inline");
+    const caption = within(balance).getByText("In investments");
+    expect(caption).toHaveClass("text-xs", "text-text-muted");
+    const stacked = caption.parentElement!;
+    expect(stacked).toHaveClass("flex", "[@container(min-width:70rem)]:hidden");
+    expect(
+      within(stacked).getByText("€2,340.00").closest(".text-sm"),
+    ).toHaveClass("text-text");
+  });
+
   test("Hide amounts blurs its worth", async () => {
     localStorage.setItem("finpanel.hideAmounts", "true");
     try {
@@ -1490,6 +1507,12 @@ describe("a crypto wallet's row", () => {
       expect(figure).toHaveAttribute("aria-hidden", "true");
       expect(figure).toHaveClass("blur-[0.4em]");
       expect(within(line).getByText("hidden")).toHaveClass("sr-only");
+      // The stacked figure too.
+      const stacked =
+        within(balance).getByText("In investments").parentElement!;
+      expect(within(stacked).getByText("€2,340.00")).toHaveClass(
+        "blur-[0.4em]",
+      );
     } finally {
       localStorage.removeItem("finpanel.hideAmounts");
     }
@@ -1522,7 +1545,13 @@ describe("a crypto wallet's row", () => {
     const balance = (await cells())[1]!;
     expect(
       await within(balance).findByText("Holds coins with no price yet"),
-    ).toHaveClass("text-sm", "text-text-muted");
+    ).toHaveClass("text-sm", "text-text-muted", "hidden");
+    // Stacked, it is short: the status line beside it already says coins are recorded.
+    expect(within(balance).getByText("No price yet")).toHaveClass(
+      "text-sm",
+      "text-text-muted",
+      "[@container(min-width:70rem)]:hidden",
+    );
     expect(balance).not.toHaveTextContent("No coins yet");
   });
 

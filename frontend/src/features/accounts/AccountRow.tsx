@@ -366,7 +366,10 @@ function BalanceCell({
 /**
  * A crypto wallet's figure: what its coins are worth in Investments (the overview's currency,
  * never the account's stored one), read like the column's other figures while the words say
- * it isn't cash. Nothing while Investments is off: the status beside it says why.
+ * it isn't cash. Nothing while Investments is off: the status beside it says why. On one line
+ * (the table) it is a sentence; stacked, the figure sits over a caption as a bank balance does,
+ * so the column stays narrow beside the status line. The other version is display:none, so
+ * screen readers hear one.
  */
 function WalletWorth({
   account: a,
@@ -381,32 +384,59 @@ function WalletWorth({
   if (status === "loading") return <Skeleton className="h-4 w-32" />;
   if (status === "error")
     return (
-      <span className="text-right text-sm text-text-muted">
+      <span className="max-w-[9rem] text-right text-sm text-text-muted [@container(min-width:70rem)]:max-w-none">
         {t("accounts.wallet.worthError")}
       </span>
     );
   const held = investments?.value(a.id);
-  if (!investments || !held || sign(held) <= 0)
+  if (!investments || !held || sign(held) <= 0) {
     // Coins no price has reached are worth nothing in the figures, yet held: never "No coins".
+    if (!investments?.unpriced(a.id))
+      return (
+        <span className="whitespace-nowrap text-sm text-text-muted">
+          {t("accounts.wallet.empty")}
+        </span>
+      );
     return (
-      <span className="whitespace-nowrap text-sm text-text-muted">
-        {t(
-          investments?.unpriced(a.id)
-            ? "accounts.wallet.unpriced"
-            : "accounts.wallet.empty",
-        )}
-      </span>
+      <>
+        <span
+          className={`${STACKED_ONLY} whitespace-nowrap text-sm text-text-muted`}
+        >
+          {t("accounts.wallet.unpricedShort")}
+        </span>
+        <span
+          className={`${TABLE_ONLY} whitespace-nowrap text-sm text-text-muted`}
+        >
+          {t("accounts.wallet.unpriced")}
+        </span>
+      </>
     );
+  }
+  const amount = formatMoney(held, investments.currency, locale);
   return (
-    <span className="whitespace-nowrap text-sm text-text">
-      <Trans
-        i18nKey="accounts.investments"
-        values={{ amount: formatMoney(held, investments.currency, locale) }}
-        components={{ amount: <SensitiveFigure /> }}
-      />
-    </span>
+    <>
+      <span className={`${STACKED_ONLY} flex-col items-end gap-0.5 text-right`}>
+        <span className="whitespace-nowrap text-sm text-text">
+          <SensitiveFigure>{amount}</SensitiveFigure>
+        </span>
+        <span className="whitespace-nowrap text-xs text-text-muted">
+          {t("accounts.wallet.caption")}
+        </span>
+      </span>
+      <span className={`${TABLE_ONLY} whitespace-nowrap text-sm text-text`}>
+        <Trans
+          i18nKey="accounts.investments"
+          values={{ amount }}
+          components={{ amount: <SensitiveFigure /> }}
+        />
+      </span>
+    </>
   );
 }
+
+// A wallet's figure has a stacked version and a one-line one; each shows at its own width.
+const STACKED_ONLY = "flex [@container(min-width:70rem)]:hidden";
+const TABLE_ONLY = "hidden [@container(min-width:70rem)]:inline";
 
 // Banks report ISO 20022 balance codes (CLBD, ITAV...). Say what they mean in words; an
 // unrecognised code is shown as sent rather than guessed at, and says that is what it is.

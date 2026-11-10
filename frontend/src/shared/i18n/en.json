@@ -786,6 +786,8 @@
       "statusChild": "Coins recorded on <link>{{name}}'s page</link>",
       "statusOff": "Turn on Investments under Menu entries in <link>Admin → General</link> to record its coins",
       "unpriced": "Holds coins with no price yet",
+      "unpricedShort": "No price yet",
+      "caption": "In investments",
       "statusChildUnknown": "Coins recorded on their own page"
     }
   },
