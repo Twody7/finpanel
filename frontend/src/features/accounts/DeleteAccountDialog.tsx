@@ -9,6 +9,7 @@ import { ConfirmNameField, nameMatches } from "./ConfirmNameField";
 import { ImpactBlock, type ImpactState } from "./DeletionImpact";
 import {
   forgetsKrakenKey,
+  isWallet,
   useAccountDeletion,
   useAccountMutations,
   type Account,
@@ -131,8 +132,9 @@ export function DeleteAccountDialog({
         />
 
         <div className="flex max-w-prose flex-col gap-2 text-sm text-text">
+          {/* A crypto wallet has no transactions: nothing leaves Expenses. */}
           <p>
-            {t("accounts.delete.consequence")}{" "}
+            {!isWallet(account) && <>{t("accounts.delete.consequence")} </>}
             <strong>{t("accounts.delete.irreversible")}</strong>
           </p>
           {stillConnected && bank && (

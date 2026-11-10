@@ -799,3 +799,51 @@ test.each([
     }
   },
 );
+
+test("a new crypto wallet takes no role: no offer, a toast that opens Investments instead", async () => {
+  manualAdds();
+  server.use(
+    http.post("/api/v1/accounts", async ({ request }) => {
+      const body = (await request.json()) as { display_name: string };
+      return HttpResponse.json(
+        {
+          ...activeManualAccount,
+          id: "w-new",
+          display_name: body.display_name,
+          manual_kind: "crypto_wallet",
+          in_expenses: false,
+        },
+        { status: 201 },
+      );
+    }),
+  );
+  show();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /add manually/i }),
+  );
+  const dialog = screen.getByRole("dialog", { name: /add a manual account/i });
+  await user.type(within(dialog).getByLabelText(/^name$/i), "Cold wallet");
+  await user.selectOptions(
+    within(dialog).getByLabelText(/^type$/i),
+    "crypto_wallet",
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: /^add account$/i }),
+  );
+
+  expect(
+    await screen.findByText(
+      "Cold wallet added. Record its coins on Investments.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Open Investments" }),
+  ).toBeInTheDocument();
+  // The one confirmation: no "Saved" beside it.
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("region", { name: OFFER })).not.toBeInTheDocument();
+});

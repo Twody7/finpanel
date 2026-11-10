@@ -283,3 +283,30 @@ test("a child's account is in neither Cash available nor the balances list", asy
   expect(screen.queryByText("Junior savings")).not.toBeInTheDocument();
   expect(screen.getByText(/Across 1 account/)).toBeInTheDocument();
 });
+
+test("a crypto wallet is in neither Cash available nor the balances list, nor makes currencies mix", async () => {
+  show([
+    account({}),
+    account({
+      id: "w1",
+      kind: "manual",
+      connection_id: null,
+      aspsp_name: null,
+      display_name: "Cold wallet",
+      // The base currency when it was added, since changed: ignored.
+      currency: "GBP",
+      manual_kind: "crypto_wallet",
+      in_expenses: false,
+      last_synced_at: null,
+      last_sync_status: null,
+      balance: null,
+    }),
+  ]);
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getByText("Current account")).toBeInTheDocument();
+  expect(screen.queryByText("Cold wallet")).not.toBeInTheDocument();
+  expect(within(rows).queryByText("EUR")).not.toBeInTheDocument();
+  const totals = screen.getByTestId("currency-totals");
+  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
+  expect(screen.getByText(/Across 1 account/)).toBeInTheDocument();
+});

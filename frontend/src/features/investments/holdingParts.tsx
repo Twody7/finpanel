@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import type { Account } from "@/features/accounts/useAccounts";
+import { isWallet, type Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
@@ -96,27 +96,33 @@ export type Choice = {
   account?: Account;
 };
 
-/** The order the review asks for: by-hand broker and exchange cash, other manual, then banks. */
+/** The order the review asks for: the places that hold investments (by-hand broker and
+ * exchange cash, and crypto wallets), other manual, then banks. */
 const rank = (a: Account) =>
   a.kind === "manual"
-    ? a.manual_kind === "broker_cash" || a.manual_kind === "exchange_cash"
+    ? a.manual_kind === "broker_cash" ||
+      a.manual_kind === "exchange_cash" ||
+      isWallet(a)
       ? 0
       : 1
     : 2;
 
 /**
  * Every open account an entry can be recorded in (an exchange's units come from it): the
- * household's own, and on a child's page that child's too. Another child's never.
+ * household's own, and on a child's page that child's too. Another child's never. A crypto
+ * wallet holds coins only: it is offered for an instrument of `kind` "crypto" alone.
  */
 export function eligibleAccounts(
   accounts: Account[],
   owner?: string,
+  kind?: string,
 ): Account[] {
   return accounts
     .filter(
       (a) =>
         !a.archived_at &&
         a.kind !== "exchange" &&
+        (kind === "crypto" || !isWallet(a)) &&
         (a.owner_child_id == null || a.owner_child_id === owner),
     )
     .sort(
@@ -172,11 +178,17 @@ export function AccountField({
   const { t } = useTranslation();
   const option = (c: Choice) => ({
     value: c.id,
+    // A wallet's stored currency means nothing: it says what it is instead.
     label: c.account
-      ? t("investments.form.accountOption", {
-          name: c.name,
-          currency: c.account.currency,
-        })
+      ? isWallet(c.account)
+        ? t("investments.form.accountOptionKind", {
+            name: c.name,
+            kind: t("accounts.manual.kind.crypto_wallet"),
+          })
+        : t("investments.form.accountOption", {
+            name: c.name,
+            currency: c.account.currency,
+          })
       : c.name,
   });
   if (choices.length + others.length <= 1) {

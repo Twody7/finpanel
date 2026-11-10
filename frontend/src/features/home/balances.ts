@@ -1,5 +1,5 @@
 import { sum } from "@/shared/decimal";
-import type { Account } from "@/features/accounts/useAccounts";
+import { isWallet, type Account } from "@/features/accounts/useAccounts";
 
 export const ACCOUNTS_ROUTE = "/admin/accounts";
 
@@ -8,6 +8,13 @@ export type CurrencyTotal = { currency: string; total: string; count: number };
 /** The household's own accounts: one in a child's name counts on that child's page only. */
 export const householdAccounts = (accounts: Account[]) =>
   accounts.filter((a) => !a.owner_child_id);
+
+/**
+ * The accounts behind Cash available, as Home's Accounts card lists them: the household's own,
+ * less any crypto wallet (it holds coins, never cash; its worth is in Investments).
+ */
+export const cashAccounts = (accounts: Account[]) =>
+  householdAccounts(accounts).filter((a) => !isWallet(a));
 
 /**
  * One entry per currency with at least one balance; every household account counts (never

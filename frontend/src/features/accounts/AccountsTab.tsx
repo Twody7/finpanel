@@ -28,6 +28,7 @@ import {
   useAccounts,
   useConnections,
   useEnableBankingConfigured,
+  isWallet,
   type Account,
 } from "./useAccounts";
 
@@ -76,6 +77,8 @@ function useAccountLink(
 
 export function AccountsTab() {
   const { t } = useTranslation();
+  const toast = useToast();
+  const navigate = useNavigate();
   const [connectOpen, setConnectOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
@@ -269,6 +272,20 @@ export function AccountsTab() {
         open={manualOpen}
         onClose={() => setManualOpen(false)}
         onCreated={(account) => {
+          // A crypto wallet takes no role: no offer, but where its coins are recorded.
+          if (isWallet(account)) {
+            toast.push({
+              kind: "success",
+              message: t("accounts.manual.walletAdded", {
+                name: account.display_name,
+              }),
+              action: {
+                label: t("accounts.manual.walletAddedAction"),
+                onClick: () => void navigate({ to: "/investments" }),
+              },
+            });
+            return;
+          }
           setOffered((prev) => withAdded(prev, [account.id]));
           setOfferFocus((n) => n + 1);
         }}

@@ -496,13 +496,15 @@
       "kind": {
         "broker_cash": "Cash at a broker",
         "exchange_cash": "Cash on a crypto exchange",
+        "crypto_wallet": "Crypto wallet",
         "cash": "Physical cash",
         "other": "Something else"
       },
       "kindHint": {
         "broker_cash": "Money at an investment broker that isn't invested yet.",
         "exchange_cash": "Euros or dollars held on a crypto exchange, not the coins themselves.",
-        "cash": "Notes and coins: a wallet, a jar, a safe.",
+        "crypto_wallet": "Coins you keep yourself, on a hardware or app wallet. It holds no money: you record its coins on Investments.",
+        "cash": "Banknotes and coins: in a purse, a jar or a safe.",
         "other": "Any balance you track by hand, like a meal card."
       },
       "addTitle": "Add a manual account",
@@ -511,7 +513,9 @@
       "currency": "Currency",
       "openingBalance": "Opening balance",
       "add": "Add account",
-      "description": "Balances you update by hand."
+      "description": "Balances and coins you track by hand.",
+      "walletAdded": "{{name}} added. Record its coins on Investments.",
+      "walletAddedAction": "Open Investments"
     },
     "manage": {
       "interval": "How often it syncs",
@@ -537,7 +541,8 @@
       "nameHint": "Shown everywhere in finpanel.",
       "nameHintBank": "Shown everywhere in finpanel. Your bank calls it “{{bankName}}”.",
       "nameRequired": "Give the account a name.",
-      "useBankName": "Use the bank’s name"
+      "useBankName": "Use the bank’s name",
+      "walletHint": "It holds coins, not money: record them on <link>Investments</link> with Buy, Sell or Edit units."
     },
     "empty": {
       "notConfigured": {
@@ -771,6 +776,13 @@
         "manageKeysLabel": "Manage keys in Integrations",
         "refused": "Kraken refused the key for {{name}}."
       }
+    },
+    "wallet": {
+      "empty": "No coins yet",
+      "worthError": "Couldn't work out its worth right now",
+      "status": "Coins recorded on <link>Investments</link>",
+      "statusChild": "Coins recorded on <link>{{name}}'s page</link>",
+      "statusOff": "Turn on Investments in Admin → Pages to record its coins"
     }
   },
   "settings": {
@@ -2847,7 +2859,7 @@
       "dayHint": "The day you bought it. For a holding you've had for a while, an older date keeps this year's figures right.",
       "heldHint": "You hold <units>{{units}}</units> at {{account}}.",
       "noteHint": "Why it changed, like a move to a hardware wallet or a staking reward.",
-      "noAccount": "There's no account to record it in yet. Add a manual account for your broker or wallet on <accounts>Admin → Accounts</accounts>, then come back.",
+      "noAccount": "There's no account to record it in yet. Add one on <accounts>Admin → Accounts</accounts>: Cash at a broker for shares and funds, or a Crypto wallet for coins you keep yourself. Then come back.",
       "errors": {
         "unitsBuyEmpty": "Enter how many units you bought, like 2 or 0.5.",
         "unitsSellEmpty": "Enter how many units you sold, like 2 or 0.5.",
@@ -2891,7 +2903,9 @@
         "inAllChanged": "In all <units>{{before}}</units> → <units>{{after}}</units>",
         "readFailed": "Couldn't read who holds what here.",
         "retry": "Retry"
-      }
+      },
+      "accountOptionKind": "{{name}} · {{kind}}",
+      "priceHintWallet": "Optional. A crypto wallet holds no money, so no cash moves either way."
     },
     "summary": {
       "hold": "You'll hold <units>{{units}}</units> {{symbol}}",

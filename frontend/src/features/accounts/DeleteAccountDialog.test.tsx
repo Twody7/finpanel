@@ -419,3 +419,30 @@ test("Archive instead on a disconnected Kraken account says nothing of a key", a
     ),
   ).toBeInTheDocument();
 });
+
+test("a crypto wallet's delete says only that it can't be undone: it has no transactions", async () => {
+  server.use(
+    impact([
+      { key: "transactions", count: 0 },
+      { key: "balances", count: 0 },
+      { key: "holdings", count: 1 },
+      { key: "investment_entries", count: 2 },
+    ]),
+  );
+  setup({
+    ...manual,
+    display_name: "Cold wallet",
+    manual_kind: "crypto_wallet",
+    in_expenses: false,
+  });
+  const list = await screen.findByRole("list", {
+    name: /deleting it also removes/i,
+  });
+  expect(within(list).getByText("1 investment holding")).toBeInTheDocument();
+  expect(screen.queryByText(/leave Expenses/)).not.toBeInTheDocument();
+  expect(screen.getByText("This can't be undone.")).toBeInTheDocument();
+  // Archive instead stays.
+  expect(
+    screen.getByRole("button", { name: "Archive instead" }),
+  ).toBeInTheDocument();
+});

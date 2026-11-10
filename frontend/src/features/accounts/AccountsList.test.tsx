@@ -17,6 +17,11 @@ import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
 import { AccountsList } from "./AccountsList";
 import { useSyncTracking } from "./useSyncTracking";
 
+/** A wallet's worth line: its figure sits in a span of its own, so the line is matched whole. */
+const holdsLine = (_: string, el: Element | null) =>
+  !!el?.classList.contains("whitespace-nowrap") &&
+  /^Holds .* in investments$/.test(el.textContent ?? "");
+
 const bankAccount = {
   id: "a1",
   kind: "bank",
@@ -1402,5 +1407,211 @@ describe("Sync on a row whose sync failed", () => {
       await screen.findByText(/the next automatic sync tries again/i),
     ).toBeInTheDocument();
     await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
+});
+
+describe("a crypto wallet's row", () => {
+  const wallet = {
+    ...bankAccount,
+    id: "w1",
+    kind: "manual",
+    connection_id: null,
+    aspsp_name: null,
+    connection_status: null,
+    display_name: "Cold wallet",
+    provider_name: null,
+    product: null,
+    iban_tail: null,
+    // The base currency when it was added: never shown, and never makes currencies "mixed".
+    currency: "GBP",
+    manual_kind: "crypto_wallet",
+    in_expenses: false,
+    owner_child_id: null,
+    last_synced_at: null,
+    last_sync_status: null,
+    transaction_count: 0,
+    balance: null,
+  };
+  const cash = {
+    ...wallet,
+    id: "m1",
+    display_name: "Kitchen jar",
+    currency: "EUR",
+    manual_kind: "cash",
+    in_expenses: true,
+    balance: {
+      ...bankAccount.balance,
+      source: "manual",
+      balance_type: "manual",
+    },
+  };
+  const worth = (accounts: { account_id: string; value: string }[]) =>
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(overviewFixture({ accounts })),
+      ),
+    );
+  const cells = async () =>
+    within(await rowOf("Cold wallet")).getAllByRole("cell");
+
+  test("says what its coins are worth, as the row's figure, and where they are recorded", async () => {
+    worth([{ account_id: "w1", value: "2340.00" }]);
+    show([wallet, cash], []);
+    const [identity, balance, status, actions] = await cells();
+    expect(identity).toHaveTextContent("Crypto wallet");
+    const line = await within(balance!).findByText(holdsLine);
+    expect(line).toHaveTextContent("Holds €2,340.00 in investments");
+    expect(line).toHaveClass("whitespace-nowrap", "text-sm", "text-text");
+    expect(
+      within(line).getByText("€2,340.00").closest(".font-semibold"),
+    ).not.toBeNull();
+    expect(balance).not.toHaveTextContent(/waiting|no balance/i);
+    expect(status).toHaveTextContent("Coins recorded on Investments");
+    expect(
+      within(status!).getByRole("link", { name: "Investments" }),
+    ).toHaveAttribute("href", "/investments");
+    // Its settings only: nothing syncs.
+    expect(within(actions!).getAllByRole("button")).toHaveLength(1);
+    // It has no entries, so "Not in Expenses" would say nothing.
+    expect(identity).not.toHaveTextContent(/not in expenses/i);
+    // The wallet's stored GBP doesn't make the jar's row spell out its currency.
+    const jar = within(await rowOf("Kitchen jar")).getAllByRole("cell")[1]!;
+    expect(jar).not.toHaveTextContent("EUR");
+  });
+
+  test("with no coins says so, never a zero or a blank", async () => {
+    worth([{ account_id: "w1", value: "0.00" }]);
+    show([wallet], []);
+    const balance = (await cells())[1]!;
+    const empty = await within(balance).findByText("No coins yet");
+    expect(empty).toHaveClass("text-sm", "text-text-muted");
+    expect(balance).not.toHaveTextContent(/0\.00/);
+  });
+
+  test("shows a placeholder while the figures load, never a flash of No coins yet", async () => {
+    server.use(
+      http.get("/api/v1/investments/overview", async () => {
+        await delay(200);
+        return HttpResponse.json(overviewFixture({ accounts: [] }));
+      }),
+    );
+    show([wallet], []);
+    const balance = (await cells())[1]!;
+    expect(balance.querySelector(".animate-pulse")).not.toBeNull();
+    expect(balance).not.toHaveTextContent("No coins yet");
+    await within(balance).findByText("No coins yet");
+  });
+
+  test("says so when its worth can't be read", async () => {
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json({ detail: "boom" }, { status: 500 }),
+      ),
+      http.get("/api/v1/accounts", () => HttpResponse.json([wallet])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    );
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <TestProviders queryClient={qc}>
+        <AccountsList onManage={() => {}} highlightConnectionId={null} />
+      </TestProviders>,
+    );
+    const balance = within(await rowOf("Cold wallet")).getAllByRole("cell")[1]!;
+    expect(
+      await within(balance).findByText("Couldn't work out its worth right now"),
+    ).toHaveClass("text-sm", "text-text-muted");
+  });
+
+  test("a child's wallet says its coins are on the child's page", async () => {
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          {
+            key: "navigation.enabled_pages",
+            is_set: true,
+            value: ["home", "investments", "children"],
+          },
+        ]),
+      ),
+      http.get("/api/v1/household/children", () =>
+        HttpResponse.json({
+          enabled: true,
+          children: [{ id: "c-1", name: "Mira", holdings: 0, accounts: 1 }],
+        }),
+      ),
+      http.get("/api/v1/investments/overview", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get("owner") === "c-1"
+            ? overviewFixture({
+                accounts: [],
+                owned_accounts: [
+                  {
+                    account_id: "w1",
+                    display_name: "Cold wallet",
+                    cash: null,
+                    holdings_value: "300.00",
+                  },
+                ],
+              })
+            : overviewFixture({ accounts: [] }),
+        ),
+      ),
+    );
+    show([{ ...wallet, owner_child_id: "c-1" }], []);
+    const [, balance, status] = await cells();
+    expect(await within(balance!).findByText(holdsLine)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Coins recorded on Mira's page"),
+    );
+    expect(
+      within(status!).getByRole("link", { name: "Mira's page" }),
+    ).toHaveAttribute("href", "/children/c-1");
+  });
+
+  test("while Investments is off, says where to turn it on, and asks for no figures", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          {
+            key: "navigation.enabled_pages",
+            is_set: true,
+            value: ["home", "expenses"],
+          },
+        ]),
+      ),
+      http.get("/api/v1/investments/overview", () => {
+        asked = true;
+        return HttpResponse.json(overviewFixture());
+      }),
+    );
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData(
+      ["settings-schema"],
+      [{ key: "navigation.enabled_pages", value: ["home", "expenses"] }],
+    );
+    server.use(
+      http.get("/api/v1/accounts", () => HttpResponse.json([wallet])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    );
+    render(
+      <TestProviders queryClient={qc}>
+        <AccountsList onManage={() => {}} highlightConnectionId={null} />
+      </TestProviders>,
+    );
+    const [, balance, status] = within(await rowOf("Cold wallet")).getAllByRole(
+      "cell",
+    );
+    expect(status).toHaveTextContent(
+      "Turn on Investments in Admin → Pages to record its coins",
+    );
+    expect(within(status!).queryByRole("link")).not.toBeInTheDocument();
+    expect(balance).toHaveTextContent("");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).toBe(false);
   });
 });

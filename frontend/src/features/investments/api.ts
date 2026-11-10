@@ -92,16 +92,37 @@ export const useInvestmentsPageOn = () =>
  * given away.
  */
 export function useAccountInvestments(owner?: string | null) {
+  return useAccountWorth(owner).investments;
+}
+
+/**
+ * `useAccountInvestments` with where its read stands: `off` while the Investments page is off
+ * (nothing is asked), `loading` until the overview first arrives, `error` when it couldn't be
+ * read, `ready` once it is. A crypto wallet's row needs all four: its worth is its only figure.
+ */
+export function useAccountWorth(owner?: string | null) {
   const on = useInvestmentsPageOn();
   const overview = useOverview(owner ?? undefined, { enabled: on });
-  if (!on || !overview.data) return undefined;
+  const status: "off" | "loading" | "error" | "ready" = !on
+    ? "off"
+    : overview.data
+      ? "ready"
+      : overview.isError
+        ? "error"
+        : "loading";
+  if (status !== "ready" || !overview.data)
+    return { status, investments: undefined };
   const { currency, accounts, owned_accounts } = overview.data;
   return {
-    currency,
-    value: (accountId: string) =>
-      owner
-        ? owned_accounts.find((a) => a.account_id === accountId)?.holdings_value
-        : accounts.find((a) => a.account_id === accountId)?.value,
+    status,
+    investments: {
+      currency,
+      value: (accountId: string) =>
+        owner
+          ? owned_accounts.find((a) => a.account_id === accountId)
+              ?.holdings_value
+          : accounts.find((a) => a.account_id === accountId)?.value,
+    },
   };
 }
 

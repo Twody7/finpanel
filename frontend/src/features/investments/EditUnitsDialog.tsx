@@ -124,7 +124,7 @@ function EditForm({
 
   // The accounts holding it first, then any other it could move into.
   const choices = lineChoices(line, accounts);
-  const others = eligibleAccounts(accounts, owner?.id)
+  const others = eligibleAccounts(accounts, owner?.id, instrument.kind)
     .filter((a) => !choices.some((c) => c.id === a.id))
     .map(accountChoice);
   const offered = [...choices, ...others];

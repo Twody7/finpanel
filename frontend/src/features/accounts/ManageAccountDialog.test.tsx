@@ -1260,3 +1260,63 @@ test("archiving a Kraken account with a key says finpanel forgets the key; other
     unmount();
   }
 });
+
+describe("a crypto wallet's settings", () => {
+  const wallet = {
+    ...manual,
+    id: "w1",
+    display_name: "Cold wallet",
+    currency: "EUR",
+    manual_kind: "crypto_wallet",
+    in_expenses: false,
+    balance: null,
+  };
+
+  test("hold its name, a line saying where its coins go, Archive, Delete and Close: no balance, no plan", async () => {
+    render(<ManageAccountDialog account={wallet} onClose={() => {}} />, {
+      wrapper: TestProviders,
+    });
+    const dialog = screen.getByRole("dialog", { name: "Cold wallet" });
+    expect(within(dialog).getByLabelText(/^name$/i)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/balance/i)).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: /^save$/i }),
+    ).not.toBeInTheDocument();
+    const hint = within(dialog).getByText(/It holds coins, not money/);
+    expect(hint).toHaveTextContent(
+      "It holds coins, not money: record them on Investments with Buy, Sell or Edit units.",
+    );
+    expect(hint).toHaveClass("text-sm", "text-text-muted");
+    expect(
+      within(hint).getByRole("link", { name: "Investments" }),
+    ).toHaveAttribute("href", "/investments");
+    // No Monthly plan and Expenses section at all.
+    expect(
+      within(dialog).queryByRole("heading", { name: /monthly plan/i }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("switch")).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("combobox", { name: /^role$/i }),
+    ).not.toBeInTheDocument();
+    // The footer: Archive and Delete, then Close (the dialog's own × is a second "Close").
+    for (const name of ["Archive", "Delete"])
+      expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
+    expect(
+      within(dialog).getAllByRole("button", { name: "Close" }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("a child's wallet points to the child's page", () => {
+    render(
+      <ManageAccountDialog
+        account={{ ...wallet, owner_child_id: "c-1" }}
+        onClose={() => {}}
+      />,
+      { wrapper: TestProviders },
+    );
+    const hint = screen.getByText(/It holds coins, not money/);
+    expect(
+      within(hint).getByRole("link", { name: "Investments" }),
+    ).toHaveAttribute("href", "/children/c-1");
+  });
+});

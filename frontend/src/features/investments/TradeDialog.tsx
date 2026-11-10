@@ -9,7 +9,11 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import { DialogActions } from "@/features/accounts/DialogActions";
-import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import {
+  isWallet,
+  useAccounts,
+  type Account,
+} from "@/features/accounts/useAccounts";
 import { todayIso } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import { useActiveChildren, type Child } from "@/features/children/api";
@@ -189,7 +193,7 @@ function TradeForm({
   const currency = instrument?.currency ?? picked?.currency ?? "";
 
   // Where it goes: the line's by-hand accounts; for a new holding every eligible account.
-  const eligible = eligibleAccounts(accounts, owner?.id);
+  const eligible = eligibleAccounts(accounts, owner?.id, kind);
   const held = line ? lineChoices(line, accounts) : [];
   // A row's Buy on a line held only where nothing is entered by hand (a coin at Kraken): a
   // new holding in any account it can go into, never the exchange's.
@@ -594,6 +598,14 @@ function TradeForm({
 
   const title = titleOf(mode, opened, owner, t);
   const noAccount = offered.length === 0;
+  // Before a pick, any account at all will do: a crypto wallet takes a coin, if not a fund.
+  const noAccountAtAll =
+    eligibleAccounts(accounts, owner?.id, "crypto").length === 0;
+  // Nowhere to record anything: the alert stands in for the search.
+  const blocked = (searchBuy && noAccountAtAll) || (elsewhere && noAccount);
+  // A listing picked that no account takes (a fund, with only crypto wallets): the alert sits
+  // under it, and Change picks another.
+  const nowhere = !blocked && searchBuy && !!picked && !searching && noAccount;
   const where = t(
     type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
   );
@@ -657,15 +669,8 @@ function TradeForm({
           {switchable && (
             <SideSwitch label={title} side={side} onChange={switchTo} />
           )}
-          {(searchBuy || elsewhere) && noAccount ? (
-            <Alert tone="info">
-              <Trans
-                i18nKey="investments.form.noAccount"
-                components={{
-                  accounts: <AccountsLink />,
-                }}
-              />
-            </Alert>
+          {blocked ? (
+            <NoAccount />
           ) : mode === "trade" &&
             side === "sell" &&
             (searching || !sellPick) ? (
@@ -700,6 +705,7 @@ function TradeForm({
               <PickedListing listing={picked} line={line} onChange={change} />
             )
           )}
+          {nowhere && <NoAccount />}
           {fields && (
             <>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -790,10 +796,14 @@ function TradeForm({
                 <Input
                   ref={priceRef}
                   label={t("investments.form.price", { currency })}
+                  // A wallet holds no money: whatever the price, no cash moves. Follows the
+                  // account chosen below.
                   hint={t(
-                    type === "sell"
-                      ? "investments.form.priceHintSold"
-                      : "investments.form.priceHintBuy",
+                    account?.account && isWallet(account.account)
+                      ? "investments.form.priceHintWallet"
+                      : type === "sell"
+                        ? "investments.form.priceHintSold"
+                        : "investments.form.priceHintBuy",
                   )}
                   error={errors.price}
                   inputMode="decimal"
@@ -855,7 +865,7 @@ function TradeForm({
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("common.cancel")}
             </Button>
-            {!((searchBuy || elsewhere) && noAccount) && (
+            {!blocked && !nowhere && (
               <Button
                 type="submit"
                 loading={busy}
@@ -868,6 +878,20 @@ function TradeForm({
         </form>
       )}
     </Dialog>
+  );
+}
+
+/** No account to record it in yet, and which ones to add. */
+function NoAccount() {
+  return (
+    <Alert tone="info">
+      <Trans
+        i18nKey="investments.form.noAccount"
+        components={{
+          accounts: <AccountsLink />,
+        }}
+      />
+    </Alert>
   );
 }
 

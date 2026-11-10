@@ -8,6 +8,7 @@ import { Select } from "@/shared/ui/Select";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CURRENCIES, currencyLabel } from "@/shared/currencies";
 import { useHousehold } from "@/features/household/useHousehold";
+import { useInvestmentsPageOn } from "@/features/investments/api";
 import {
   useAccountMutations,
   type Account,
@@ -23,19 +24,30 @@ type Props = {
   onCreated?: (account: Account) => void;
 };
 
+// The two crypto choices read as a pair: the exchange's is the money, the wallet's the coins.
 const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
   "broker_cash",
   "exchange_cash",
+  "crypto_wallet",
   "cash",
   "other",
 ];
 
-/** Create a manual account: name, kind, currency and its opening balance. */
+/**
+ * Create a manual account: name, kind, currency and its opening balance. A crypto wallet
+ * takes a name only: it holds coins, recorded on Investments, so it is offered only while that
+ * page is on, and its currency and balance fields go (what was typed in them stays, should
+ * another type be chosen again).
+ */
 export function ManualAccountDialog({ open, onClose, onCreated }: Props) {
   const { t, i18n } = useTranslation();
   const { createManual } = useAccountMutations();
   const household = useHousehold();
   const baseCurrency = household.data?.base_currency || FALLBACK_CURRENCY;
+  const investmentsOn = useInvestmentsPageOn();
+  const kinds = MANUAL_KINDS.filter(
+    (k) => k !== "crypto_wallet" || investmentsOn,
+  );
 
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ManualAccountIn["manual_kind"]>("cash");
@@ -80,20 +92,24 @@ export function ManualAccountDialog({ open, onClose, onCreated }: Props) {
     onClose();
   }
 
+  // Investments turned off while a wallet was chosen: back to the default, as the list shows.
+  const chosen = kinds.includes(kind) ? kind : "cash";
+  const wallet = chosen === "crypto_wallet";
   const canSubmit =
     name.trim().length > 0 &&
-    currency.trim().length === 3 &&
-    amount.trim().length > 0;
+    (wallet || (currency.trim().length === 3 && amount.trim().length > 0));
 
   function submit() {
     if (!canSubmit) return;
     createManual.mutate(
-      {
-        display_name: name.trim(),
-        manual_kind: kind,
-        currency: currency.trim().toUpperCase(),
-        amount: amount.trim(),
-      },
+      wallet
+        ? { display_name: name.trim(), manual_kind: chosen }
+        : {
+            display_name: name.trim(),
+            manual_kind: chosen,
+            currency: currency.trim().toUpperCase(),
+            amount: amount.trim(),
+          },
       {
         onSuccess: (account) => {
           onCreated?.(account);
@@ -122,30 +138,36 @@ export function ManualAccountDialog({ open, onClose, onCreated }: Props) {
           className="w-full"
           label={t("accounts.manual.kindLabel")}
           // A native select cannot describe its options: the chosen one is explained below.
-          hint={t(`accounts.manual.kindHint.${kind}`)}
-          value={kind}
+          hint={t(`accounts.manual.kindHint.${chosen}`)}
+          value={chosen}
           onChange={(e) =>
             setKind(e.target.value as ManualAccountIn["manual_kind"])
           }
-          options={MANUAL_KINDS.map((k) => ({
+          options={kinds.map((k) => ({
             value: k,
             label: t(`accounts.manual.kind.${k}`),
           }))}
         />
-        <Select
-          className="w-full"
-          label={t("accounts.manual.currency")}
-          value={currency}
-          onChange={(e) => setCurrency(e.target.value)}
-          options={currencyOptions}
-        />
-        <Input
-          className="w-full text-right tabular-nums sm:w-48"
-          label={t("accounts.manual.openingBalance")}
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
+        {/* A wallet holds coins, not money: its type's hint says so, and the fields below
+            go (only the actions move up; nothing above the Type select moves). */}
+        {!wallet && (
+          <>
+            <Select
+              className="w-full"
+              label={t("accounts.manual.currency")}
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              options={currencyOptions}
+            />
+            <Input
+              className="w-full text-right tabular-nums sm:w-48"
+              label={t("accounts.manual.openingBalance")}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </>
+        )}
 
         {createManual.isError && (
           <Alert tone="danger" role="alert">
