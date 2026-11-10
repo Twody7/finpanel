@@ -26,22 +26,21 @@ import { StartPanel } from "./StartPanel";
 import { symbolList, when } from "./units";
 
 /**
- * Below 1800px the sections stack in reading order: figures, the split beside Recent activity
- * (`ROW`, as on a child's page), holdings. From 3xl, two columns: the figures, then the
- * holdings, on the left, never wider than their content (70rem); the rest of the width goes
- * to a side column across both rows, the split above Recent activity, kept in view while the
- * holdings scroll (a summary beside the list it sums up, not its peer). The second row is
- * `1fr`, so the tall side column never stretches the figures.
+ * The household's page, in reading order at every width: the figures, the split (a full
+ * row: its three donuts side by side once there is room), the holdings, then Recent
+ * activity. Below 1800px each takes the full width. From 3xl the figures and the split still
+ * do, and the holdings, never wider than their content (70rem), get Recent activity beside
+ * them, in the rest of the width, kept in view while they scroll and listing as many whole
+ * rows as end it level with them (charts UX spec §2).
  */
 export const GRID =
-  "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,70rem)_minmax(36rem,1fr)] 3xl:grid-rows-[auto_1fr]";
-export const SIDE =
-  "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
-/**
- * The left column's items: at 3xl never stretched by a taller side column, so their height
- * is their own, which is what Recent activity's length is measured against.
- */
-const LEFT = "min-w-0 3xl:self-start";
+  "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,70rem)_minmax(36rem,1fr)]";
+/** A full row at every width: the figures and the split. */
+const FULL = "min-w-0 3xl:col-span-2";
+/** The holdings: at 3xl never stretched by Recent activity, so their height is their own. */
+const HOLDINGS = "min-w-0 3xl:col-start-1 3xl:self-start";
+/** Recent activity: under the holdings, or beside them from 3xl. */
+const RECENT = "min-w-0 3xl:col-start-2 3xl:sticky 3xl:top-6 3xl:self-start";
 /** How many buys and sales the household's Recent activity fetches, to list what fits. */
 const RECENT_FETCHED = 20;
 /**
@@ -52,14 +51,10 @@ const RECENT_FETCHED = 20;
 export const ROW_CONTAINER = "[container-type:inline-size]";
 export const ROW =
   "grid grid-cols-1 gap-6 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]";
-/** The household's row: `ROW` below 3xl, and from 3xl one column in the side column. */
-const RAIL = `${ROW} 3xl:flex 3xl:flex-col`;
-/** Recent activity alone (nothing to split): full width below 3xl. */
-const RAIL_ALONE = "grid grid-cols-1 gap-6 3xl:flex 3xl:flex-col";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
- * splits by kind and by holding, and every holding grouped by kind with the accounts it is
+ * splits by kind, by sector and by holding, and every holding grouped by kind with the accounts it is
  * held in. The cash at brokers and exchanges is edited on Admin → Accounts. Children's
  * holdings never appear here.
  */
@@ -101,17 +96,17 @@ export function InvestmentsPage() {
         </Alert>
       ) : !data ? (
         <div aria-busy="true" className={GRID}>
-          <div className={LEFT}>
+          <div className={FULL}>
             <InvestmentsKpisSkeleton />
           </div>
-          <div className={`${SIDE} ${ROW_CONTAINER}`}>
-            <div className={RAIL}>
-              <SplitDonutsSkeleton />
-              <RecentActivitySkeleton />
-            </div>
+          <div className={FULL}>
+            <SplitDonutsSkeleton />
           </div>
-          <div className={LEFT}>
+          <div className={HOLDINGS}>
             <HoldingsCardSkeleton />
+          </div>
+          <div className={RECENT}>
+            <RecentActivitySkeleton />
           </div>
         </div>
       ) : data.groups.length === 0 ? (
@@ -131,10 +126,7 @@ export function InvestmentsPage() {
  * recent activity) and `below` (a full-width card after the holdings: their accounts). The
  * split and `beside` share a full-width row (`ROW`) at every width, stretched to one height;
  * with no split, `beside` fills the row alone. In one column the order is the DOM's: split,
- * beside, holdings, below. Without either, the household's layout (`GRID`): the split and
- * the household's Recent activity share a row, and from 3xl the side column, where Recent
- * lists as many whole rows as end it level with the holdings; below 3xl, beside the split, as
- * many as fill the split's height (`useRailSpace`).
+ * beside, holdings, below. Without either, the household's layout (`GRID`).
  */
 export function Sections({
   overview,
@@ -177,27 +169,27 @@ function HouseholdSections({
   overview: Overview;
   actions: HoldingActions;
 }) {
-  const split = splitShown(overview);
-  const rail = useRailSpace(split);
+  const rail = useRailSpace();
   return (
     <div className={GRID}>
-      <div ref={rail.first} className={LEFT}>
+      <div className={FULL}>
         <InvestmentsKpis overview={overview} />
       </div>
-      <div className={`${SIDE} ${ROW_CONTAINER}`}>
-        <div ref={rail.rail} className={split ? RAIL : RAIL_ALONE}>
-          {split && <SplitDonuts overview={overview} className="h-full" />}
-          <RecentActivity
-            overview={overview}
-            limit={RECENT_FETCHED}
-            space={rail.space}
-            give={rail.give}
-            named
-          />
+      {splitShown(overview) && (
+        <div className={FULL}>
+          <SplitDonuts overview={overview} />
         </div>
-      </div>
-      <div ref={rail.last} className={LEFT}>
+      )}
+      <div ref={rail.holdings} className={HOLDINGS}>
         <HoldingsCard overview={overview} actions={actions} />
+      </div>
+      <div className={RECENT}>
+        <RecentActivity
+          overview={overview}
+          limit={RECENT_FETCHED}
+          space={rail.space}
+          named
+        />
       </div>
     </div>
   );

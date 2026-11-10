@@ -1884,7 +1884,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
   });
 });
 
-describe("Recent activity: the household's own buys and sales beside the split", () => {
+describe("Recent activity: the household's own buys and sales beside the holdings", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -1920,7 +1920,7 @@ describe("Recent activity: the household's own buys and sales beside the split",
   const recent = async () =>
     within(await screen.findByRole("region", { name: "Recent activity" }));
 
-  test("in reading order: figures, the split, Recent activity, holdings; the household's own entries", async () => {
+  test("in reading order: figures, the split, holdings, Recent activity; the household's own entries", async () => {
     const urls = serveRecent(buys(2));
     renderPage();
     const card = await recent();
@@ -1940,12 +1940,14 @@ describe("Recent activity: the household's own buys and sales beside the split",
     const follows = (a: Element, b: Element) =>
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(follows(kpis, split)).toBeTruthy();
-    expect(follows(split, log)).toBeTruthy();
-    expect(follows(log, table)).toBeTruthy();
-    // The split and Recent share a row, stretched to one height (below 1800px).
-    expect([...split.parentElement!.children]).toEqual([split, log]);
-    expect(split).toHaveClass("h-full");
-    expect(log).toHaveClass("h-full", "flex", "flex-col");
+    expect(follows(split, table)).toBeTruthy();
+    expect(follows(table, log)).toBeTruthy();
+    // The figures and the split are full rows at every width; from 3xl Recent activity sits
+    // beside the holdings.
+    expect(kpis.parentElement).toHaveClass("3xl:col-span-2");
+    expect(split.parentElement).toHaveClass("3xl:col-span-2");
+    expect(table.closest('[class~="3xl:col-start-1"]')).not.toBe(null);
+    expect(log.parentElement).toHaveClass("3xl:col-start-2", "3xl:sticky");
     expect(
       card.queryByRole("button", { name: "See all history" }),
     ).not.toBeInTheDocument();
@@ -1975,11 +1977,9 @@ describe("Recent activity: the household's own buys and sales beside the split",
   });
 
   /**
-   * The page as a browser lays it out, faked: figures 0–121, holdings 145–1065, the split 535
-   * tall and the 24px gap under it (jsdom computes no gap: it is in the split's height here),
-   * Recent's own header, padding and footer 126, a row `row` tall. From 1800px (`wide`) the
-   * rail sits beside the left column; below, the split and Recent are half and half (the row
-   * a grid of two tracks). `resize()` says "resized" as a browser would: every
+   * The page as a browser lays it out, faked: the holdings 920 tall, Recent's own header,
+   * padding and footer 126, a row `row` tall. From 1800px (`wide`) Recent activity sits beside
+   * the holdings; below, under them. `resize()` says "resized" as a browser would: every
    * ResizeObserver's callback and every media query's change listener.
    */
   function fakeLayout() {
@@ -2007,44 +2007,19 @@ describe("Recent activity: the household's own buys and sales beside the split",
           removeEventListener: () => {},
         }) as unknown as MediaQueryList,
     );
-    const real = window.getComputedStyle.bind(window);
-    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
-      if (!el.className.toString().includes("3xl:flex-col"))
-        return real(el, pseudo);
-      // The rail's row: a grid of two tracks below 1800px, a flex column from it.
-      return {
-        gridTemplateColumns: layout.wide
-          ? "repeat(1, minmax(0px, 1fr))"
-          : "500px 500px",
-        rowGap: "0px",
-      } as CSSStyleDeclaration;
-    });
     const box = (top: number, height: number) =>
       ({ top, height, bottom: top + height }) as DOMRect;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
         const { row } = layout;
         const heading = this.querySelector(":scope h2")?.textContent;
-        const grid = this.parentElement;
-        if (grid?.className.includes("3xl:grid-rows-[auto_1fr]")) {
-          const index = [...grid.children].indexOf(this);
-          if (index === 0) return box(0, 121);
-          if (index === 2) return box(145, 920);
-        }
+        if (this.className.toString().includes("3xl:col-start-1"))
+          return box(400, 920);
         if (this.tagName === "LI" && this.closest("section ul")) {
           const index = [...this.parentElement!.children].indexOf(this);
           return box(index * row, row);
         }
         if (this.tagName === "UL") return box(0, this.children.length * row);
-        // The split is measured by its content: its last child's bottom.
-        const card = this.parentElement;
-        if (
-          card?.tagName === "SECTION" &&
-          card.querySelector(":scope h2")?.textContent === "Split" &&
-          this === card.lastElementChild
-        )
-          // jsdom computes a 16px bottom border for the card, which the measure adds.
-          return box(0, 535 + 24 - 16);
         if (this.tagName === "SECTION" && heading === "Recent activity")
           return box(0, 126 + this.querySelector("ul")!.children.length * row);
         return box(0, 0);
@@ -2063,44 +2038,41 @@ describe("Recent activity: the household's own buys and sales beside the split",
   const rowsIn = (card: ReturnType<typeof within>) =>
     card.getAllByRole("listitem").length;
 
-  test("as many whole rows as end the rail level with the holdings (from 1800px), again on a resize", async () => {
+  test("as many whole rows as end Recent activity level with the holdings (from 1800px), again on a resize", async () => {
     serveRecent(buys(20));
     const { layout, resize } = fakeLayout();
     renderPage();
     const card = await recent();
-    // (1065 − 535 − 24 − 126) / 44.5 = 8.5: eight whole rows.
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
+    // (920 − 126) / 44.5 = 17.8: seventeen whole rows.
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
     expect(
       card.getByRole("button", { name: "See all history" }),
     ).toBeInTheDocument();
-    // The card narrows under 24rem, the split's height unchanged: each row now takes two
-    // lines (63), so (506 − 126) / 63 = 6.03: six.
+    // The card narrows under 24rem: each row now takes two lines (63), so
+    // (920 − 126) / 63 = 12.6: twelve.
     layout.row = 63;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(6));
-    // And back to one line: eight again.
+    await waitFor(() => expect(rowsIn(card)).toBe(12));
+    // And back to one line: seventeen again.
     layout.row = 44.5;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
   });
 
-  test("resized across 1800px on the same page: the count follows the row, then the rail, then the row", async () => {
+  test("resized across 1800px on the same page: four under the holdings, as many as fit beside them", async () => {
     serveRecent(buys(20));
     const { layout, resize } = fakeLayout();
     layout.wide = false;
     renderPage();
     const card = await recent();
-    // Half and half: the split's height, and a last row may take See all history's 12px
-    // padding (HALVES_GIVE): (559 − 126 + 12) / 44.5 = 10: ten.
-    await waitFor(() => expect(rowsIn(card)).toBe(10));
-    // Into the rail: level with the holdings, no give, eight.
+    // Under the holdings: the card's minimum.
+    await waitFor(() => expect(rowsIn(card)).toBe(4));
     layout.wide = true;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
-    // And back below 1800px: ten again.
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
     layout.wide = false;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(10));
+    await waitFor(() => expect(rowsIn(card)).toBe(4));
   });
 
   test("no buys or sales yet says so in a fragment", async () => {
