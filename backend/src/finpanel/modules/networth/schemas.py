@@ -61,3 +61,44 @@ class ValueOut(BaseModel):
     id: uuid.UUID
     day: date
     amount: Decimal
+
+
+class NetWorthChangeOut(BaseModel):
+    """Today's figure minus the point of `base_day`, a month end: a plain difference. Not
+    `ChangeOut`: investments' change figures have that name in the generated client."""
+
+    base_day: date
+    total: Decimal
+    liquid: Decimal
+
+
+class LeftOutOut(BaseModel):
+    """An account or item left out of the figures: its currency has no exchange rate."""
+
+    name: str
+    currency: str
+
+
+class NetWorthOut(BaseModel):
+    currency: str
+    as_of: date
+    total: Decimal
+    liquid: Decimal
+    cash: Decimal
+    investments: Decimal
+    owned: Decimal
+    owned_liquid: Decimal
+    owed: Decimal
+    since_month_end: NetWorthChangeOut | None
+    since_year_end: NetWorthChangeOut | None
+    left_out: list[LeftOutOut]
+    # Anything to show: an account's balance, a holding's value or an item.
+    has_data: bool
+
+
+class HistoryPointOut(BaseModel):
+    day: date
+    total: Decimal
+    liquid: Decimal
+    # A closed month end shows the cash and investments its close froze.
+    closed: bool

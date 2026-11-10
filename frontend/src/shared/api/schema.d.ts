@@ -2229,6 +2229,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/networth": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Net Worth */
+    get: operations["net_worth_api_v1_networth_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/networth/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Net Worth History */
+    get: operations["net_worth_history_api_v1_networth_history_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/networth/items": {
     parameters: {
       query?: never;
@@ -3720,6 +3754,20 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /** HistoryPointOut */
+    HistoryPointOut: {
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+      /** Closed */
+      closed: boolean;
+    };
     /** HouseholdOut */
     HouseholdOut: {
       /**
@@ -4108,6 +4156,16 @@ export interface components {
        */
       secret: string;
     };
+    /**
+     * LeftOutOut
+     * @description An account or item left out of the figures: its currency has no exchange rate.
+     */
+    LeftOutOut: {
+      /** Name */
+      name: string;
+      /** Currency */
+      currency: string;
+    };
     /** LineAccountOut */
     LineAccountOut: {
       /**
@@ -4380,6 +4438,52 @@ export interface components {
       holdings: number;
       /** Accounts */
       accounts: number;
+    };
+    /**
+     * NetWorthChangeOut
+     * @description Today's figure minus the point of `base_day`, a month end: a plain difference. Not
+     *     `ChangeOut`: investments' change figures have that name in the generated client.
+     */
+    NetWorthChangeOut: {
+      /**
+       * Base Day
+       * Format: date
+       */
+      base_day: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+    };
+    /** NetWorthOut */
+    NetWorthOut: {
+      /** Currency */
+      currency: string;
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+      /** Cash */
+      cash: string;
+      /** Investments */
+      investments: string;
+      /** Owned */
+      owned: string;
+      /** Owned Liquid */
+      owned_liquid: string;
+      /** Owed */
+      owed: string;
+      since_month_end: components["schemas"]["NetWorthChangeOut"] | null;
+      since_year_end: components["schemas"]["NetWorthChangeOut"] | null;
+      /** Left Out */
+      left_out: components["schemas"]["LeftOutOut"][];
+      /** Has Data */
+      has_data: boolean;
     };
     /** OneOffIn */
     OneOffIn: {
@@ -9826,6 +9930,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  net_worth_api_v1_networth_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NetWorthOut"];
+        };
+      };
+    };
+  };
+  net_worth_history_api_v1_networth_history_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HistoryPointOut"][];
         };
       };
     };

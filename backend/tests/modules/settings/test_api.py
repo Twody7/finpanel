@@ -18,6 +18,24 @@ async def test_schema_lists_registered_keys_with_defaults(logged_in: httpx.Async
     assert items["enable_banking.private_key"]["is_set"] is False
 
 
+async def test_net_worth_page_is_on_by_default(logged_in: httpx.AsyncClient) -> None:
+    items = {i["key"]: i for i in (await logged_in.get("/api/v1/settings/schema")).json()}
+    assert items["navigation.enabled_pages"]["value"] == [
+        "home",
+        "expenses",
+        "plan",
+        "investments",
+        "networth",
+    ]
+    # And it can be switched off and on again like any page.
+    h = await _h(logged_in)
+    path = "/api/v1/settings/navigation.enabled_pages"
+    r = await logged_in.put(path, json={"value": ["home", "networth"]}, headers=h)
+    assert r.status_code == 200, r.text
+    r = await logged_in.put(path, json={"value": ["home", "net-worth"]}, headers=h)
+    assert r.status_code == 400
+
+
 def _rsa_pem(bits: int = 2048) -> str:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa

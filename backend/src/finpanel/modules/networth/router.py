@@ -8,10 +8,61 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf
 from finpanel.modules.auth.models import User
-from finpanel.modules.networth import service
-from finpanel.modules.networth.schemas import ItemIn, ItemOut, ItemPatch, ValueIn, ValueOut
+from finpanel.modules.networth import figures, service
+from finpanel.modules.networth.schemas import (
+    HistoryPointOut,
+    ItemIn,
+    ItemOut,
+    ItemPatch,
+    LeftOutOut,
+    NetWorthChangeOut,
+    NetWorthOut,
+    ValueIn,
+    ValueOut,
+)
 
 router = APIRouter(prefix="/networth", tags=["networth"])
+
+
+def _change(today: figures.Figures, base: figures.Figures | None) -> NetWorthChangeOut | None:
+    if base is None:
+        return None
+    return NetWorthChangeOut(
+        base_day=base.day, total=today.total - base.total, liquid=today.liquid - base.liquid
+    )
+
+
+@router.get("", response_model=NetWorthOut)
+async def net_worth(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> NetWorthOut:
+    s = await figures.summary(db, user.household_id)
+    f = s.today
+    return NetWorthOut(
+        currency=f.currency,
+        as_of=f.day,
+        total=f.total,
+        liquid=f.liquid,
+        cash=f.cash,
+        investments=f.investments,
+        owned=f.owned_liquid + f.owned_other,
+        owned_liquid=f.owned_liquid,
+        owed=f.owed,
+        since_month_end=_change(f, s.since_month_end),
+        since_year_end=_change(f, s.since_year_end),
+        left_out=[LeftOutOut(name=x.name, currency=x.currency) for x in f.left_out],
+        has_data=s.has_data,
+    )
+
+
+@router.get("/history", response_model=list[HistoryPointOut])
+async def net_worth_history(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> list[HistoryPointOut]:
+    return [
+        HistoryPointOut(day=p.day, total=p.total, liquid=p.liquid, closed=p.closed)
+        for p in await figures.history(db, user.household_id)
+    ]
 
 
 @router.get("/items", response_model=list[ItemOut])
