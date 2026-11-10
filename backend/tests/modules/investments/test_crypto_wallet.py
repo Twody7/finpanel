@@ -145,7 +145,38 @@ async def test_a_fund_entry_cannot_be_restored_into_a_wallet(
     assert await db.get(LedgerEntry, row.id) is None
 
 
-async def test_coins_go_into_other_manual_kinds_as_before(
+async def test_a_wallets_coin_cannot_be_moved_onto_a_share_or_fund_market(
+    household: Household, db: AsyncSession, wallet: Account, coin: Instrument
+) -> None:
+    """Choose another market moves every hand-kept holding: a wallet's coin onto a share or a
+    fund would leave the wallet holding what it can't, so it is refused and nothing moves."""
+    await ledger.record(db, ACTOR, household.id, _entry(wallet, coin, price=None, fees=None))
+    with pytest.raises(Conflict) as refused:
+        await investments.relist(db, ACTOR, household.id, coin.id, make_listing())
+    assert refused.value.detail == COINS_ONLY
+    held = (await db.execute(select(Holding.instrument_id))).scalars().all()
+    assert held == [coin.id]
+
+
+async def test_a_wallets_coin_can_be_moved_onto_another_coin_listing(
+    household: Household, db: AsyncSession, wallet: Account, coin: Instrument
+) -> None:
+    await ledger.record(db, ACTOR, household.id, _entry(wallet, coin, price=None, fees=None))
+    other = make_listing(
+        kind="crypto",
+        name="Example Coin",
+        symbol="EXC",
+        exchange="CRYPTO",
+        yahoo_symbol=None,
+        av_symbol=None,
+        coingecko_id="example-coin-2",
+    )
+    new = await investments.relist(db, ACTOR, household.id, coin.id, other)
+    held = (await db.execute(select(Holding.instrument_id))).scalars().all()
+    assert new.kind == "crypto" and held == [new.id]
+
+
+async def test_other_manual_kinds_still_take_any_instrument(
     household: Household, db: AsyncSession, fund: Instrument
 ) -> None:
     """Existing manual kinds are unchanged: an "other" account still takes a fund."""

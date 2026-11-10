@@ -123,7 +123,7 @@ class _Account:
     @property
     def wallet(self) -> bool:
         """A crypto wallet: coins only, and never any cash."""
-        return self.kind == "manual" and self.manual_kind == banking.CRYPTO_WALLET
+        return banking.is_wallet(self)
 
     @property
     def moves_cash(self) -> bool:

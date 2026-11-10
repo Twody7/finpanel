@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import (
     Boolean,
@@ -126,7 +126,16 @@ Index(
 CRYPTO_WALLET = "crypto_wallet"
 
 
-def is_wallet(account: Account) -> bool:
+class _Kinded(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def manual_kind(self) -> str | None: ...
+
+
+def is_wallet(account: _Kinded) -> bool:
+    """A crypto wallet: an account, or anything that says what kind of account it is (the
+    ledger's own view of one)."""
     return account.kind == "manual" and account.manual_kind == CRYPTO_WALLET
 
 
