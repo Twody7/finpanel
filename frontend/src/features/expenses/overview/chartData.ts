@@ -306,23 +306,74 @@ export function usualComparison(
 }
 
 /**
+ * Compact units for money, whatever the locale: thousands, millions, billions, trillions.
+ * Each takes over from the value that would round to 1000 of the unit below (999 995 is
+ * "1M", never "1000k"). Below 1000, whole units with no suffix.
+ */
+const COMPACT_UNITS = [
+  { exp: 12, suffix: "T", from: "999995000000" },
+  { exp: 9, suffix: "B", from: "999995000" },
+  { exp: 6, suffix: "M", from: "999995" },
+  { exp: 3, suffix: "k", from: "999.5" },
+] as const;
+
+/**
+ * Money in compact form for a chart's axis: "1,25M €", "£1.25M", "−150k €". The locale's
+ * digits, decimal separator and currency position; the suffix (k, M, B, T) glued to the
+ * number in every language; at most two decimals; the true minus sign. Scaled from the
+ * decimal string ("1250000e-6"), never through a float.
+ */
+function compactMoney(locale: string, currency: string) {
+  const options = {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: 0,
+  } as const;
+  const scaled = new Intl.NumberFormat(locale, {
+    ...options,
+    maximumFractionDigits: 2,
+  });
+  const whole = new Intl.NumberFormat(locale, {
+    ...options,
+    maximumFractionDigits: 0,
+  });
+  return (v: string) => {
+    const size = abs(v);
+    const unit = COMPACT_UNITS.find((u) => compare(size, u.from) >= 0);
+    const parts = unit
+      ? scaled.formatToParts(`${v}e-${unit.exp}` as never)
+      : whole.formatToParts(v as never);
+    const last = parts.findLastIndex(
+      (p) => p.type === "integer" || p.type === "fraction",
+    );
+    return parts
+      .map((p, i) =>
+        p.type === "minusSign"
+          ? "\u2212"
+          : i === last && unit
+            ? p.value + unit.suffix
+            : p.value,
+      )
+      .join("");
+  };
+}
+
+/**
  * The y axis's money, the same in every trend view: whole units, the narrow symbol. `compact`
- * for an axis reaching six or seven figures ("€400K", "€1.25M"), with the true minus sign.
+ * for an axis reaching six figures or more: "€400k", "1,25M €" (`compactMoney`).
  */
 export const axisMoney = (
   locale: string,
   currency: string,
   opts: { compact?: boolean } = {},
 ) => {
+  if (opts.compact) return compactMoney(locale, currency);
   const f = new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     currencyDisplay: "narrowSymbol",
-    ...(opts.compact
-      ? { notation: "compact", maximumFractionDigits: 2 }
-      : { maximumFractionDigits: 0 }),
+    maximumFractionDigits: 0,
   });
-  return opts.compact
-    ? (v: string) => f.format(v as never).replace("-", "\u2212")
-    : (v: string) => f.format(v as never);
+  return (v: string) => f.format(v as never);
 };

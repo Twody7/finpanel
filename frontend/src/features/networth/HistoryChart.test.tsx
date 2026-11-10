@@ -111,3 +111,39 @@ test("with today alone there is no plot, only when the first point comes", async
   expect(region.querySelector("svg")).toBeNull();
   expect(within(region).queryByText("Liquid")).not.toBeInTheDocument();
 });
+
+/** The y axis's labels, top to bottom. */
+const axisLabels = (region: HTMLElement) =>
+  [...region.querySelectorAll(".w-14 > span")].map((s) => s.textContent);
+
+test("the axis says k for thousands and M for millions, never the locale's words", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const labels = axisLabels(region);
+  expect(labels.length).toBeGreaterThan(1);
+  for (const label of labels) expect(label).toMatch(/^€(0|\d+(\.\d+)?k)$/);
+});
+
+test("a long currency's label overflows to the left rather than being cut", async () => {
+  render(
+    <HistoryChart
+      points={historyFixture().map((p) => ({
+        ...p,
+        total: `-${p.total}`,
+        liquid: `-${p.liquid}`,
+      }))}
+      currency="CHF"
+      asOf="2026-11-10"
+    />,
+    { wrapper: TestProviders },
+  );
+  const region = await screen.findByRole("region", { name: "History" });
+  const labels = [...region.querySelectorAll(".w-14 > span")];
+  expect(labels.map((s) => s.textContent)).toContain("−CHF\u00a0400k");
+  for (const label of labels) {
+    // Right-aligned on one line, out of the flow: a wide label runs into the card's padding.
+    expect(label).toHaveClass("absolute", "right-0", "whitespace-nowrap");
+    expect(label.parentElement).not.toHaveClass("overflow-hidden");
+    expect(label.parentElement).not.toHaveClass("truncate");
+  }
+});
