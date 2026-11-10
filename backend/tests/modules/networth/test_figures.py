@@ -368,6 +368,26 @@ async def test_history_starts_at_first_snapshot_when_earlier(
     assert [p.cash for p in points] == [D("0"), D("500"), D("500")]
 
 
+async def test_history_skips_the_backfills_zero_snapshots(
+    household: Household, db: AsyncSession
+) -> None:
+    # Bought on 5 August; the backfill values every day from 31 December, zero until then. The
+    # chart starts with the first balance or the first day anything was worth something, never
+    # with months of the flat alone.
+    broker = await account(db, household, "Broker cash", manual_kind="broker_cash")
+    await units(db, broker, await instrument(db, household, "100"), "100")
+    await balance(db, broker, "500", at(date(2026, 10, 3)))
+    await item(db, household, "Hillside flat", "property", [(date(2015, 4, 1), "90000")])
+    await valuation.write_snapshots(db, household.id, date(2025, 12, 31), date(2026, 8, 31))
+    points = await figures.history(db, household.id)
+    assert [p.day for p in points] == [
+        date(2026, 8, 31),
+        date(2026, 9, 30),
+        date(2026, 10, 31),
+        TODAY,
+    ]
+
+
 async def test_late_item_changes_past_points(household: Household, db: AsyncSession) -> None:
     joint = await account(db, household, "Joint current")
     await balance(db, joint, "1000", at(date(2026, 8, 20)))

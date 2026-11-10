@@ -119,11 +119,14 @@ async def month_close_values(
 
 
 async def first_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> date | None:
-    """The day of the household's own earliest valuation snapshot (a child's never counts)."""
+    """The first day the household's own investments were worth something (a child's never
+    counts). The backfill values every day back to 31 December, at zero before anything was
+    held: those days are no start, or net worth's history would open on months of nothing."""
     first: date | None = await session.scalar(
         select(func.min(ValuationSnapshot.day)).where(
             ValuationSnapshot.household_id == household_id,
             ValuationSnapshot.owner_child_id.is_(None),
+            ValuationSnapshot.value > 0,
         )
     )
     return first

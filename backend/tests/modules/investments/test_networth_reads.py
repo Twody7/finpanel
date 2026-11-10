@@ -29,12 +29,14 @@ def _today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(valuation, "today", lambda: TODAY)
 
 
-def _snapshot(household: Household, day: date, owner: object = None) -> ValuationSnapshot:
+def _snapshot(
+    household: Household, day: date, owner: object = None, value: str = "10"
+) -> ValuationSnapshot:
     return ValuationSnapshot(
         household_id=household.id,
         owner_child_id=owner,
         day=day,
-        value=D("10"),
+        value=D(value),
         currency="EUR",
         added=D("0"),
         by_kind={},
@@ -67,6 +69,25 @@ async def test_first_snapshot_day_ignores_children(household: Household, db: Asy
     db.add(_snapshot(household, date(2026, 7, 1)))
     await db.flush()
     assert await service.first_snapshot_day(db, household.id) == date(2026, 6, 15)
+
+
+async def test_first_snapshot_day_skips_the_backfills_zero_days(
+    household: Household, db: AsyncSession
+) -> None:
+    # The backfill values every day back to 31 December, before anything was held: zero.
+    for day in (date(2025, 12, 31), date(2026, 3, 1), date(2026, 6, 14)):
+        db.add(_snapshot(household, day, value="0"))
+    db.add(_snapshot(household, date(2026, 6, 15)))
+    await db.flush()
+    assert await service.first_snapshot_day(db, household.id) == date(2026, 6, 15)
+
+
+async def test_first_snapshot_day_is_none_with_only_zero_days(
+    household: Household, db: AsyncSession
+) -> None:
+    db.add(_snapshot(household, date(2025, 12, 31), value="0"))
+    await db.flush()
+    assert await service.first_snapshot_day(db, household.id) is None
 
 
 async def test_household_value_matches_overview_worth(
