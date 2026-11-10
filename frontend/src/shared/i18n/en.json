@@ -155,7 +155,7 @@
     "balances": {
       "title": "Accounts",
       "manage": "Manage",
-      "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
+      "noConversion": "Each currency is totalled on its own.",
       "currencyTotal": "{{currency}} total",
       "empty": {
         "title": "No accounts yet",
