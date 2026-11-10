@@ -98,14 +98,13 @@ export const useUpdateItem = () =>
     ),
   );
 
+// A delete answers 204, no body: there is nothing to unwrap (unwrap would throw on it).
 export const useDeleteItem = () =>
-  useNetWorthMutation(async (id: string) =>
-    unwrap(
-      await api.DELETE("/networth/items/{item_id}", {
-        params: { path: { item_id: id } },
-      }),
-    ),
-  );
+  useNetWorthMutation(async (id: string) => {
+    await api.DELETE("/networth/items/{item_id}", {
+      params: { path: { item_id: id } },
+    });
+  });
 
 export const useAddValue = () =>
   useNetWorthMutation(
@@ -139,10 +138,9 @@ export const useUpdateValue = () =>
 
 export const useDeleteValue = () =>
   useNetWorthMutation(
-    async ({ itemId, valueId }: { itemId: string; valueId: string }) =>
-      unwrap(
-        await api.DELETE("/networth/items/{item_id}/values/{value_id}", {
-          params: { path: { item_id: itemId, value_id: valueId } },
-        }),
-      ),
+    async ({ itemId, valueId }: { itemId: string; valueId: string }) => {
+      await api.DELETE("/networth/items/{item_id}/values/{value_id}", {
+        params: { path: { item_id: itemId, value_id: valueId } },
+      });
+    },
   );
