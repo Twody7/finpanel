@@ -13,7 +13,7 @@ import type { Group, Line } from "./api";
 import { Arrow, toneOf } from "./ChangeFigure";
 import { compareUnits } from "./entryForm";
 import type { MenuAction } from "./HoldingDialog";
-import { InstrumentLogo } from "./InstrumentLogo";
+import { IconBadge, InstrumentLogo } from "./InstrumentLogo";
 import { useOwner } from "./owner";
 import {
   age,
@@ -22,7 +22,8 @@ import {
   formatPct,
   formatPrice,
   isToday,
-  KIND_SWATCH,
+  KIND_ICON,
+  KIND_TINT,
   lineUnits,
   shortDay,
   weekDay,
@@ -95,13 +96,14 @@ export function HoldingGroup({
         <div
           role="rowheader"
           aria-colspan={COLUMNS}
-          className={`flex items-baseline justify-between gap-4 ${SUBGRID}`}
+          className={`flex items-center justify-between gap-4 ${SUBGRID}`}
         >
-          {/* The kind's colour ties the table to the By kind donut. */}
+          {/* The kind's badge (its icon in its colour's tint) ties the table to By kind. */}
           <span className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={`size-2 shrink-0 rounded-full ${KIND_SWATCH[group.kind]}`}
+            <IconBadge
+              icon={KIND_ICON[group.kind]}
+              tint={KIND_TINT[group.kind]}
+              size="xs"
             />
             <h3>{t(`investments.kinds.${group.kind}`)}</h3>
           </span>

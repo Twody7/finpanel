@@ -1,5 +1,14 @@
+import {
+  Bitcoin,
+  Boxes,
+  Briefcase,
+  Building2,
+  Shapes,
+  type LucideIcon,
+} from "lucide-react";
 import { formatMoney, formatUnits } from "@/shared/format";
 import type { Kind } from "./api";
+import { TONES } from "./InstrumentLogo";
 
 /** Kinds in the order the split, its legend and the holdings groups all use. */
 export const KINDS: Kind[] = ["etf", "stock", "fund", "crypto", "other"];
@@ -16,6 +25,35 @@ export const KIND_SWATCH: Record<Kind, string> = {
   fund: "bg-chart-2",
   crypto: "bg-chart-6",
   other: "bg-chart-other",
+};
+
+/** Each kind's icon, in its badge in the By kind legend and beside its holdings' heading. */
+export const KIND_ICON: Record<Kind, LucideIcon> = {
+  etf: Boxes,
+  stock: Building2,
+  fund: Briefcase,
+  crypto: Bitcoin,
+  other: Shapes,
+};
+
+/** The tint of each kind's icon badge: its colour at 20%, the body text on it. */
+export const KIND_TINT: Record<Kind, string> = {
+  etf: TONES[1]!.fill,
+  stock: TONES[3]!.fill,
+  fund: TONES[2]!.fill,
+  crypto: TONES[6]!.fill,
+  other: TONES.other!.fill,
+};
+
+/** A chart fill's badge tint, for the slices coloured by rank. */
+export const TINT: Record<string, string> = {
+  "fill-chart-1": TONES[1]!.fill,
+  "fill-chart-2": TONES[2]!.fill,
+  "fill-chart-3": TONES[3]!.fill,
+  "fill-chart-4": TONES[4]!.fill,
+  "fill-chart-5": TONES[5]!.fill,
+  "fill-chart-6": TONES[6]!.fill,
+  "fill-chart-other": TONES.other!.fill,
 };
 
 /** The same colours as SVG fills, for the donut. */

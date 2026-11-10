@@ -82,6 +82,13 @@ test("groups holdings by kind with the accounts under each line", async () => {
   ).toEqual(["ETFs", "Crypto"]);
   expect(within(groups[0]!).getByText("Global Index Fund")).toBeInTheDocument();
   expect(within(groups[1]!).getByText("Example Coin")).toBeInTheDocument();
+  // Each heading carries its kind's badge, the By kind legend's: its icon on its tint.
+  const badge = (g: HTMLElement) =>
+    within(g).getByRole("heading", { level: 3 }).previousElementSibling!;
+  expect(badge(groups[0]!)).toHaveClass("size-5", "bg-chart-1/20");
+  expect(badge(groups[0]!).querySelector("svg")).toHaveClass("lucide-boxes");
+  expect(badge(groups[1]!)).toHaveClass("bg-chart-6/20");
+  expect(badge(groups[1]!).querySelector("svg")).toHaveClass("lucide-bitcoin");
   // The column headers stay a table's, at every width; four of them order the lines, by
   // value, largest first, until someone picks another order.
   const headers = within(table).getAllByRole("columnheader");
