@@ -1827,7 +1827,8 @@ export interface paths {
     };
     /**
      * Overview
-     * @description The household's holdings (or, with `owner`, a child's), grouped by kind.
+     * @description The household's holdings (or, with `owner`, a child's), grouped by kind, and split by
+     *     kind and by sector.
      */
     get: operations["overview_api_v1_investments_overview_get"];
     put?: never;
@@ -1947,8 +1948,9 @@ export interface paths {
     /**
      * Add Instrument
      * @description The household's instrument for this listing (created on first use), priced at once. Its
-     *     logo is fetched by the worker (unless the setting `investments.fetch_logos` is off), never
-     *     while this request waits.
+     *     logo and its sectors are fetched by the worker (unless the settings
+     *     `investments.fetch_logos` and `investments.fetch_sectors` are off), never while this
+     *     request waits.
      */
     post: operations["add_instrument_api_v1_investments_instruments_post"];
     delete?: never;
@@ -4582,6 +4584,10 @@ export interface components {
       since_year: components["schemas"]["ChangeOut"] | null;
       /** Split */
       split: components["schemas"]["SplitOut"][];
+      /** By Sector */
+      by_sector: components["schemas"]["SectorSliceOut"][];
+      /** Sectors Pending */
+      sectors_pending: boolean;
       /** Groups */
       groups: components["schemas"]["GroupOut"][];
       /** Owned Accounts */
@@ -5410,6 +5416,38 @@ export interface components {
       due_month?: number | null;
       /** Months */
       months?: number[] | null;
+    };
+    /**
+     * SectorSliceOut
+     * @description One sector's part of the worth: a coin is `crypto`, a fund's bonds, cash and anything
+     *     else `bonds_cash`, a line with no sector data yet `unknown`.
+     */
+    SectorSliceOut: {
+      /**
+       * Sector
+       * @enum {string}
+       */
+      sector:
+        | "technology"
+        | "health_care"
+        | "financials"
+        | "consumer_discretionary"
+        | "consumer_staples"
+        | "communication_services"
+        | "industrials"
+        | "energy"
+        | "materials"
+        | "utilities"
+        | "real_estate"
+        | "crypto"
+        | "bonds_cash"
+        | "unknown";
+      /** Value */
+      value: string;
+      /** Pct */
+      pct: string;
+      /** Instrument Ids */
+      instrument_ids: string[];
     };
     /** SessionInfo */
     SessionInfo: {

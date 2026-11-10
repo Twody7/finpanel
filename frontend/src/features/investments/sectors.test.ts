@@ -4,6 +4,7 @@ import {
   SECTOR_KEYS,
   sectorSplit,
   sectorsPending,
+  type SectorSlice,
 } from "./sectors";
 
 test("fourteen sectors, each with its icon", () => {
@@ -28,14 +29,14 @@ test("fourteen sectors, each with its icon", () => {
   );
 });
 
-test("an overview without sectors has none, and is not looking them up", () => {
+test("an overview with sector lookups off has none, and is not looking them up", () => {
   const overview = overviewFixture();
   expect(sectorSplit(overview)).toEqual([]);
   expect(sectorsPending(overview)).toBe(false);
 });
 
 test("the sectors the overview carries, and whether the first lookup runs", () => {
-  const slices = [
+  const slices: SectorSlice[] = [
     {
       sector: "technology",
       value: "600.00",

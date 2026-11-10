@@ -114,6 +114,8 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
       { kind: "etf", value: "1200.00", pct: "70.59" },
       { kind: "crypto", value: "500.00", pct: "29.41" },
     ],
+    by_sector: [],
+    sectors_pending: false,
     groups: [
       { kind: "etf", value: "1200.00", lines: [lineFixture()] },
       { kind: "crypto", value: "500.00", lines: [coinLine()] },

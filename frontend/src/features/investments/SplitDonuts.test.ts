@@ -1,5 +1,5 @@
 import { percentOf } from "@/shared/decimal";
-import type { Line, Overview } from "./api";
+import type { Line } from "./api";
 import { lineFixture, overviewFixture } from "./fixtures";
 import { SECTOR_ICON, type SectorKey, type SectorSlice } from "./sectors";
 import {
@@ -291,7 +291,7 @@ describe("By sector (charts UX spec §2)", () => {
     instrument_ids: ids,
   });
   const withSectors = (by_sector: SectorSlice[]) =>
-    ({ ...overviewFixture({ worth: "1000.00" }), by_sector }) as Overview;
+    overviewFixture({ worth: "1000.00", by_sector });
 
   test("named sectors largest first, ties by name, coloured by rank, each with its icon on its tint", () => {
     const slices = sectorSlices(

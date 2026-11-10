@@ -1662,8 +1662,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
   });
 
   /** The household's overview with sectors as the backend sends them. */
-  const sectored = (extra: Record<string, unknown>) =>
-    ({ ...overviewFixture(), ...extra }) as Overview;
+  const sectored = (extra: Partial<Overview>) => overviewFixture(extra);
 
   test("By sector sits between By kind and By holding, Unknown last naming its holdings", async () => {
     renderPage(

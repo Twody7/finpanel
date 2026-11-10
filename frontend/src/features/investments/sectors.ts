@@ -60,26 +60,18 @@ export const SECTOR_ICON: Record<SectorKey, LucideIcon> = {
 
 /**
  * One sector's part of the worth, as the overview sends it: its value in the base currency,
- * its share in percent units, and the holdings that make it up, largest first.
+ * its share in percent units, and the holdings that make it up, the largest part first.
  */
-export type SectorSlice = {
-  sector: SectorKey;
-  value: string;
-  pct: string;
-  instrument_ids: string[];
-};
+export type SectorSlice = Overview["by_sector"][number];
 
-// The backend round adds `by_sector` and `sectors_pending` to OverviewOut; these two
-// accessors then give way to the generated type.
-type WithSectors = Overview & {
-  by_sector?: SectorSlice[];
-  sectors_pending?: boolean;
-};
+// The keys above are the backend's, in its order (`pricing.provider.SECTORS`): this fails to
+// compile when either side gains one the other lacks.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const sameKeys: Same<SectorKey, SectorSlice["sector"]> = true;
+void sameKeys;
 
-/** How the worth splits by sector: none until the overview carries it. */
-export const sectorSplit = (o: Overview): SectorSlice[] =>
-  (o as WithSectors).by_sector ?? [];
+/** How the worth splits by sector: none while sector lookups are off. */
+export const sectorSplit = (o: Overview): SectorSlice[] => o.by_sector;
 
-/** Whether the first sector lookup is still running. */
-export const sectorsPending = (o: Overview): boolean =>
-  (o as WithSectors).sectors_pending ?? false;
+/** Whether a lookup runs while a holding has no sector yet. */
+export const sectorsPending = (o: Overview): boolean => o.sectors_pending;

@@ -177,6 +177,8 @@ export const handlers = [
       last_30_days: null,
       since_year: null,
       split: [],
+      by_sector: [],
+      sectors_pending: false,
       groups: [],
       owned_accounts: [],
       accounts: [],
