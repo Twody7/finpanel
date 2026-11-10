@@ -2229,6 +2229,112 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/networth": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Net Worth */
+    get: operations["net_worth_api_v1_networth_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/networth/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Net Worth History */
+    get: operations["net_worth_history_api_v1_networth_history_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/networth/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Items */
+    get: operations["list_items_api_v1_networth_items_get"];
+    put?: never;
+    /** Create Item */
+    post: operations["create_item_api_v1_networth_items_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/networth/items/{item_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Item */
+    delete: operations["delete_item_api_v1_networth_items__item_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Item */
+    patch: operations["update_item_api_v1_networth_items__item_id__patch"];
+    trace?: never;
+  };
+  "/networth/items/{item_id}/values": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Values */
+    get: operations["list_values_api_v1_networth_items__item_id__values_get"];
+    put?: never;
+    /** Add Value */
+    post: operations["add_value_api_v1_networth_items__item_id__values_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/networth/items/{item_id}/values/{value_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Value */
+    delete: operations["delete_value_api_v1_networth_items__item_id__values__value_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Value */
+    patch: operations["update_value_api_v1_networth_items__item_id__values__value_id__patch"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3648,6 +3754,20 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /** HistoryPointOut */
+    HistoryPointOut: {
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+      /** Closed */
+      closed: boolean;
+    };
     /** HouseholdOut */
     HouseholdOut: {
       /**
@@ -3846,6 +3966,96 @@ export interface components {
       /** Has Logo */
       has_logo: boolean;
     };
+    /** ItemIn */
+    ItemIn: {
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "property"
+        | "vehicle"
+        | "other_asset"
+        | "mortgage"
+        | "loan"
+        | "other_debt";
+      /** Currency */
+      currency: string;
+      /**
+       * Liquid
+       * @default false
+       */
+      liquid: boolean;
+      /** Value */
+      value: number | string;
+      /**
+       * Since
+       * Format: date
+       */
+      since: string;
+    };
+    /** ItemOut */
+    ItemOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "property"
+        | "vehicle"
+        | "other_asset"
+        | "mortgage"
+        | "loan"
+        | "other_debt";
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: "owned" | "owed";
+      /** Currency */
+      currency: string;
+      /** Liquid */
+      liquid: boolean;
+      /** Value */
+      value: string;
+      /**
+       * Value Day
+       * Format: date
+       */
+      value_day: string;
+      /**
+       * Since
+       * Format: date
+       */
+      since: string;
+    };
+    /** ItemPatch */
+    ItemPatch: {
+      /** Name */
+      name?: string | null;
+      /** Kind */
+      kind?:
+        | (
+            | "property"
+            | "vehicle"
+            | "other_asset"
+            | "mortgage"
+            | "loan"
+            | "other_debt"
+          )
+        | null;
+      /** Liquid */
+      liquid?: boolean | null;
+    };
     /** JobOut */
     JobOut: {
       /** Name */
@@ -3945,6 +4155,16 @@ export interface components {
        * Format: password
        */
       secret: string;
+    };
+    /**
+     * LeftOutOut
+     * @description An account or item left out of the figures: its currency has no exchange rate.
+     */
+    LeftOutOut: {
+      /** Name */
+      name: string;
+      /** Currency */
+      currency: string;
     };
     /** LineAccountOut */
     LineAccountOut: {
@@ -4218,6 +4438,56 @@ export interface components {
       holdings: number;
       /** Accounts */
       accounts: number;
+    };
+    /**
+     * NetWorthChangeOut
+     * @description Today's figure minus the point of `base_day`, a month end: a plain difference. Not
+     *     `ChangeOut`: investments' change figures have that name in the generated client.
+     */
+    NetWorthChangeOut: {
+      /**
+       * Base Day
+       * Format: date
+       */
+      base_day: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+      /** Total Pct */
+      total_pct: string | null;
+      /** Liquid Pct */
+      liquid_pct: string | null;
+    };
+    /** NetWorthOut */
+    NetWorthOut: {
+      /** Currency */
+      currency: string;
+      /**
+       * As Of
+       * Format: date
+       */
+      as_of: string;
+      /** Total */
+      total: string;
+      /** Liquid */
+      liquid: string;
+      /** Cash */
+      cash: string;
+      /** Investments */
+      investments: string;
+      /** Owned */
+      owned: string;
+      /** Owned Liquid */
+      owned_liquid: string;
+      /** Owed */
+      owed: string;
+      since_month_end: components["schemas"]["NetWorthChangeOut"] | null;
+      since_year_end: components["schemas"]["NetWorthChangeOut"] | null;
+      /** Left Out */
+      left_out: components["schemas"]["LeftOutOut"][];
+      /** Has Data */
+      has_data: boolean;
     };
     /** OneOffIn */
     OneOffIn: {
@@ -5447,6 +5717,31 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** ValueIn */
+    ValueIn: {
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Amount */
+      amount: number | string;
+    };
+    /** ValueOut */
+    ValueOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Amount */
+      amount: string;
     };
     /** WebResultOut */
     WebResultOut: {
@@ -9630,6 +9925,295 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrokerImportCommitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  net_worth_api_v1_networth_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NetWorthOut"];
+        };
+      };
+    };
+  };
+  net_worth_history_api_v1_networth_history_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HistoryPointOut"][];
+        };
+      };
+    };
+  };
+  list_items_api_v1_networth_items_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemOut"][];
+        };
+      };
+    };
+  };
+  create_item_api_v1_networth_items_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_item_api_v1_networth_items__item_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_item_api_v1_networth_items__item_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_values_api_v1_networth_items__item_id__values_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValueOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_value_api_v1_networth_items__item_id__values_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ValueIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValueOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_value_api_v1_networth_items__item_id__values__value_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        value_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_value_api_v1_networth_items__item_id__values__value_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        value_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ValueIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValueOut"];
         };
       };
       /** @description Validation Error */

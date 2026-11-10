@@ -305,13 +305,24 @@ export function usualComparison(
   return { months: prior.length, rows };
 }
 
-/** The y axis's money, the same in every trend view: whole units, the narrow symbol. */
-export const axisMoney = (locale: string, currency: string) => {
+/**
+ * The y axis's money, the same in every trend view: whole units, the narrow symbol. `compact`
+ * for an axis reaching six or seven figures ("€400K", "€1.25M"), with the true minus sign.
+ */
+export const axisMoney = (
+  locale: string,
+  currency: string,
+  opts: { compact?: boolean } = {},
+) => {
   const f = new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     currencyDisplay: "narrowSymbol",
-    maximumFractionDigits: 0,
+    ...(opts.compact
+      ? { notation: "compact", maximumFractionDigits: 2 }
+      : { maximumFractionDigits: 0 }),
   });
-  return (v: string) => f.format(v as never);
+  return opts.compact
+    ? (v: string) => f.format(v as never).replace("-", "\u2212")
+    : (v: string) => f.format(v as never);
 };

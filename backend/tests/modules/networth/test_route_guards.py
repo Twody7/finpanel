@@ -1,0 +1,41 @@
+"""Every net worth route needs a session; every non-GET one also needs the CSRF header."""
+
+from __future__ import annotations
+
+import re
+import uuid
+
+import httpx
+from fastapi import FastAPI
+
+PREFIXES = ("/networth",)
+HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
+
+
+def _routes(app: FastAPI) -> list[tuple[str, str]]:
+    # FastAPI keeps included routers lazy, so read the routes from the OpenAPI document
+    # (paths there are relative to the /api/v1 server URL).
+    out = []
+    for raw, item in app.openapi()["paths"].items():
+        if raw.startswith(PREFIXES):
+            path = "/api/v1" + re.sub(r"\{[^}]+\}", str(uuid.uuid4()), raw)
+            out.extend((m.upper(), path) for m in item if m in HTTP_METHODS)
+    assert out, "no net worth routes found"
+    assert any(path.endswith("/networth/items") for _, path in out)
+    return out
+
+
+async def test_every_route_requires_a_session(app: FastAPI, client: httpx.AsyncClient) -> None:
+    for method, path in _routes(app):
+        r = await client.request(method, path)
+        assert r.status_code == 401, (method, path, r.status_code)
+
+
+async def test_every_mutating_route_requires_csrf(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    for method, path in _routes(app):
+        if method in ("GET", "HEAD"):
+            continue
+        r = await logged_in.request(method, path)
+        assert r.status_code == 403, (method, path, r.status_code)

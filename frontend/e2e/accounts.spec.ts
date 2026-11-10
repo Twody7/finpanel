@@ -221,7 +221,7 @@ test("Home, single currency: balance shown, no no-conversion note", async ({
 
   // A disclaimer about a problem this single-currency household does not have is noise.
   await expect(
-    page.getByText(/doesn't convert between currencies/i),
+    page.getByText("Each currency is totalled on its own."),
   ).toHaveCount(0);
 });
 
@@ -309,7 +309,7 @@ test("Home, two currencies: a total per currency, no combined figure, note appea
 
   // Now that there is a real discrepancy to explain, the note is not noise.
   await expect(
-    page.getByText(/doesn't convert between currencies/i),
+    page.getByText("Each currency is totalled on its own."),
   ).toBeVisible();
 
   await expect(page.getByTestId("account-rows")).toContainText(

@@ -171,7 +171,8 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
     async with factory() as s:
         await s.execute(
             text(
-                "truncate exchange_connection, instrument_logo, investment_month_close, "
+                "truncate net_worth_value, net_worth_item, exchange_connection, instrument_logo, "
+                "investment_month_close, "
                 "valuation_snapshot, fx_rate, "
                 "price, ledger_entry, holding, instrument, household_child, "
                 "month_close_category, month_close_balance, month_close, plan_transfer, "

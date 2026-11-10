@@ -21,6 +21,7 @@ import {
   Pin,
   PiggyBank,
   ReceiptText,
+  Scale,
   Settings,
   TrendingUp,
   X,
@@ -49,6 +50,7 @@ const ICONS: Record<PageKey, LucideIcon> = {
   expenses: ReceiptText,
   plan: CalendarCheck,
   investments: TrendingUp,
+  networth: Scale,
   children: PiggyBank,
 };
 

@@ -77,10 +77,13 @@ test("shows one total per currency and never a combined figure", async () => {
   const totals = await screen.findByTestId("currency-totals");
   expect(within(totals).getByText("€14,480.15")).toBeInTheDocument();
   expect(within(totals).getByText("$5,120.00")).toBeInTheDocument();
-  // No conversion exists, so nothing may imply one: no combined number, no approximation.
+  // Cash available adds no currencies together, so nothing may imply it: no combined
+  // number, no approximation, and the note says each is on its own.
   expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
   expect(screen.queryByText("€19,600.15")).not.toBeInTheDocument();
-  expect(screen.getByText(/doesn't convert/i)).toBeInTheDocument();
+  expect(
+    screen.getByText("Each currency is totalled on its own."),
+  ).toBeInTheDocument();
 });
 
 test("one account per currency still totals each currency, not just the one with two accounts", async () => {
@@ -106,7 +109,9 @@ test("one account per currency still totals each currency, not just the one with
   const totals = await screen.findByTestId("currency-totals");
   expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
   expect(within(totals).getByText("$5,120.00")).toBeInTheDocument();
-  expect(within(totals).getByText(/doesn't convert/i)).toBeInTheDocument();
+  expect(
+    within(totals).getByText("Each currency is totalled on its own."),
+  ).toBeInTheDocument();
 });
 
 test("a single-currency household gets one number and no disclaimer", async () => {
@@ -114,7 +119,9 @@ test("a single-currency household gets one number and no disclaimer", async () =
   const totals = await screen.findByTestId("currency-totals");
   expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
   // A permanent disclaimer about a problem the user does not have is noise.
-  expect(screen.queryByText(/doesn't convert/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Each currency is totalled on its own."),
+  ).not.toBeInTheDocument();
 });
 
 test("every account counts in the total, and none is labelled as left out", async () => {

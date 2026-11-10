@@ -10,6 +10,7 @@ import {
   lineFixture,
   overviewFixture,
 } from "@/features/investments/fixtures";
+import { netWorthFixture } from "@/features/networth/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -1326,5 +1327,140 @@ describe("the investments figure", () => {
     expect(cells).toHaveLength(5);
     for (const money of cells.slice(0, 2))
       expect(money).toHaveClass("sm:col-span-1", "lg:col-span-3");
+  });
+});
+
+describe("the net worth figure", () => {
+  const netWorth = (over: Parameters<typeof netWorthFixture>[0] = {}) =>
+    server.use(
+      http.get("/api/v1/networth", () =>
+        HttpResponse.json(netWorthFixture(over)),
+      ),
+    );
+  const band = () =>
+    screen.findByRole("region", { name: /this month at a glance/i });
+  const terms = (b: HTMLElement) =>
+    within(b)
+      .queryAllByRole("term")
+      .filter((t) => t.textContent === "Net worth");
+  const cashValue = () =>
+    within(screen.getByTestId("currency-totals")).getAllByRole(
+      "definition",
+    )[0]!;
+
+  test("leads the band, linking to the Net worth page; Cash available follows as a normal cell", async () => {
+    netWorth();
+    show();
+    const b = await band();
+    await waitFor(() => expect(terms(b)).toHaveLength(1));
+    const labels = within(b)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(labels.slice(0, 3)).toEqual([
+      "Net worth",
+      "Liquid",
+      "Cash available",
+    ]);
+    expect(within(b).getByRole("link", { name: "Net worth" })).toHaveAttribute(
+      "href",
+      "/net-worth",
+    );
+    expect(b).toHaveTextContent("€412,345.67");
+    expect(cashValue()).not.toHaveClass("text-3xl");
+  });
+
+  test("is absent while nothing is counted; Cash available keeps the lead", async () => {
+    show();
+    const b = await band();
+    await within(b).findByText(/spent in/i);
+    expect(terms(b)).toHaveLength(0);
+    expect(cashValue()).toHaveClass("text-3xl");
+  });
+
+  test("is absent, and never asked for, when the Net worth page is turned off", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["expenses"] },
+        ]),
+      ),
+      http.get("/api/v1/networth", () => {
+        asked = true;
+        return HttpResponse.json(netWorthFixture());
+      }),
+    );
+    // The settings load first, so /networth is never wanted.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    await qc.prefetchQuery({
+      queryKey: ["settings-schema"],
+      queryFn: async () => [
+        { key: "navigation.enabled_pages", value: ["expenses"] },
+      ],
+    });
+    server.use(
+      household({}),
+      http.get("/api/v1/accounts", () => HttpResponse.json([account()])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    );
+    render(
+      <TestProviders queryClient={qc}>
+        <HomePage />
+      </TestProviders>,
+    );
+    const b = await band();
+    await within(b).findByText(/spent in/i);
+    expect(terms(b)).toHaveLength(0);
+    expect(asked).toBe(false);
+    expect(cashValue()).toHaveClass("text-3xl");
+  });
+
+  test("the band still shows, without the figure, when /networth fails", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/v1/networth", () => {
+        calls += 1;
+        return HttpResponse.json({ detail: "boom" }, { status: 500 });
+      }),
+      household({}),
+      http.get("/api/v1/accounts", () => HttpResponse.json([account()])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    );
+    // The app's own retry defaults (the test client turns retries off): a failure is not
+    // retried, so the band shows promptly.
+    render(
+      <TestProviders queryClient={new QueryClient()}>
+        <HomePage />
+      </TestProviders>,
+    );
+    const b = await screen.findByRole(
+      "region",
+      { name: /this month at a glance/i },
+      { timeout: 700 },
+    );
+    expect(b).toHaveTextContent("Cash available");
+    expect(terms(b)).toHaveLength(0);
+    expect(calls).toBe(1);
+    expect(cashValue()).toHaveClass("text-3xl");
+  });
+
+  test("the band waits for /networth, so the figure never pops in", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/networth", async () => {
+        await gate;
+        return HttpResponse.json(netWorthFixture());
+      }),
+    );
+    show();
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
+    release();
+    const b = await band();
+    expect(terms(b)).toHaveLength(1);
   });
 });

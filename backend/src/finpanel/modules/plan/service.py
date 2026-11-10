@@ -21,7 +21,13 @@ from finpanel.modules.plan import accounts, closing, compute, matching, months
 from finpanel.modules.plan.compute import ZERO
 from finpanel.modules.plan.context import Ctx
 from finpanel.modules.plan.errors import PreviousMonthOpen, Unprocessable
-from finpanel.modules.plan.models import MonthlyPlan, PlanLine, PlanTransfer
+from finpanel.modules.plan.models import (
+    MonthClose,
+    MonthCloseBalance,
+    MonthlyPlan,
+    PlanLine,
+    PlanTransfer,
+)
 from finpanel.modules.plan.schemas import (
     BalanceOut,
     BillLineOut,
@@ -43,6 +49,37 @@ HUNDRED = Decimal("100")
 
 
 # --- rows -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ClosedBalance:
+    account_id: uuid.UUID
+    amount: Decimal
+    currency: str
+
+
+async def closed_balances(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[date, list[ClosedBalance]]:
+    """Each closed month's frozen account balances, keyed by the month's first day.
+
+    Every account's rows, children's included: callers filter.
+    """
+    rows = await session.execute(
+        select(
+            MonthClose.month,
+            MonthCloseBalance.account_id,
+            MonthCloseBalance.amount,
+            MonthCloseBalance.currency,
+        )
+        .join(MonthCloseBalance, MonthCloseBalance.close_id == MonthClose.id)
+        .where(MonthClose.household_id == household_id)
+        .order_by(MonthClose.month, MonthCloseBalance.id)
+    )
+    out: dict[date, list[ClosedBalance]] = {}
+    for month, account_id, amount, currency in rows.tuples():
+        out.setdefault(month, []).append(ClosedBalance(account_id, amount, currency))
+    return out
 
 
 async def plan_row(

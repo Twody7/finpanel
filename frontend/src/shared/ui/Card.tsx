@@ -38,11 +38,13 @@ const COLUMNS = {
     2: "xl:grid-cols-2",
     3: "xl:grid-cols-3",
     "3:2": "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+    "2:3": "xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
   },
   "2xl": {
     2: "2xl:grid-cols-2",
     3: "2xl:grid-cols-3",
     "3:2": "2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+    "2:3": "2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
   },
 } as const;
 
@@ -50,8 +52,9 @@ const COLUMNS = {
  * Cards side by side: the one rule for a row of cards. They stretch to the tallest in the
  * row (never items-start), so edges and footers line up; on a narrow screen they stack, each
  * at its own height. A card wrapped in a div takes h-full to follow. "3:2" is a wide and a
- * narrow column; a cell holding a stack of cards is `flex min-w-0 flex-col gap-6` with
- * `flex-1` on its last card, so the stack ends level with its neighbour.
+ * narrow column, "2:3" a narrow and a wide one; a cell holding a stack of cards is
+ * `flex min-w-0 flex-col gap-6` with `flex-1` on its last card, so the stack ends level with
+ * its neighbour.
  */
 export function CardRow({
   cols = 2,
@@ -59,7 +62,7 @@ export function CardRow({
   className = "",
   children,
 }: {
-  cols?: 2 | 3 | "3:2";
+  cols?: 2 | 3 | "3:2" | "2:3";
   from?: keyof typeof COLUMNS;
   className?: string;
   children: ReactNode;

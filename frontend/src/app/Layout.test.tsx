@@ -292,3 +292,41 @@ test("the menu says Children while the children load", async () => {
     await screen.findByRole("link", { name: "Children" }),
   ).toBeInTheDocument();
 });
+
+test("the menu shows Net worth after Investments, on by default", async () => {
+  showAt("/expenses");
+  const link = await screen.findByRole("link", { name: "Net worth" });
+  expect(link).toHaveAttribute("href", "/net-worth");
+  const nav = link.closest("nav")!;
+  const names = within(nav)
+    .getAllByRole("link")
+    .map((l) => l.textContent);
+  expect(names.indexOf("Net worth")).toBe(names.indexOf("Investments") + 1);
+});
+
+test("the menu leaves Net worth out once it is switched off", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: ["home", "expenses", "plan", "investments"],
+        },
+      ]),
+    ),
+  );
+  showAt("/expenses");
+  await screen.findByRole("link", { name: "Investments" });
+  // The default menu shows it until the stored setting arrives.
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("link", { name: "Net worth" }),
+    ).not.toBeInTheDocument(),
+  );
+});

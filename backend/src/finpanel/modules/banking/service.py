@@ -763,15 +763,18 @@ async def account_owners(
 
 
 async def balances_as_of(
-    session: AsyncSession, household_id: uuid.UUID, day: date
+    session: AsyncSession, household_id: uuid.UUID, day: date, *, household_only: bool = False
 ) -> list[BalanceAsOf]:
     """Each account's newest snapshot captured on or before `day` (UTC), for a month close.
-    Every account counts; one archived after that day too: it held money then."""
+    Every account counts; one archived after that day too: it held money then.
+    `household_only` drops a child's accounts (net worth is the household's own)."""
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
     counted = select(Account.id).where(
         Account.household_id == household_id,
         or_(Account.archived_at.is_(None), Account.archived_at >= end),
     )
+    if household_only:
+        counted = counted.where(Account.owner_child_id.is_(None))
     rows = (
         await session.execute(
             select(AccountBalance)
@@ -785,6 +788,61 @@ async def balances_as_of(
         )
     ).scalars()
     return [BalanceAsOf(r.account_id, r.amount, r.currency, r.captured_at) for r in rows]
+
+
+@dataclass(frozen=True)
+class CurrentBalance:
+    account_id: uuid.UUID
+    name: str
+    amount: Decimal
+    currency: str
+
+
+async def household_balances_now(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[CurrentBalance]:
+    """The newest balance of each live account of the household's own (no child's, none
+    archived) that has one: the set Home's Cash available counts."""
+    accounts = list(
+        (
+            await session.execute(
+                select(Account)
+                .where(
+                    Account.household_id == household_id,
+                    Account.owner_child_id.is_(None),
+                    Account.archived_at.is_(None),
+                )
+                .order_by(Account.created_at)
+            )
+        ).scalars()
+    )
+    balances = await _latest_balances(session, [a.id for a in accounts])
+    return [
+        CurrentBalance(a.id, a.display_name, balances[a.id].amount, balances[a.id].currency)
+        for a in accounts
+        if a.id in balances
+    ]
+
+
+async def household_account_ids(session: AsyncSession, household_id: uuid.UUID) -> set[uuid.UUID]:
+    """Every account of the household's own, archived ones included: an archived account's
+    old balances still belong to the months it held money."""
+    rows = await session.execute(
+        select(Account.id).where(
+            Account.household_id == household_id, Account.owner_child_id.is_(None)
+        )
+    )
+    return set(rows.scalars())
+
+
+async def first_balance_day(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    """The UTC day of the household's earliest balance snapshot, or None when it has none."""
+    first = await session.scalar(
+        select(func.min(AccountBalance.captured_at))
+        .join(Account, Account.id == AccountBalance.account_id)
+        .where(Account.household_id == household_id, Account.owner_child_id.is_(None))
+    )
+    return None if first is None else first.astimezone(UTC).date()
 
 
 async def get_account(

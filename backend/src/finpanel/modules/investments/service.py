@@ -31,7 +31,9 @@ from finpanel.modules.investments.models import (
     ExchangeConnection,
     Holding,
     Instrument,
+    InvestmentMonthClose,
     LedgerEntry,
+    ValuationSnapshot,
 )
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.exchanges import exchange_name
@@ -83,6 +85,51 @@ MAX_PRICE = Decimal("1e18")
 MAX_FEES = Decimal("1e14")
 ZERO = Decimal(0)
 INSTRUMENT_NOT_FOUND = "Instrument not found"
+
+
+def today() -> date:
+    """The UTC day other modules (net worth) judge "not in the future" by: `valuation.today`,
+    called each time so a test patching it there takes effect."""
+    return valuation.today()
+
+
+async def rate(session: AsyncSession, day: date, from_ccy: str, to_ccy: str) -> Decimal | None:
+    """`fx.rate`, for net worth: how many `to_ccy` one `from_ccy` buys on `day`, or None."""
+    return await fx.rate(session, day, from_ccy, to_ccy)
+
+
+async def household_value(
+    session: AsyncSession, household_id: uuid.UUID, day: date, *, live: bool
+) -> Decimal:
+    """What the household's own holdings were worth at the end of `day`, in its base currency
+    (no child's): the overview's worth."""
+    return (await valuation.value_on(session, household_id, None, day, live=live)).value
+
+
+async def month_close_values(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[date, tuple[Decimal, str]]:
+    """The investments value frozen at each month close, by the month's first day."""
+    rows = await session.execute(
+        select(
+            InvestmentMonthClose.month, InvestmentMonthClose.value, InvestmentMonthClose.currency
+        ).where(InvestmentMonthClose.household_id == household_id)
+    )
+    return {month: (value, currency) for month, value, currency in rows.tuples()}
+
+
+async def first_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    """The first day the household's own investments were worth something (a child's never
+    counts). The backfill values every day back to 31 December, at zero before anything was
+    held: those days are no start, or net worth's history would open on months of nothing."""
+    first: date | None = await session.scalar(
+        select(func.min(ValuationSnapshot.day)).where(
+            ValuationSnapshot.household_id == household_id,
+            ValuationSnapshot.owner_child_id.is_(None),
+            ValuationSnapshot.value > 0,
+        )
+    )
+    return first
 
 
 def now() -> datetime:

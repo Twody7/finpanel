@@ -38,6 +38,10 @@ const InvestmentsPage = named(
   () => import("@/features/investments/InvestmentsPage"),
   "InvestmentsPage",
 );
+const NetWorthPage = named(
+  () => import("@/features/networth/NetWorthPage"),
+  "NetWorthPage",
+);
 const ChildrenPage = named(
   () => import("@/features/children/ChildrenPage"),
   "ChildrenPage",
@@ -186,6 +190,7 @@ const transfersRoute = createRoute({
   },
 });
 const investmentsRoute = protectedRoute("/investments", InvestmentsPage);
+const netWorthRoute = protectedRoute("/net-worth", NetWorthPage);
 // Its tab is a child's id; the page shows its own notice while Children's savings is off.
 const childrenRoute = protectedRoute("/children/{-$tab}", ChildrenPage);
 // The bank sends the browser back here after a connection attempt via a full page load,
@@ -220,6 +225,7 @@ export const routeTree = rootRoute.addChildren([
     planRoute,
     transfersRoute,
     investmentsRoute,
+    netWorthRoute,
     childrenRoute,
     adminRoute,
   ]),
