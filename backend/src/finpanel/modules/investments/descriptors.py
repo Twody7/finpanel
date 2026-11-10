@@ -22,6 +22,7 @@ from finpanel.modules.investments.exchange import jobs as exchange_jobs
 from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.logos.service import ENABLED_KEY as FETCH_LOGOS
 from finpanel.modules.investments.pricing.service import GROUP, USAGE_KEY
+from finpanel.modules.investments.sectors import ENABLED_KEY as FETCH_SECTORS
 
 SETTINGS = (
     # Alpha Vantage's requests today, against its free tier's 25 (`pricing.service.budget_take`).
@@ -33,6 +34,15 @@ SETTINGS = (
         "boolean",
         default=True,
         label_key="settings.pricing.fetch_logos",
+        group=GROUP,
+    ),
+    # Whether finpanel asks Yahoo for each listing's sectors (`sectors`); off, it asks nothing
+    # and the overview has no split by sector. Beside the logos' switch.
+    SettingDescriptor(
+        FETCH_SECTORS,
+        "boolean",
+        default=True,
+        label_key="settings.pricing.fetch_sectors",
         group=GROUP,
     ),
 )

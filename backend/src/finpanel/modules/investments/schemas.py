@@ -34,6 +34,23 @@ Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 # "0E-10", and a tiny holding "1E-7", which no decimal parser on the other end takes.
 Plain = Annotated[Decimal, PlainSerializer(lambda v: format(v, "f"), return_type=str)]
 Kind = Literal["etf", "stock", "fund", "crypto", "other"]
+# `pricing.provider.SECTORS`, which a test holds this to.
+SectorKey = Literal[
+    "technology",
+    "health_care",
+    "financials",
+    "consumer_discretionary",
+    "consumer_staples",
+    "communication_services",
+    "industrials",
+    "energy",
+    "materials",
+    "utilities",
+    "real_estate",
+    "crypto",
+    "bonds_cash",
+    "unknown",
+]
 # Kraken's keys are 56 characters and its private keys 88: room to spare, no more.
 MAX_KRAKEN_KEY = 200
 
@@ -349,6 +366,18 @@ class SplitOut(BaseModel):
     pct: Decimal | None
 
 
+class SectorSliceOut(BaseModel):
+    """One sector's part of the worth: a coin is `crypto`, a fund's bonds, cash and anything
+    else `bonds_cash`, a line with no sector data yet `unknown`."""
+
+    sector: SectorKey
+    # In the base currency; the slices add up to the worth.
+    value: Decimal
+    pct: Decimal
+    # The lines in it, the largest part first.
+    instrument_ids: list[uuid.UUID]
+
+
 class PriceOut(BaseModel):
     """The price followed, in the listing's currency."""
 
@@ -449,6 +478,11 @@ class OverviewOut(BaseModel):
     last_30_days: ChangeOut | None
     since_year: ChangeOut | None
     split: list[SplitOut]
+    # The same lines as `split` by sector, the largest first; none while the setting
+    # `investments.fetch_sectors` is off.
+    by_sector: list[SectorSliceOut]
+    # A lookup is queued or running while a line held has no sector data yet.
+    sectors_pending: bool
     groups: list[GroupOut]
     # A child's only: the accounts in their name.
     owned_accounts: list[OwnedAccountOut]

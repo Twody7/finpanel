@@ -22,17 +22,24 @@ its logo in the worker, so no request waits on CoinGecko or FMP (Ruling 43). Run
 payload, fetches every listing still without one. With `investments.fetch_logos` off it asks
 nothing. It has no schedule: the daily snapshot run catches up what it missed.
 
+`investments.sectors` is queued when a listing is added or relisted (`{"instrument_id": ...}`)
+and asks Yahoo how it spreads across the sectors, in the worker. On the 1st of each month at
+05:40 UTC (and on Run now, with no payload) it asks again for every fund kept a month ago and
+every share kept a quarter ago (`sectors.fetch`). With `investments.fetch_sectors` off it asks
+nothing.
+
 `investments.snapshot` runs at 23:30 UTC and writes the day's snapshots, catching up from the
 last one written (a missed day, or an entry recorded after the run), and from the earliest
 `from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
 so a failed recompute never leaves stale snapshots for good. It also drops the listings picked
 a day or more ago and never bought (`instruments.prune_unused`), and asks for the logos the
 listings are still without (`logos.fetch_missing`, unless `investments.fetch_logos` is off;
-never failing the run). `{"from": "YYYY-MM-DD"}`
-recomputes from that day to today, after a backdated entry (with `"refreeze": false`, after an
-account changed hands or a child was removed, it never freezes a closed month again: Ruling
-56); `{"backfill": true}` values the
-year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
+never failing the run), and the sectors of the listings with none kept (`sectors.fetch`,
+`missing_only`, unless `investments.fetch_sectors` is off; never failing the run either).
+`{"from": "YYYY-MM-DD"}` recomputes from that day to today, after a backdated entry (with
+`"refreeze": false`, after an account changed hands or a child was removed, it never freezes
+a closed month again: Ruling 56); `{"backfill": true}` values the year so far
+(`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`). Only a
 recompute re-freezes (a ledger change's, a rates catch-up's, or the daily run's redo of a
 failed one), valued at the prices then stored; a price correction alone, the plain daily run
@@ -55,7 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import fx, instruments, prices, valuation
+from finpanel.modules.investments import fx, instruments, prices, sectors, valuation
 from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.service import Pricing
@@ -320,6 +327,7 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
                 await _prune(session, household_id)
                 await session.commit()
         await _fetch_logos(ctx)
+        await _fetch_sectors(ctx)
         return _result(out)
     # A recompute failed since: redo it from its day (or the catch-up's, if earlier).
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
@@ -337,6 +345,7 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             await _prune(session, household_id)
             await session.commit()
     await _fetch_logos(ctx)
+    await _fetch_sectors(ctx)
     return {**_result(out), "redone_from": owed.isoformat()}
 
 
@@ -380,6 +389,44 @@ async def fetch_logos(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
         async with await logos.FACTORY(settings) as sources:
             for household_id in await _households(session):
                 one = await logos.fetch_missing(session, sources, household_id, only=only)
+                got.found += one.found
+                got.none += one.none
+                got.failed += one.failed
+    return {"status": "ok", "found": got.found, "none": got.none, "failed": got.failed}
+
+
+async def _fetch_sectors(ctx: JobContext) -> None:
+    """The daily run's very last step: the sectors of the listings with none kept (a lookup
+    Yahoo didn't answer, a listing from before sectors). Never the snapshots' failure."""
+    try:
+        async with ctx.session_factory() as session:
+            if not await sectors.enabled(SettingsService(session, ctx.data_keys)):
+                return
+            async with _pricing(ctx) as pricing:
+                for household_id in await _households(session):
+                    await sectors.fetch(session, pricing, household_id, missing_only=True)
+    except Exception as exc:  # never the snapshots' failure
+        log.warning("sectors not fetched", extra={"error": type(exc).__name__})
+
+
+async def fetch_sectors(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """The sectors of the listing just added (`{"instrument_id": ...}`), or of every listing
+    due (the monthly run, Run now). A lookup Yahoo didn't answer is a count in the result;
+    a bug fails the run, so it shows."""
+    only: uuid.UUID | None = None
+    if "instrument_id" in payload:
+        try:
+            only = uuid.UUID(str(payload["instrument_id"]))
+        except ValueError:
+            # Only finpanel queues these: a bad one is a bug or tampering, and the run fails.
+            raise ValueError("sector lookup: instrument_id is not an id") from None
+    async with ctx.session_factory() as session:
+        if not await sectors.enabled(SettingsService(session, ctx.data_keys)):
+            return {"status": "ok", "off": True}
+        got = sectors.Fetched()
+        async with _pricing(ctx) as pricing:
+            for household_id in await _households(session):
+                one = await sectors.fetch(session, pricing, household_id, only=only)
                 got.found += one.found
                 got.none += one.none
                 got.failed += one.failed
@@ -434,6 +481,15 @@ def register() -> None:
                 fetch_logos,
                 description="Fetch the logos of listings just added",
                 schedule=_never,
+            )
+        )
+    if sectors.JOB_NAME not in known:
+        job_registry.register(
+            JobDescriptor(
+                sectors.JOB_NAME,
+                fetch_sectors,
+                {"trigger": "cron", "day": 1, "hour": 5, "minute": 40},
+                "Look up the sectors of the listings held",
             )
         )
     if SNAPSHOT_JOB not in known:

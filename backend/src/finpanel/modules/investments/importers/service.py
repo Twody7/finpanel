@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import Conflict
 from finpanel.modules.banking import service as banking
-from finpanel.modules.investments import fx, instruments, ledger, valuation
+from finpanel.modules.investments import fx, instruments, ledger, sectors, valuation
 from finpanel.modules.investments import service as investments
 from finpanel.modules.investments.errors import Unprocessable
 from finpanel.modules.investments.importers import degiro, resolve, xtb
@@ -514,6 +514,7 @@ async def commit(
         await jobs_service.enqueue(session, valuation.JOB_NAME, {"backfill": True})
     for instrument in added:
         await logos.queue_fetch(session, settings, household_id, instrument.id)
+        await sectors.queue_fetch(session, settings, household_id, instrument.id)
     # Prices only for what was written: an export already imported starts no wait and no
     # cooldown on Refresh prices.
     wrote = outcome.entries or outcome.openings or outcome.edits
