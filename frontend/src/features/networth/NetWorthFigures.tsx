@@ -171,31 +171,52 @@ function ChangeLines({
         })}
       </span>
     );
-  // The copy places the amount; it is toned and blurred on its own, the rest stays muted.
-  const SLOT = "\u0000";
   return (
     <>
-      {changes.map((c) => {
-        const amount = c[pick];
-        const [before, after] = t("networth.change.since", {
-          amount: SLOT,
-          day: shortDay(c.base_day, vocab),
-        }).split(SLOT);
-        return (
-          <span key={c.base_day} className="whitespace-nowrap text-text-muted">
-            {before}
-            <span className={`font-medium tabular-nums ${changeTone(amount)}`}>
-              <Sensitive>
-                {formatMoney(amount, netWorth.currency, locale, {
-                  signDisplay: "exceptZero",
-                })}
-              </Sensitive>
-            </span>
-            {after}
-          </span>
-        );
-      })}
+      {changes.map((c) => (
+        <ChangeLine
+          key={c.base_day}
+          change={c}
+          pick={pick}
+          currency={netWorth.currency}
+        />
+      ))}
     </>
+  );
+}
+
+/** One change, "+€2,100.00 since 31 Oct": the page's lines and Home's one alike. */
+export function ChangeLine({
+  change,
+  pick,
+  currency,
+}: {
+  change: NetWorthChange;
+  pick: "total" | "liquid";
+  currency: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const amount = change[pick];
+  // The copy places the amount; it is toned and blurred on its own, the rest stays muted.
+  const SLOT = "\u0000";
+  const [before, after] = t("networth.change.since", {
+    amount: SLOT,
+    day: shortDay(change.base_day, vocab),
+  }).split(SLOT);
+  return (
+    <span className="whitespace-nowrap text-text-muted">
+      {before}
+      <span className={`font-medium tabular-nums ${changeTone(amount)}`}>
+        <Sensitive>
+          {formatMoney(amount, currency, locale, {
+            signDisplay: "exceptZero",
+          })}
+        </Sensitive>
+      </span>
+      {after}
+    </span>
   );
 }
 
@@ -203,7 +224,7 @@ function ChangeLines({
  * The warning ⓘ naming what has no exchange rate, one per line, five at most and then how
  * many more; nothing when everything converted.
  */
-function LeftOutTip({ netWorth }: { netWorth: NetWorth }) {
+export function LeftOutTip({ netWorth }: { netWorth: NetWorth }) {
   const { t } = useTranslation();
   const out = netWorth.left_out;
   if (out.length === 0) return null;

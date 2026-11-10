@@ -5,6 +5,7 @@ import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
 import { addMonths, monthName } from "@/features/expenses/month";
 import type { Overview } from "@/features/investments/api";
+import type { NetWorth } from "@/features/networth/api";
 import type { EverydayCash } from "@/features/plan/api";
 import { PlanFigure } from "@/features/plan/PlanFigure";
 import { useLocale } from "@/features/household/useLocale";
@@ -16,6 +17,7 @@ import { Stat } from "@/shared/ui/Stat";
 import { netTone } from "@/shared/tone";
 import { householdAccounts, totalsByCurrency } from "./balances";
 import { InvestmentsFigure } from "./InvestmentsFigure";
+import { NetWorthFigure } from "./NetWorthFigure";
 import { SyncFreshness } from "./SyncFreshness";
 
 /** A "money now" cell (cash available, the everyday money, the investments, the plan) that
@@ -71,16 +73,63 @@ const SPANS = {
   },
 } as const;
 
+/**
+ * The spans when Net worth shows, by how many other "money now" cells show (1 to 4): Net worth
+ * is then the band's lead, before Cash available. With one, a single row from xl. With two or
+ * more, from xl Net worth is a tall lead spanning both rows on the left, the money cells fill
+ * the first row of twelve tracks beside it and the month cells the second (auto-placement
+ * fills row 1, then row 2, beside the lead); 4.2fr is 1.4 times a three-track cell, today's
+ * lead ratio. 3xl inherits xl: eight cells in one row don't fit at 1800px. Below xl, Net worth
+ * takes a full row and the rest keep today's phone and tablet order.
+ */
+const TALL_LEAD = {
+  grid: "lg:grid-cols-12 xl:grid-cols-[4.2fr_repeat(12,minmax(0,1fr))]",
+  networth: "col-span-2 lg:col-span-12 xl:col-span-1 xl:row-span-2",
+  spent: "col-span-2 lg:col-span-4",
+  pair: "lg:col-span-4",
+} as const;
+
+const SPANS_NW = {
+  1: {
+    grid: "lg:grid-cols-6 xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
+    networth: "col-span-2 lg:col-span-3 xl:col-span-1",
+    money: ["col-span-2 sm:col-span-1 lg:col-span-3 xl:col-span-1"],
+    spent: "col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1",
+    pair: "lg:col-span-2 xl:col-span-1",
+  },
+  2: {
+    ...TALL_LEAD,
+    money: [`${PAIRED} lg:col-span-6`, `${PAIRED} lg:col-span-6`],
+  },
+  3: {
+    ...TALL_LEAD,
+    money: [
+      `${PAIRED} lg:col-span-4`,
+      `${PAIRED} lg:col-span-4`,
+      "col-span-2 lg:col-span-4",
+    ],
+  },
+  4: {
+    ...TALL_LEAD,
+    money: [
+      `${PAIRED} lg:col-span-3`,
+      `${PAIRED} lg:col-span-3`,
+      `${PAIRED} lg:col-span-3`,
+      `${PAIRED} lg:col-span-3`,
+    ],
+  },
+} as const;
+
 type MoneyCell = "cash" | "everyday" | "investments" | "plan";
 
 const CELL = "bg-surface p-4 sm:p-5";
 
 /**
  * Home's headline figures, as one card divided into cells rather than look-alike cards: the
- * money there is now (cash available, the lead figure, then the everyday accounts' money, the
- * investments and the monthly plan's status when those are set up), then this month's
- * spending, income and net. Month figures that still depend on unsorted entries say so, with
- * a way to sort them.
+ * money there is now (net worth, the lead figure, once anything is counted; cash available,
+ * the lead without it; then the everyday accounts' money, the investments and the monthly
+ * plan's status when those are set up), then this month's spending, income and net. Month
+ * figures that still depend on unsorted entries say so, with a way to sort them.
  */
 export function KpiBand({
   accounts,
@@ -90,6 +139,7 @@ export function KpiBand({
   plan,
   everyday,
   investments,
+  netWorth,
   planLink = false,
 }: {
   accounts: Account[];
@@ -104,6 +154,8 @@ export function KpiBand({
   everyday?: EverydayCash;
   /** The household's investments; their cell shows when it holds at least one line. */
   investments?: Overview;
+  /** The household's net worth; its cell leads the band once anything is counted. */
+  netWorth?: NetWorth;
   /** The Monthly plan page is on: the everyday label links to it. */
   planLink?: boolean;
 }) {
@@ -144,7 +196,12 @@ export function KpiBand({
   )
     .filter(([, shown]) => shown)
     .map(([cell]) => cell);
-  const spans = SPANS[moneyCells.length as keyof typeof SPANS];
+  // Net worth leads once anything is counted; before that the band is as it was.
+  const lead = netWorth?.has_data ? netWorth : undefined;
+  const leadSpans = lead
+    ? SPANS_NW[moneyCells.length as keyof typeof SPANS_NW]
+    : undefined;
+  const spans = leadSpans ?? SPANS[moneyCells.length as keyof typeof SPANS];
   const span = (cell: MoneyCell) => spans.money[moneyCells.indexOf(cell)] ?? "";
 
   // Last month's figure as a reference, not a difference: early in a month a "less than
@@ -174,12 +231,16 @@ export function KpiBand({
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
       {/* Phone: every cell full width but income and net, which share a row. */}
       <dl className={`grid grid-cols-2 gap-px bg-border ${spans.grid}`}>
+        {lead && leadSpans && (
+          <NetWorthFigure networth={lead} className={leadSpans.networth} />
+        )}
         <div
           data-testid="currency-totals"
           className={`${CELL} ${span("cash")}`}
         >
           <Stat
-            emphasis
+            // Net worth takes the lead when it shows.
+            emphasis={!lead}
             label={t("home.kpi.cash")}
             value={
               <span className="flex flex-col">

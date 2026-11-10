@@ -103,7 +103,9 @@
       "investmentsSame": "No change in 30 days",
       "investmentsHoldings_one": "In {{count}} holding",
       "investmentsHoldings_other": "In {{count}} holdings",
-      "investmentsWaiting": "Waiting for prices"
+      "investmentsWaiting": "Waiting for prices",
+      "netWorth": "Net worth",
+      "netWorthLiquid": "Liquid"
     },
     "sync": {
       "button": "Sync",

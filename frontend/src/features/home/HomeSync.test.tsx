@@ -11,6 +11,7 @@ import { delay } from "msw";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { everydayFixture } from "@/features/plan/fixtures";
+import { netWorthFixture } from "@/features/networth/fixtures";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
 import { resetRoleWrites } from "@/features/accounts/roleWrites";
 import type { Account } from "@/features/accounts/useAccounts";
@@ -504,4 +505,45 @@ test("a scheduled sync seen in the accounts poll refreshes the everyday figure, 
   expect(within(cell).getByText(/^Synced/)).toHaveTextContent(
     /^Synced (now|\d+ seconds? ago)$/,
   );
+});
+
+test("a scheduled sync seen in the accounts poll refreshes the net worth figure too", async () => {
+  let synced = false;
+  serve(
+    () =>
+      synced
+        ? [
+            {
+              ...joint,
+              last_synced_at: new Date().toISOString(),
+              balance: { ...joint.balance, amount: "1300.0000" },
+            },
+          ]
+        : [joint],
+    ["a1"],
+  );
+  server.use(
+    http.get("/api/v1/networth", () =>
+      HttpResponse.json(
+        netWorthFixture({ total: synced ? "412645.6700" : "412345.6700" }),
+      ),
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={client}>
+      <HomePage />
+    </TestProviders>,
+  );
+  const band = await screen.findByRole("region", {
+    name: /this month at a glance/i,
+  });
+  await within(band).findByText("€412,345.67");
+
+  // The worker synced on its own; the accounts list's next poll carries it.
+  synced = true;
+  await act(() => client.invalidateQueries({ queryKey: ["accounts"] }));
+  expect(await within(band).findByText("€412,645.67")).toBeInTheDocument();
 });

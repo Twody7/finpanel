@@ -14,6 +14,7 @@ import { useAccounts } from "@/features/accounts/useAccounts";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
 import { useFollowSyncs } from "./useFollowSyncs";
 import { useOverview } from "@/features/investments/api";
+import { useNetWorth } from "@/features/networth/api";
 import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
@@ -75,6 +76,10 @@ export function HomePage() {
     enabled: investmentsPage,
     retry: false,
   });
+  // Net worth leads the band on the same terms: read while its page is on, waited for, and a
+  // failure only drops the cell. Shares the Net worth page's cached figures.
+  const networthPage = enabledPages.includes("networth");
+  const netWorth = useNetWorth({ enabled: networthPage, retry: false });
 
   const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];
@@ -105,7 +110,8 @@ export function HomePage() {
           missing and where to fix it, so no figures render around an empty household. */}
       {hasAccounts &&
         !everyday.isPending &&
-        !(investmentsPage && investments.isPending) && (
+        !(investmentsPage && investments.isPending) &&
+        !(networthPage && netWorth.isPending) && (
           <KpiBand
             accounts={accountList}
             month={month}
@@ -113,6 +119,7 @@ export function HomePage() {
             previous={previousFigures}
             everyday={everyday.data}
             investments={investmentsPage ? investments.data : undefined}
+            netWorth={networthPage ? netWorth.data : undefined}
             planLink={planPage}
             plan={showPlan}
           />
