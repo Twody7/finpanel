@@ -230,10 +230,12 @@ class YahooSource:
             self._profiles = httpx.AsyncClient(timeout=TIMEOUT_S)
         return self._profiles
 
-    async def _profile_get(self, url: str, params: dict[str, str] | None = None) -> httpx.Response:
+    async def _profile_get(
+        self, url: str, params: dict[str, str] | None = None, *, accept: str = "application/json"
+    ) -> httpx.Response:
         try:
             return await self._profile_client().get(
-                url, params=params, headers=HEADERS, timeout=TIMEOUT_S
+                url, params=params, headers={**HEADERS, "Accept": accept}, timeout=TIMEOUT_S
             )
         except httpx.HTTPError:
             raise PriceUnavailable("Yahoo did not answer") from None
@@ -248,8 +250,9 @@ class YahooSource:
             client = self._profile_client()
             client.cookies.clear()
             # Any answer will do (it is usually a 404): only its cookie is wanted.
-            await self._profile_get(f"https://{COOKIE_HOST}")
-            response = await self._profile_get(f"{SUMMARY_BASE}/v1/test/getcrumb")
+            await self._profile_get(f"https://{COOKIE_HOST}", accept="*/*")
+            # The crumb is plain text: a request that accepts JSON only gets a 406.
+            response = await self._profile_get(f"{SUMMARY_BASE}/v1/test/getcrumb", accept="*/*")
             if response.status_code == 429:
                 raise PriceRateLimited(retry_after(response), "Yahoo answered 429")
             crumb = response.text.strip() if response.status_code == 200 else ""

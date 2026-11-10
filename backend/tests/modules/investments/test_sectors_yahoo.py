@@ -87,6 +87,10 @@ class FakeYahoo:
                 404, headers={"Set-Cookie": "A3=jar-value; Domain=.yahoo.com; Path=/; Secure"}
             )
         if request.url.path == "/v1/test/getcrumb":
+            # The crumb is plain text: Yahoo answers 406 to a request that accepts JSON only
+            # (seen live, 2026-11-10).
+            if request.headers.get("accept", "*/*") == "application/json":
+                return httpx.Response(406)
             if "A3=jar-value" not in cookie:
                 return httpx.Response(401)
             self.valid = self.crumbs.pop(0)
