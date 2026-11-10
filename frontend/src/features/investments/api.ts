@@ -86,13 +86,6 @@ export const useInvestmentsPageOn = () =>
   );
 
 /**
- * What each account holds in investments, in the household's currency, while the page is on:
- * the household's own units only (children never show on household screens). Shares the
- * page's cached overview. An account in a child's name (`owner`) reads that child's overview
- * instead, where it is one of the accounts in their name: the line stays when the account is
- * given away.
- */
-/**
  * Whether the account holds units of a line no price has reached (worth nothing in the
  * overview's figures, yet held): a crypto wallet holding only such coins says so rather than
  * "No coins yet".
@@ -108,6 +101,13 @@ export function holdsUnpriced(overview: Overview, accountId: string): boolean {
   );
 }
 
+/**
+ * What each account holds in investments, in the household's currency, while the page is on:
+ * the household's own units only (children never show on household screens). Shares the
+ * page's cached overview. An account in a child's name (`owner`) reads that child's overview
+ * instead, where it is one of the accounts in their name: the line stays when the account is
+ * given away.
+ */
 export function useAccountInvestments(owner?: string | null) {
   return useAccountWorth(owner).investments;
 }
