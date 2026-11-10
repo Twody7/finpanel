@@ -61,7 +61,10 @@ class ClosedBalance:
 async def closed_balances(
     session: AsyncSession, household_id: uuid.UUID
 ) -> dict[date, list[ClosedBalance]]:
-    """Each closed month's frozen account balances, keyed by the month's first day."""
+    """Each closed month's frozen account balances, keyed by the month's first day.
+
+    Every account's rows, children's included: callers filter.
+    """
     rows = await session.execute(
         select(
             MonthClose.month,

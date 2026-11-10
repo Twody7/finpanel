@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
-from finpanel.core.errors import NotFound
+from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.auth.models import User
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import valuation
@@ -239,3 +239,50 @@ async def test_writes_are_audited_without_names_or_amounts(
         text = str(row.metadata_)
         for secret in ("Hillside", "180000", "190000", "191000"):
             assert secret not in text
+
+
+async def test_the_last_value_of_an_item_is_kept(
+    db: AsyncSession, household: Household, user: User
+) -> None:
+    item = await service.create_item(
+        db,
+        user.id,
+        household.id,
+        ItemIn(
+            name="Cabin", kind="property", currency="EUR", value=Decimal(1), since=date(2020, 1, 1)
+        ),
+    )
+    later = await service.add_value(
+        db, user.id, household.id, item.id, ValueIn(day=date(2021, 1, 1), amount=Decimal(2))
+    )
+    await service.delete_value(db, user.id, household.id, item.id, later.id)
+    [last] = await service.list_values(db, household.id, item.id)
+    with pytest.raises(Conflict):
+        await service.delete_value(db, user.id, household.id, item.id, last.id)
+    assert len(await service.list_values(db, household.id, item.id)) == 1
+    await db.rollback()
+
+
+async def test_a_day_taken_between_check_and_write_is_a_conflict(
+    db: AsyncSession, household: Household, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await service.create_item(
+        db,
+        user.id,
+        household.id,
+        ItemIn(
+            name="Cabin", kind="property", currency="EUR", value=Decimal(1), since=date(2020, 1, 1)
+        ),
+    )
+
+    async def _never_taken(*_a: object, **_k: object) -> bool:
+        return False
+
+    # The pre-check misses the clash, as a concurrent write would make it; the unique index
+    # still refuses and the caller hears a conflict, not a 500.
+    monkeypatch.setattr(service, "_day_taken", _never_taken)
+    with pytest.raises(Conflict):
+        await service.add_value(
+            db, user.id, household.id, item.id, ValueIn(day=date(2020, 1, 1), amount=Decimal(5))
+        )
+    await db.rollback()

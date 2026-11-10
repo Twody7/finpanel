@@ -46,12 +46,20 @@ def _not_future(day: date, field: str) -> None:
         raise Unprocessable(f"{field}: A value can't be dated in the future")
 
 
-async def _item(session: AsyncSession, household_id: uuid.UUID, item_id: uuid.UUID) -> NetWorthItem:
-    item = await session.scalar(
-        select(NetWorthItem).where(
-            NetWorthItem.id == item_id, NetWorthItem.household_id == household_id
-        )
+async def _item(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    item_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+) -> NetWorthItem:
+    """The household's item; `for_update` locks its row so value writes on it queue up."""
+    query = select(NetWorthItem).where(
+        NetWorthItem.id == item_id, NetWorthItem.household_id == household_id
     )
+    if for_update:
+        query = query.with_for_update()
+    item = await session.scalar(query)
     if item is None:
         raise NotFound(ITEM_NOT_FOUND)
     return item
@@ -230,7 +238,7 @@ async def add_value(
     item_id: uuid.UUID,
     data: ValueIn,
 ) -> ValueOut:
-    item = await _item(session, household_id, item_id)
+    item = await _item(session, household_id, item_id, for_update=True)
     _not_future(data.day, "day")
     if await _day_taken(session, item_id, data.day):
         raise Conflict(DAY_TAKEN)
@@ -265,7 +273,7 @@ async def update_value(
     value_id: uuid.UUID,
     data: ValueIn,
 ) -> ValueOut:
-    item = await _item(session, household_id, item_id)
+    item = await _item(session, household_id, item_id, for_update=True)
     value = await _value(session, item_id, value_id)
     _not_future(data.day, "day")
     if await _day_taken(session, item_id, data.day, but=value_id):
@@ -291,7 +299,7 @@ async def delete_value(
     item_id: uuid.UUID,
     value_id: uuid.UUID,
 ) -> None:
-    item = await _item(session, household_id, item_id)
+    item = await _item(session, household_id, item_id, for_update=True)
     value = await _value(session, item_id, value_id)
     if len(await _values(session, item_id)) <= 1:
         raise Conflict("An item keeps at least one value")

@@ -309,5 +309,5 @@ async def summary(session: AsyncSession, household_id: uuid.UUID) -> Summary:
         today=today,
         since_month_end=month_base,
         since_year_end=year_base,
-        has_data=any_balance or today.investments != 0 or bool(reads.items),
+        has_data=any_balance or today.investments != 0 or any(values for _, values in reads.items),
     )
