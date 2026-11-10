@@ -280,6 +280,9 @@ describe("the band's spans with Net worth", () => {
     );
     for (const pair of [income, net])
       expect(pair).toHaveClass("lg:col-span-2", "xl:col-span-1");
+    // One row: from 32rem of cell, Liquid sits beside the Total at every width.
+    const liquidTerm = within(nw as HTMLElement).getByText("Liquid");
+    expect(liquidTerm).toHaveClass("[@container(min-width:32rem)]:col-start-2");
   });
 
   test.each([
@@ -296,8 +299,19 @@ describe("the band's spans with Net worth", () => {
       expect(grid).toHaveClass(
         "lg:grid-cols-12",
         "xl:grid-cols-[4.2fr_repeat(12,minmax(0,1fr))]",
+        // Narrower from 3xl: the lead's figures stay stacked, the cells beside it gain.
+        "3xl:grid-cols-[2.6fr_repeat(12,minmax(0,1fr))]",
       );
       const all = cells(container);
+      // Spanning both rows from xl, the lead keeps Total, its change and Liquid stacked:
+      // Liquid moves beside the Total only below xl (a full row on a tablet).
+      const liquidTerm = within(all[0] as HTMLElement).getByText("Liquid");
+      expect(liquidTerm).toHaveClass(
+        "max-xl:[@container(min-width:32rem)]:col-start-2",
+      );
+      expect(liquidTerm).not.toHaveClass(
+        "[@container(min-width:32rem)]:col-start-2",
+      );
       expect(all).toHaveLength(1 + m + 3);
       expect(all[0]).toHaveClass(
         "col-span-2",

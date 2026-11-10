@@ -79,12 +79,15 @@ const SPANS = {
  * more, from xl Net worth is a tall lead spanning both rows on the left, the money cells fill
  * the first row of twelve tracks beside it and the month cells the second (auto-placement
  * fills row 1, then row 2, beside the lead); 4.2fr is 1.4 times a three-track cell, today's
- * lead ratio. 3xl inherits xl: eight cells in one row don't fit at 1800px. Below xl, Net worth
- * takes a full row and the rest keep today's phone and tablet order.
+ * lead ratio. From 3xl the lead narrows to 2.6fr: its figures stay stacked (`tall`), so the
+ * width goes to the cells beside it. Eight cells in one row don't fit at 1800px, so 3xl keeps
+ * the two rows. Below xl, Net worth takes a full row and the rest keep today's phone and
+ * tablet order.
  */
 const TALL_LEAD = {
-  grid: "lg:grid-cols-12 xl:grid-cols-[4.2fr_repeat(12,minmax(0,1fr))]",
+  grid: "lg:grid-cols-12 xl:grid-cols-[4.2fr_repeat(12,minmax(0,1fr))] 3xl:grid-cols-[2.6fr_repeat(12,minmax(0,1fr))]",
   networth: "col-span-2 lg:col-span-12 xl:col-span-1 xl:row-span-2",
+  tall: true,
   spent: "col-span-2 lg:col-span-4",
   pair: "lg:col-span-4",
 } as const;
@@ -93,6 +96,7 @@ const SPANS_NW = {
   1: {
     grid: "lg:grid-cols-6 xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
     networth: "col-span-2 lg:col-span-3 xl:col-span-1",
+    tall: false,
     money: ["col-span-2 sm:col-span-1 lg:col-span-3 xl:col-span-1"],
     spent: "col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1",
     pair: "lg:col-span-2 xl:col-span-1",
@@ -232,7 +236,11 @@ export function KpiBand({
       {/* Phone: every cell full width but income and net, which share a row. */}
       <dl className={`grid grid-cols-2 gap-px bg-border ${spans.grid}`}>
         {lead && leadSpans && (
-          <NetWorthFigure networth={lead} className={leadSpans.networth} />
+          <NetWorthFigure
+            networth={lead}
+            className={leadSpans.networth}
+            tall={leadSpans.tall}
+          />
         )}
         <div
           data-testid="currency-totals"
