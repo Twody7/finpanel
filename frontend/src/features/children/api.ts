@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { DEFAULT_PAGES } from "@/app/navigation";
-import { useSetting } from "@/features/settings/useSettings";
+import { useSetting, useSettingsSchema } from "@/features/settings/useSettings";
 import { investmentsKeys } from "@/features/investments/api";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
@@ -43,6 +43,25 @@ export function useActiveChildren(): Child[] {
   const on = useChildrenPageOn();
   const children = useChildren({ enabled: on });
   return on && children.data?.enabled ? children.data.children : [];
+}
+
+/**
+ * A child's name as household screens show it (`useActiveChildren`), and whether it is still
+ * being read: undefined once read means the child isn't listed (children turned off, or gone).
+ */
+export function useChildName(id: string | null | undefined): {
+  name: string | undefined;
+  pending: boolean;
+} {
+  // Until the menu's settings are read, whether children are on isn't known either.
+  const settings = useSettingsSchema();
+  const on = useChildrenPageOn();
+  const children = useChildren({ enabled: on && !!id });
+  const listed = on && children.data?.enabled ? children.data.children : [];
+  return {
+    name: listed.find((c) => c.id === id)?.name,
+    pending: !!id && (settings.isPending || (on && children.isPending)),
+  };
 }
 
 /** Everything a child's change can move: the names, the counts, whose figures are whose. */

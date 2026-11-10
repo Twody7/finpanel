@@ -19,7 +19,8 @@ Home's **Investments** tile shows the same worth and its last 30 days.
 finpanel needs an account to hold the units. Add it once in **Admin → Accounts → Add manually**:
 
 - **Cash at a broker** for a broker, or **Cash on a crypto exchange** for an exchange. Its balance is the money there that isn't invested yet.
-- **Something else** for a hardware wallet or anything that holds units but no money.
+- **Crypto wallet** for coins you keep yourself, on a hardware or app wallet. It holds coins only, never money: it has no balance, and its line on Accounts shows what its coins are worth.
+- **Something else** for anything else that holds units but no money.
 
 Then choose **Trade** on the Investments page:
 

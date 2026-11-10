@@ -4287,11 +4287,12 @@ export interface components {
        * Manual Kind
        * @enum {string}
        */
-      manual_kind: "broker_cash" | "exchange_cash" | "cash" | "other";
+      manual_kind:
+        "broker_cash" | "exchange_cash" | "crypto_wallet" | "cash" | "other";
       /** Currency */
-      currency: string;
+      currency?: string | null;
       /** Amount */
-      amount: number | string;
+      amount?: number | string | null;
     };
     /** ManualDeletedOut */
     ManualDeletedOut: {

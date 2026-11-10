@@ -61,6 +61,8 @@ TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
 UNDOABLE = "This entry holds values its undo couldn't put back, so it isn't deleted"
 ARCHIVED = "The account is archived: restore it to record entries"
+# A crypto wallet (`banking.is_wallet`) holds coins only, and no cash (it isn't in CASH_KINDS).
+WALLET_COINS_ONLY = "A crypto wallet holds coins only: record shares and funds in cash at a broker"
 FUTURE = "The date is in the future: pick today or an earlier day"
 NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
 ECB_DOWN = "The European Central Bank isn't answering: try again in a few minutes"
@@ -119,6 +121,11 @@ class _Account:
     manual_kind: str | None = None
 
     @property
+    def wallet(self) -> bool:
+        """A crypto wallet: coins only, and never any cash."""
+        return banking.is_wallet(self)
+
+    @property
     def moves_cash(self) -> bool:
         """Whether a priced buy or sale moves this account's cash: broker or exchange cash
         only. A wallet's balance never follows what its coins cost."""
@@ -142,6 +149,12 @@ async def _account(
         owner=account.owner_child_id,
         manual_kind=account.manual_kind,
     )
+
+
+def _refuse_in_wallet(account: _Account, instrument: Instrument) -> None:
+    """A crypto wallet holds coins only: a share, a fund or anything else is refused."""
+    if account.wallet and instrument.kind != "crypto":
+        raise Conflict(WALLET_COINS_ONLY)
 
 
 def _refuse_future(day: date) -> None:
@@ -566,6 +579,7 @@ async def _plan(
     account = await _account(session, household_id, entry.account_id)
     await _check_owners(session, household_id, account, entry, children_on)
     instrument = await _instrument(session, household_id, entry.instrument_id)
+    _refuse_in_wallet(account, instrument)
     units = -entry.units if entry.type == "sell" else entry.units
     cash = await _cash_amount(session, account, instrument, entry, rates)
     holding = await _find_holding(session, account.id, instrument.id)
@@ -1387,6 +1401,7 @@ async def restore_entry(
             await refuse_in_name(session, household_id, account.owner)
         await household_service.get_child(session, household_id, deleted.owner_child_id)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
+    _refuse_in_wallet(account, instrument)
     if await session.get(LedgerEntry, deleted.id) is not None:
         await _entry_in_household(session, household_id, deleted.id, lock=False)
         raise Conflict("This entry is already there")

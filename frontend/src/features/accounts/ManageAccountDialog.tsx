@@ -1,11 +1,15 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, Trash2 } from "lucide-react";
+import { AppLink } from "@/app/AppLink";
+import { linkSentence } from "@/shared/linkSentence";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { SectionHeader } from "@/shared/ui/Card";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { useChildName } from "@/features/children/api";
 import { AccountNameField } from "./AccountNameField";
 import { AccountOwnerSelect } from "./AccountOwnerSelect";
 import { AccountPlanSection } from "./AccountPlanSection";
@@ -18,7 +22,12 @@ import {
   useBalanceInput,
 } from "./ManualBalanceField";
 import { ArchiveAccountDialog } from "./ArchiveAccountDialog";
-import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
+import {
+  isWallet,
+  useAccountMutations,
+  useAccounts,
+  type Account,
+} from "./useAccounts";
 
 type Props = {
   account: Account;
@@ -36,7 +45,8 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  * Everything the accounts table doesn't carry for one account: its name, then sync settings
  * and history depth for a bank account, the manual balance for a manual one, then (for all)
  * the account's monthly-plan role and, but for Kraken's, whether it shows in Expenses, and
- * Archive and Delete.
+ * Archive and Delete. A crypto wallet has neither a balance nor a plan section: one line says
+ * its coins are recorded on Investments instead.
  */
 export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const { t } = useTranslation();
@@ -55,6 +65,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const planTitleId = useId();
 
   const isManual = account.kind === "manual";
+  const wallet = isWallet(account);
   // A bank's own settings (interval, history, its transactions): neither a manual account
   // nor Kraken's has them. Kraken syncs every 6 hours, keeps no transactions, and its cash
   // comes from Kraken.
@@ -153,7 +164,9 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
             </div>
           )}
 
-          {isManual && account.balance && (
+          {wallet && <WalletHint account={account} />}
+
+          {isManual && !wallet && account.balance && (
             <div className="flex flex-col gap-3">
               <ManualBalanceField
                 name={account.display_name}
@@ -173,21 +186,24 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
             </div>
           )}
 
-          <section
-            aria-labelledby={planTitleId}
-            className="flex flex-col gap-4 border-t border-border pt-4"
-          >
-            <SectionHeader
-              as="h3"
-              titleId={planTitleId}
-              title={t(
-                account.kind === "exchange"
-                  ? "accounts.plan.titlePlanOnly"
-                  : "accounts.plan.title",
-              )}
-            />
-            <AccountPlanSection account={account} />
-          </section>
+          {/* A wallet takes no part in the plan and has no entries for Expenses. */}
+          {!wallet && (
+            <section
+              aria-labelledby={planTitleId}
+              className="flex flex-col gap-4 border-t border-border pt-4"
+            >
+              <SectionHeader
+                as="h3"
+                titleId={planTitleId}
+                title={t(
+                  account.kind === "exchange"
+                    ? "accounts.plan.titlePlanOnly"
+                    : "accounts.plan.title",
+                )}
+              />
+              <AccountPlanSection account={account} />
+            </section>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -240,5 +256,43 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Where a crypto wallet's coins are recorded: Investments, or the child's page (by name) for a
+ * wallet in their name; plain words if that child isn't listed, a placeholder while it is read.
+ */
+function WalletHint({ account }: { account: Account }) {
+  const { t } = useTranslation();
+  const child = useChildName(account.owner_child_id);
+  if (account.owner_child_id && child.pending)
+    return <Skeleton className="h-5 w-full" />;
+  if (account.owner_child_id && !child.name)
+    return (
+      <p className="text-sm text-text-muted">
+        {t("accounts.manage.walletHintChildUnknown")}
+      </p>
+    );
+  return (
+    <p className="text-sm text-text-muted">
+      {linkSentence(
+        account.owner_child_id
+          ? t("accounts.manage.walletHintChild", { name: child.name })
+          : t("accounts.manage.walletHint"),
+        (label) => (
+          <AppLink
+            to={
+              account.owner_child_id
+                ? `/children/${account.owner_child_id}`
+                : "/investments"
+            }
+            className="link"
+          >
+            {label}
+          </AppLink>
+        ),
+      )}
+    </p>
   );
 }

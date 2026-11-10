@@ -5,6 +5,7 @@ import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { useToast } from "@/shared/ui/Toast";
+import { isWallet, useAccounts } from "@/features/accounts/useAccounts";
 import { useRelist, type Line, type Listing } from "./api";
 import { ListingSearch, PickedListing } from "./ListingSearch";
 
@@ -30,6 +31,11 @@ export function RelistDialog({
   const [pickError, setPickError] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const relist = useRelist();
+  // A crypto wallet holds coins only: a line held in one moves onto another coin alone.
+  const accounts = useAccounts().data ?? [];
+  const inWallet = line.accounts.some((h) =>
+    accounts.some((a) => a.id === h.account_id && isWallet(a)),
+  );
   const [focusNext, setFocusNext] = useState<"follow" | "search">();
   useEffect(() => {
     if (focusNext === "follow") followRef.current?.focus();
@@ -94,6 +100,7 @@ export function RelistDialog({
         ) : (
           <ListingSearch
             label={t("investments.search.relistLabel")}
+            coinsOnly={inWallet}
             initialQuery={query}
             inputRef={searchRef}
             error={pickError}

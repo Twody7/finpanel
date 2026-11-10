@@ -13,15 +13,21 @@ import { Button, Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
-import { Sensitive } from "@/shared/ui/Sensitive";
+import { Sensitive, SensitiveFigure } from "@/shared/ui/Sensitive";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { useLocale } from "@/features/household/useLocale";
-import { useActiveChildren } from "@/features/children/api";
-import { useAccountInvestments } from "@/features/investments/api";
+import { useActiveChildren, useChildName } from "@/features/children/api";
+import {
+  useAccountInvestments,
+  useAccountWorth,
+  useInvestmentsPageOn,
+} from "@/features/investments/api";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
+import { linkSentence } from "@/shared/linkSentence";
 import { bankName, isRenamed } from "./names";
 import { syncTone } from "./status";
-import { useAccounts, type Account } from "./useAccounts";
+import { isWallet, useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
 export type AccountRowHandlers = {
@@ -201,8 +207,9 @@ function AccountRow({
               {t(`admin.plan.accounts.roles.${role}`)}
             </Badge>
           )}
-          {/* An exchange account has no entries: Expenses never concerns it. */}
-          {!a.in_expenses && a.kind !== "exchange" && (
+          {/* An exchange account or a crypto wallet has no entries: Expenses never concerns
+              it. */}
+          {!a.in_expenses && a.kind !== "exchange" && !isWallet(a) && (
             <Badge>{t("accounts.notInExpenses")}</Badge>
           )}
         </div>
@@ -264,10 +271,16 @@ function BalanceCell({
 }) {
   const { t } = useTranslation();
   // The ISO code only earns its place once currencies mix: with one currency the symbol is
-  // unambiguous and "EUR 2,480.15 €" just says it twice. (A cached query, no extra fetch.)
+  // unambiguous and "EUR 2,480.15 €" just says it twice. (A cached query, no extra fetch.) A
+  // crypto wallet's stored currency is never shown, so it never makes them mix.
   const accounts = useAccounts().data ?? [];
-  const mixed = new Set(accounts.map((x) => x.currency)).size > 1;
+  const mixed =
+    new Set(accounts.filter((x) => !isWallet(x)).map((x) => x.currency)).size >
+    1;
   const investments = useAccountInvestments(a.owner_child_id);
+  // A wallet never shows a balance, even if a row somehow existed: its coins' worth is its
+  // figure.
+  if (isWallet(a)) return <WalletWorth account={a} locale={locale} />;
   const held = investments?.value(a.id);
   // The account's full worth: its cash, then what it holds in investments. The last line of
   // the column, visible at every width; cells align to the top, so it grows downward only.
@@ -350,6 +363,81 @@ function BalanceCell({
   );
 }
 
+/**
+ * A crypto wallet's figure: what its coins are worth in Investments (the overview's currency,
+ * never the account's stored one), read like the column's other figures while the words say
+ * it isn't cash. Nothing while Investments is off: the status beside it says why. On one line
+ * (the table) it is a sentence; stacked, the figure sits over a caption as a bank balance does,
+ * so the column stays narrow beside the status line. The other version is display:none, so
+ * screen readers hear one.
+ */
+function WalletWorth({
+  account: a,
+  locale,
+}: {
+  account: Account;
+  locale: string;
+}) {
+  const { t } = useTranslation();
+  const { status, investments } = useAccountWorth(a.owner_child_id);
+  if (status === "off") return null;
+  if (status === "loading") return <Skeleton className="h-4 w-32" />;
+  if (status === "error")
+    return (
+      <span className="max-w-[9rem] text-right text-sm text-text-muted [@container(min-width:70rem)]:max-w-none">
+        {t("accounts.wallet.worthError")}
+      </span>
+    );
+  const held = investments?.value(a.id);
+  if (!investments || !held || sign(held) <= 0) {
+    // Coins no price has reached are worth nothing in the figures, yet held: never "No coins".
+    if (!investments?.unpriced(a.id))
+      return (
+        <span className="whitespace-nowrap text-sm text-text-muted">
+          {t("accounts.wallet.empty")}
+        </span>
+      );
+    return (
+      <>
+        <span
+          className={`${STACKED_ONLY} whitespace-nowrap text-sm text-text-muted`}
+        >
+          {t("accounts.wallet.unpricedShort")}
+        </span>
+        <span
+          className={`${TABLE_ONLY} whitespace-nowrap text-sm text-text-muted`}
+        >
+          {t("accounts.wallet.unpriced")}
+        </span>
+      </>
+    );
+  }
+  const amount = formatMoney(held, investments.currency, locale);
+  return (
+    <>
+      <span className={`${STACKED_ONLY} flex-col items-end gap-0.5 text-right`}>
+        <span className="whitespace-nowrap text-sm text-text">
+          <SensitiveFigure>{amount}</SensitiveFigure>
+        </span>
+        <span className="whitespace-nowrap text-xs text-text-muted">
+          {t("accounts.wallet.caption")}
+        </span>
+      </span>
+      <span className={`${TABLE_ONLY} whitespace-nowrap text-sm text-text`}>
+        <Trans
+          i18nKey="accounts.investments"
+          values={{ amount }}
+          components={{ amount: <SensitiveFigure /> }}
+        />
+      </span>
+    </>
+  );
+}
+
+// A wallet's figure has a stacked version and a one-line one; each shows at its own width.
+const STACKED_ONLY = "flex [@container(min-width:70rem)]:hidden";
+const TABLE_ONLY = "hidden [@container(min-width:70rem)]:inline";
+
 // Banks report ISO 20022 balance codes (CLBD, ITAV...). Say what they mean in words; an
 // unrecognised code is shown as sent rather than guessed at, and says that is what it is.
 const BOOKED = ["CLBD", "ITBD", "OPBD", "PRCD"];
@@ -400,6 +488,59 @@ function LastSynced({
 
 const BADGE_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 
+/**
+ * Where a crypto wallet's coins are recorded: Investments, or the child's own page for a
+ * wallet in their name. No "updated" time: nothing about it is set here. While Investments is
+ * off, where it is turned on: Menu entries, on Admin → General.
+ */
+function WalletStatus({ account }: { account: Account }) {
+  const { t } = useTranslation();
+  const on = useInvestmentsPageOn();
+  const child = useChildName(account.owner_child_id);
+  if (!on)
+    return (
+      <span className="text-xs text-text-muted">
+        {linkSentence(t("accounts.wallet.statusOff"), (label) => (
+          <AppLink to="/admin/general" className="link">
+            {label}
+          </AppLink>
+        ))}
+      </span>
+    );
+  if (account.owner_child_id) {
+    // Never "'s page": a placeholder while the name is read, then plain words if the child
+    // isn't listed (children turned off, say), with no link to a page that won't show.
+    if (child.pending) return <Skeleton className="h-3 w-40" />;
+    if (!child.name)
+      return (
+        <span className="text-xs text-text-muted">
+          {t("accounts.wallet.statusChildUnknown")}
+        </span>
+      );
+  }
+  return (
+    <span className="text-xs text-text-muted">
+      {linkSentence(
+        account.owner_child_id
+          ? t("accounts.wallet.statusChild", { name: child.name })
+          : t("accounts.wallet.status"),
+        (label) => (
+          <AppLink
+            to={
+              account.owner_child_id
+                ? `/children/${account.owner_child_id}`
+                : "/investments"
+            }
+            className="link"
+          >
+            {label}
+          </AppLink>
+        ),
+      )}
+    </span>
+  );
+}
+
 function StatusCell({
   account,
   locale,
@@ -416,6 +557,8 @@ function StatusCell({
   syncRow: SyncRowState | undefined;
 }) {
   const { t } = useTranslation();
+
+  if (isWallet(account)) return <WalletStatus account={account} />;
 
   if (account.kind === "manual") {
     // A manual account has no sync run to report; it reports when its balance was last set

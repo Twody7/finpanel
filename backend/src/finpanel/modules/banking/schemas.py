@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from finpanel.modules.jobs.schemas import JobRunOut
 
@@ -85,11 +85,28 @@ class AccountOut(BaseModel):
 AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+WALLET_HOLDS_NO_MONEY = (
+    "A crypto wallet holds coins, not money: leave out the currency and opening balance"
+)
+NEEDS_MONEY = "Choose a currency and enter the opening balance"
+
+
 class ManualAccountIn(BaseModel):
     display_name: AccountName
-    manual_kind: Literal["broker_cash", "exchange_cash", "cash", "other"]
-    currency: str = Field(min_length=3, max_length=3)
-    amount: Decimal
+    manual_kind: Literal["broker_cash", "exchange_cash", "crypto_wallet", "cash", "other"]
+    # Both for every type but a crypto wallet, which holds coins, never money: it takes
+    # neither, and is stored in the household's base currency.
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    amount: Decimal | None = None
+
+    @model_validator(mode="after")
+    def _money_of_the_kind(self) -> ManualAccountIn:
+        if self.manual_kind == "crypto_wallet":
+            if self.currency is not None or self.amount is not None:
+                raise ValueError(WALLET_HOLDS_NO_MONEY)
+        elif self.currency is None or self.amount is None:
+            raise ValueError(NEEDS_MONEY)
+        return self
 
 
 class AccountPatch(BaseModel):

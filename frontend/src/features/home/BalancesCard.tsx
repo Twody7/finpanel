@@ -11,7 +11,7 @@ import { buttonClass } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Sensitive } from "@/shared/ui/Sensitive";
-import { ACCOUNTS_ROUTE, householdAccounts } from "./balances";
+import { ACCOUNTS_ROUTE, cashAccounts } from "./balances";
 
 const SHOWN = 5;
 
@@ -29,8 +29,9 @@ export function BalancesCard() {
   // Not resolved yet on first paint; render nothing rather than flash an empty state that a
   // moment later turns into a full list.
   if (accountsQuery.isPending) return null;
-  // The household's own: the list adds up to Cash available, which leaves out a child's.
-  const accounts = householdAccounts(accountsQuery.data ?? []);
+  // The household's own: the list adds up to Cash available, which leaves out a child's and
+  // a crypto wallet (it has no cash, and its stored currency would make currencies "mix").
+  const accounts = cashAccounts(accountsQuery.data ?? []);
   // The ISO code only earns its place once currencies mix; with one, the symbol says it.
   const mixed = new Set(accounts.map((a) => a.currency)).size > 1;
 

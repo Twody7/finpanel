@@ -33,6 +33,14 @@ export const forgetsKrakenKey = (
   a: Pick<Account, "kind" | "connection_status">,
 ) => a.kind === "exchange" && a.connection_status !== "revoked";
 
+/**
+ * A crypto wallet: a manual account holding coins a person keeps themselves. It never has a
+ * balance (the server refuses every write), takes no plan role and is never in Expenses: its
+ * worth is what Investments says its coins are worth.
+ */
+export const isWallet = (a: Pick<Account, "kind" | "manual_kind">) =>
+  a.kind === "manual" && a.manual_kind === "crypto_wallet";
+
 const IDLE_POLL_MS = 60000;
 const BUSY_POLL_MS = 5000;
 
@@ -165,8 +173,11 @@ export function useAccountMutations() {
       mutationFn: async (body: ManualAccountIn) =>
         unwrap(await api.POST("/accounts", { body })),
       // The plan's settings list accounts too: the new one can take a role straight away.
-      onSuccess: () => {
-        saved();
+      // A crypto wallet's own toast (the Accounts tab's) says it was added and where its coins
+      // go: "Saved" beside it would be a second announcement.
+      onSuccess: (account) => {
+        if (isWallet(account)) refresh();
+        else saved();
         void qc.invalidateQueries({ queryKey: ["plan"] });
       },
       onError,

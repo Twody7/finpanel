@@ -1046,9 +1046,6 @@ async def relist(
     (`_converted_prices`). Flushes; the caller commits, then prices the new listing
     (`price_now`)."""
     old = await _instrument(session, household_id, instrument_id)
-    new = await instruments.get_or_create_instrument(session, household_id, listing)
-    if new.id == old.id:
-        return new
     moving = list(
         (
             await session.execute(
@@ -1059,6 +1056,17 @@ async def relist(
             )
         ).scalars()
     )
+    # A crypto wallet holds coins only (`ledger.WALLET_COINS_ONLY`): a coin held in one moves
+    # onto another coin's listing, never a share's or a fund's.
+    if listing.kind != "crypto":
+        for holding in moving:
+            if banking.is_wallet(
+                await banking.get_account(session, holding.account_id, household_id)
+            ):
+                raise Conflict(ledger.WALLET_COINS_ONLY)
+    new = await instruments.get_or_create_instrument(session, household_id, listing)
+    if new.id == old.id:
+        return new
     earliest = (
         await session.execute(
             select(func.min(LedgerEntry.day)).where(

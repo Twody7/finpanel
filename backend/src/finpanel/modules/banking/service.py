@@ -26,12 +26,18 @@ from finpanel.core.registry import (
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
+    CRYPTO_WALLET as CRYPTO_WALLET,
+)
+from finpanel.modules.banking.models import (
     DISPLAY_NAME_LENGTH,
     Account,
     AccountBalance,
     BankAuthorization,
     BankConnection,
     BankTransaction,
+)
+from finpanel.modules.banking.models import (
+    is_wallet as is_wallet,
 )
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
@@ -41,7 +47,12 @@ from finpanel.modules.banking.provider import (
     ProviderError,
     ProviderSession,
 )
-from finpanel.modules.banking.schemas import AccountOut, BalanceOut
+from finpanel.modules.banking.schemas import (
+    NEEDS_MONEY,
+    WALLET_HOLDS_NO_MONEY,
+    AccountOut,
+    BalanceOut,
+)
 from finpanel.modules.household import service as household_service
 from finpanel.modules.settings.service import DataKeyProvider
 
@@ -916,9 +927,19 @@ async def create_manual_account(
     actor_id: uuid.UUID,
     display_name: str,
     manual_kind: str,
-    currency: str,
-    amount: Decimal,
+    currency: str | None = None,
+    amount: Decimal | None = None,
 ) -> Account:
+    """A manual account with its opening balance. A crypto wallet takes neither currency nor
+    amount: it holds coins, never money, so it is stored in the household's base currency (so
+    the column is never empty), out of Expenses, and with no balance row at all."""
+    wallet = manual_kind == CRYPTO_WALLET
+    if wallet:
+        if currency is not None or amount is not None:
+            raise BadRequest(WALLET_HOLDS_NO_MONEY)
+        currency = (await household_service.require_household(session)).base_currency
+    elif currency is None or amount is None:
+        raise BadRequest(NEEDS_MONEY)
     account = Account(
         household_id=household_id,
         kind="manual",
@@ -926,17 +947,20 @@ async def create_manual_account(
         manual_kind=manual_kind,
         currency=currency.upper(),
     )
+    if wallet:
+        account.in_expenses = False
     session.add(account)
     await session.flush()
-    await record_balance(
-        session,
-        account,
-        amount=amount,
-        currency=currency.upper(),
-        balance_type="manual",
-        reference_date=None,
-        source="manual",
-    )
+    if amount is not None:
+        await record_balance(
+            session,
+            account,
+            amount=amount,
+            currency=currency.upper(),
+            balance_type="manual",
+            reference_date=None,
+            source="manual",
+        )
     await audit(
         session,
         "account.created",
@@ -1056,6 +1080,8 @@ async def update_account(
             raise BadRequest(f"Cannot patch field: {key}")
         if key == "in_expenses" and value and account.kind == "exchange":
             raise Conflict(exchange_expenses_refusal(account))
+        if key == "in_expenses" and value and is_wallet(account):
+            raise Conflict(WALLET_EXPENSES)
         setattr(account, key, value.strip() if isinstance(value, str) else value)
     await audit(
         session,
@@ -1125,9 +1151,9 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
 
     The monthly plan calls this when an account's role changes. Balances, sync, dedupe,
     transfer pairing, rules and the plan's matching never look at the flag. An exchange
-    account stays out: it has no entries (Ruling 112).
+    account stays out: it has no entries (Ruling 112); so does a crypto wallet.
     """
-    account.in_expenses = shown and account.kind != "exchange"
+    account.in_expenses = shown and account.kind != "exchange" and not is_wallet(account)
     await session.flush()
 
 
@@ -1143,6 +1169,8 @@ async def set_manual_balance(
     account = await get_account(session, account_id, household_id)
     if account.kind == "exchange":
         raise Conflict(exchange_cash_refusal(account))
+    if is_wallet(account):
+        raise Conflict(WALLET_CASH)
     if account.kind != "manual":
         raise Conflict("Only a manual account's balance can be set by hand")
     row = await record_balance(
@@ -1184,6 +1212,12 @@ async def set_manual_balance(
     )
     await session.flush()
     return row
+
+
+# A crypto wallet holds coins, never money (`is_wallet`): what each path that would give it
+# money or entries answers.
+WALLET_CASH = "A crypto wallet holds coins, not money: record them on Investments"
+WALLET_EXPENSES = "A crypto wallet has no entries for Expenses"
 
 
 def exchange_cash_refusal(account: Account) -> str:
@@ -1246,6 +1280,8 @@ async def adjust_manual_balance(
     the other. An archived account's balance stays as it was archived.
     """
     account = await get_account(session, account_id, household_id)
+    if is_wallet(account):
+        raise Conflict(WALLET_CASH)
     if account.archived_at is not None:
         raise Conflict("The account is archived: restore it to update its balance")
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())

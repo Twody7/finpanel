@@ -41,6 +41,9 @@ def matched_by_money_leaving(kind: str) -> bool:
     return kind in ("manual", "exchange")
 
 
+WALLET_NO_PLAN = "A crypto wallet holds coins, not money: it takes no part in the monthly plan"
+
+
 async def roles(session: AsyncSession, household_id: uuid.UUID) -> dict[uuid.UUID, PlanAccount]:
     rows = (
         await session.execute(select(PlanAccount).where(PlanAccount.household_id == household_id))
@@ -77,7 +80,12 @@ async def settings(
     rounding: RoundingStep,
     today: date,
 ) -> PlanSettingsOut:
-    rows = await banking.list_accounts(session, household_id)
+    # A crypto wallet holds coins, never money: it takes no part in the plan.
+    rows = [
+        r
+        for r in await banking.list_accounts(session, household_id)
+        if not banking.is_wallet(r.account)
+    ]
     rs = await roles(session, household_id)
     expected = await expenses.recurring_expectations(session, household_id, months.of(today))
     return PlanSettingsOut(
@@ -150,6 +158,8 @@ async def set_role(
     account = await banking.get_account(session, account_id, household_id)
     if account.archived_at is not None:
         raise NotFound("Account not found")
+    if banking.is_wallet(account):
+        raise Conflict(WALLET_NO_PLAN)
     if account.currency != currency:
         raise Conflict(
             "Only accounts in the household's currency can take part in the monthly plan for now"

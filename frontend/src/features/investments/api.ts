@@ -8,6 +8,7 @@ import {
 import { DEFAULT_PAGES } from "@/app/navigation";
 import { useSetting } from "@/features/settings/useSettings";
 import { api, unwrap } from "@/shared/api/client";
+import { sign } from "@/shared/decimal";
 import type { components } from "@/shared/api/schema";
 
 type S = components["schemas"];
@@ -85,6 +86,22 @@ export const useInvestmentsPageOn = () =>
   );
 
 /**
+ * Whether the account holds units of a line no price has reached (worth nothing in the
+ * overview's figures, yet held): a crypto wallet holding only such coins says so rather than
+ * "No coins yet".
+ */
+export function holdsUnpriced(overview: Overview, accountId: string): boolean {
+  return overview.groups.some((g) =>
+    g.lines.some(
+      (l) =>
+        l.value == null &&
+        !l.sold_out &&
+        l.accounts.some((a) => a.account_id === accountId && sign(a.units) > 0),
+    ),
+  );
+}
+
+/**
  * What each account holds in investments, in the household's currency, while the page is on:
  * the household's own units only (children never show on household screens). Shares the
  * page's cached overview. An account in a child's name (`owner`) reads that child's overview
@@ -92,16 +109,39 @@ export const useInvestmentsPageOn = () =>
  * given away.
  */
 export function useAccountInvestments(owner?: string | null) {
+  return useAccountWorth(owner).investments;
+}
+
+/**
+ * `useAccountInvestments` with where its read stands: `off` while the Investments page is off
+ * (nothing is asked), `loading` until the overview first arrives, `error` when it couldn't be
+ * read, `ready` once it is. A crypto wallet's row needs all four: its worth is its only figure.
+ */
+export function useAccountWorth(owner?: string | null) {
   const on = useInvestmentsPageOn();
   const overview = useOverview(owner ?? undefined, { enabled: on });
-  if (!on || !overview.data) return undefined;
-  const { currency, accounts, owned_accounts } = overview.data;
+  const status: "off" | "loading" | "error" | "ready" = !on
+    ? "off"
+    : overview.data
+      ? "ready"
+      : overview.isError
+        ? "error"
+        : "loading";
+  if (status !== "ready" || !overview.data)
+    return { status, investments: undefined };
+  const data = overview.data;
+  const { currency, accounts, owned_accounts } = data;
   return {
-    currency,
-    value: (accountId: string) =>
-      owner
-        ? owned_accounts.find((a) => a.account_id === accountId)?.holdings_value
-        : accounts.find((a) => a.account_id === accountId)?.value,
+    status,
+    investments: {
+      currency,
+      unpriced: (accountId: string) => holdsUnpriced(data, accountId),
+      value: (accountId: string) =>
+        owner
+          ? owned_accounts.find((a) => a.account_id === accountId)
+              ?.holdings_value
+          : accounts.find((a) => a.account_id === accountId)?.value,
+    },
   };
 }
 

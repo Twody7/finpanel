@@ -1,13 +1,13 @@
 import { useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
-import { useAccounts } from "@/features/accounts/useAccounts";
+import { isWallet, useAccounts } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
-import type { Overview } from "@/features/investments/api";
+import { holdsUnpriced, type Overview } from "@/features/investments/api";
 import { sign } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
-import { Sensitive } from "@/shared/ui/Sensitive";
+import { Sensitive, SensitiveFigure } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 
 type Owned = Overview["owned_accounts"][number];
@@ -24,6 +24,15 @@ function useAccountKind() {
         defaultValue: a.manual_kind,
       });
     return a.aspsp_name;
+  };
+}
+
+/** Whether an account in their name is a crypto wallet, once the accounts are read. */
+function useIsWallet() {
+  const accounts = useAccounts().data;
+  return (accountId: string) => {
+    const a = accounts?.find((x) => x.id === accountId);
+    return !!a && isWallet(a);
   };
 }
 
@@ -86,15 +95,18 @@ export function OwnedAccounts({ overview }: { overview: Overview }) {
       {owned.length === 0 ? (
         <NoneYet />
       ) : (
-        <FullList owned={owned} currency={overview.currency} />
+        <FullList owned={owned} overview={overview} />
       )}
     </section>
   );
 }
 
-function FullList({ owned, currency }: { owned: Owned[]; currency: string }) {
+function FullList({ owned, overview }: { owned: Owned[]; overview: Overview }) {
+  const { currency } = overview;
+  const { t } = useTranslation();
   const locale = useLocale();
   const what = useAccountKind();
+  const wallet = useIsWallet();
   return (
     <ul className="flex flex-col divide-y divide-border">
       {owned.map((a) => (
@@ -115,20 +127,46 @@ function FullList({ owned, currency }: { owned: Owned[]; currency: string }) {
               </span>
             )}
           </div>
-          <div className="flex flex-col items-end gap-0.5 text-right">
-            <Balance account={a} />
-            {sign(a.holdings_value) > 0 && (
-              <span className="whitespace-nowrap text-xs text-text-muted">
-                <Trans
-                  i18nKey="accounts.investments"
-                  values={{
-                    amount: formatMoney(a.holdings_value, currency, locale),
-                  }}
-                  components={{ amount: <Sensitive>{null}</Sensitive> }}
-                />
-              </span>
-            )}
-          </div>
+          {wallet(a.account_id) ? (
+            // A wallet has no cash ("No balance yet" would be wrong): its coins' worth is its
+            // figure, as on the Accounts tab.
+            <div className="flex flex-col items-end text-right">
+              {sign(a.holdings_value) > 0 ? (
+                <span className="whitespace-nowrap text-sm text-text">
+                  <Trans
+                    i18nKey="accounts.investments"
+                    values={{
+                      amount: formatMoney(a.holdings_value, currency, locale),
+                    }}
+                    components={{ amount: <SensitiveFigure /> }}
+                  />
+                </span>
+              ) : (
+                <span className="whitespace-nowrap text-sm text-text-muted">
+                  {t(
+                    holdsUnpriced(overview, a.account_id)
+                      ? "accounts.wallet.unpriced"
+                      : "accounts.wallet.empty",
+                  )}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-end gap-0.5 text-right">
+              <Balance account={a} />
+              {sign(a.holdings_value) > 0 && (
+                <span className="whitespace-nowrap text-xs text-text-muted">
+                  <Trans
+                    i18nKey="accounts.investments"
+                    values={{
+                      amount: formatMoney(a.holdings_value, currency, locale),
+                    }}
+                    components={{ amount: <Sensitive>{null}</Sensitive> }}
+                  />
+                </span>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>

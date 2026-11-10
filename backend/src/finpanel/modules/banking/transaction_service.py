@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from finpanel.core.errors import Conflict, NotFound
-from finpanel.modules.banking.models import Account, BankTransaction
+from finpanel.modules.banking.models import Account, BankTransaction, is_wallet
 
 View = Literal["triage", "rule", "all"]
 T = BankTransaction
@@ -949,6 +949,9 @@ async def create_manual(
         # Its cash and coins come from the exchange; it has no entries (Ruling 112).
         name = account.provider_name or "The exchange"
         raise Conflict(f"{name}'s entries come from {name}")
+    if is_wallet(account):
+        # It holds coins, never money: they are recorded on Investments.
+        raise Conflict("A crypto wallet has no entries: record its coins on Investments")
     if entry_id is not None and await session.get(T, entry_id) is not None:
         raise Conflict("This entry is already back")
     extra: dict[str, Any] = {"id": entry_id} if entry_id is not None else {}

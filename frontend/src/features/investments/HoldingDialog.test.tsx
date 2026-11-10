@@ -785,6 +785,123 @@ test("a new holding lists every account it can go into, by-hand cash first", asy
   );
 });
 
+describe("a crypto wallet in the forms", () => {
+  const cold = accountFixture({
+    id: "a-cold",
+    display_name: "Cold wallet",
+    manual_kind: "crypto_wallet",
+    balance: null,
+  });
+  const accounts = [
+    accountFixture({
+      id: "a-jar",
+      manual_kind: "cash",
+      display_name: "Cash jar",
+    }),
+    cold,
+    accountFixture(),
+  ];
+  const BUY_HINT =
+    "Leave it empty if you don't know it: the cash at the account then stays as it is.";
+  const WALLET_HINT =
+    "Optional. A crypto wallet holds no money, so no cash moves either way.";
+
+  test("a coin can go into it: ranked with the cash at brokers, named by its type, and the price hint follows the account", async () => {
+    const { calls, user } = open(
+      { mode: "trade" },
+      {
+        accounts,
+        search: [
+          listingFixture({
+            kind: "crypto",
+            name: "Example Coin",
+            symbol: "EXC",
+            exchange: "CRYPTO",
+            exchange_name: "CoinGecko",
+            yahoo_symbol: null,
+            coingecko_id: "example-coin",
+          }),
+        ],
+      },
+    );
+    const dialog = await dialogNamed("Trade");
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "exc",
+    );
+    await user.click(await dialog.findByRole("option"));
+    const where = dialog.getByLabelText("Bought at");
+    expect(
+      within(where)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual([
+      "Broker One · EUR",
+      "Cold wallet · Crypto wallet",
+      "Cash jar · EUR",
+    ]);
+    expect(dialog.getByText(BUY_HINT)).toBeInTheDocument();
+    await user.selectOptions(where, "a-cold");
+    expect(dialog.getByText(WALLET_HINT)).toBeInTheDocument();
+    expect(dialog.queryByText(BUY_HINT)).not.toBeInTheDocument();
+    await user.type(dialog.getByLabelText("Units"), "0.5");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        expect.objectContaining({ account_id: "a-cold" }),
+      ]),
+    );
+  });
+
+  test("with only a wallet, the search still opens; a fund picked says where to record it", async () => {
+    const { user } = open(
+      { mode: "trade" },
+      {
+        accounts: [cold],
+        search: [listingFixture({ symbol: "NEW", name: "New Fund" })],
+      },
+    );
+    const dialog = await dialogNamed("Trade");
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "new",
+    );
+    await user.click(await dialog.findByRole("option"));
+    expect(dialog.getByText("New Fund · NEW")).toBeInTheDocument();
+    expect(
+      dialog.getByText(/There's no account to record it in yet/),
+    ).toBeInTheDocument();
+    expect(dialog.queryByLabelText("Units")).not.toBeInTheDocument();
+    expect(
+      dialog.queryByRole("button", { name: "Save" }),
+    ).not.toBeInTheDocument();
+    // Change picks another listing.
+    expect(dialog.getByRole("button", { name: /change/i })).toBeInTheDocument();
+  });
+
+  test("a fund never offers it", async () => {
+    const { user } = open(
+      { mode: "trade" },
+      {
+        accounts,
+        search: [listingFixture({ symbol: "NEW", name: "New Fund" })],
+      },
+    );
+    const dialog = await dialogNamed("Trade");
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "new",
+    );
+    await user.click(await dialog.findByRole("option"));
+    const where = dialog.getByLabelText("Bought at");
+    expect(
+      within(where)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Broker One · EUR", "Cash jar · EUR"]);
+  });
+});
+
 test("with one account to go into, it is named rather than offered", async () => {
   const { user } = open(
     { mode: "trade" },
@@ -807,7 +924,7 @@ test("with no account to record it in, it says where to add one", async () => {
   expect(
     await dialog.findByText(/There's no account to record it in yet/),
   ).toHaveTextContent(
-    "There's no account to record it in yet. Add a manual account for your broker or wallet on Admin → Accounts, then come back.",
+    "There's no account to record it in yet. Add one on Admin → Accounts: Cash at a broker for shares and funds, or a Crypto wallet for coins you keep yourself. Then come back.",
   );
   expect(
     dialog.getByRole("link", { name: "Admin → Accounts" }),
@@ -1270,6 +1387,41 @@ test("Change market follows the picked listing for everything held", async () =>
     await screen.findByText("ABC now follows ABCD on NASDAQ."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("Change market on a coin held in a crypto wallet offers coins only", async () => {
+  const unpriced = coinLine({ price: null, value: null });
+  const { user } = open(
+    { mode: "relist", line: unpriced },
+    {
+      accounts: [
+        accountFixture({
+          id: "a-wallet",
+          display_name: "Hardware wallet",
+          manual_kind: "crypto_wallet",
+          balance: null,
+        }),
+      ],
+      search: [
+        listingFixture({ kind: "etf", symbol: "EXCE", name: "Example ETF" }),
+        listingFixture({
+          kind: "crypto",
+          symbol: "EXC",
+          name: "Example Coin",
+          exchange: "CRYPTO",
+          exchange_name: "CoinGecko",
+          yahoo_symbol: null,
+          coingecko_id: "example-coin-2",
+        }),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Change market for EXC");
+  await user.clear(dialog.getByRole("combobox"));
+  await user.type(dialog.getByRole("combobox"), "example");
+  const options = await dialog.findAllByRole("option");
+  expect(options).toHaveLength(1);
+  expect(options[0]).toHaveTextContent("Example Coin");
 });
 
 test("a market the server refuses to follow says why in the dialog", async () => {

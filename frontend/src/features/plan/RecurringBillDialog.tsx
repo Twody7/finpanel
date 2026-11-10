@@ -28,7 +28,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
 import { useToast } from "@/shared/ui/Toast";
 import { planKeys, type PlanSettings } from "./api";
-import { linkSentence } from "./AvailableCard";
+import { linkSentence } from "@/shared/linkSentence";
 import { lineName } from "./lineName";
 import { AMOUNT, trim2 } from "./planState";
 

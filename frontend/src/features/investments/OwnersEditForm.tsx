@@ -96,7 +96,7 @@ export function OwnersEditForm({
 
   // The accounts holding it first, then any other it could move into: as for one owner.
   const choices = lineChoices(line, accounts);
-  const others = eligibleAccounts(accounts)
+  const others = eligibleAccounts(accounts, undefined, instrument.kind)
     .filter((a) => !choices.some((c) => c.id === a.id))
     .map(accountChoice);
   const offered = [...choices, ...others];
