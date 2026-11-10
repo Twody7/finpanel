@@ -7,6 +7,19 @@ import { useHideAmounts } from "@/shared/privacy";
  * its width) and screen readers hear "hidden" instead of the figure. Single transaction
  * amounts are never wrapped: triage needs them.
  */
+/**
+ * A figure inside a `Trans` sentence ("Holds <amount>€2,340.00</amount> in investments"), set
+ * semibold and blurred by Hide amounts. Trans gives the component it clones the figure as its
+ * children: a `Sensitive` nested inside another element would be thrown away with them.
+ */
+export function SensitiveFigure({ children }: { children?: ReactNode }) {
+  return (
+    <span className="font-semibold tabular-nums">
+      <Sensitive>{children}</Sensitive>
+    </span>
+  );
+}
+
 export function Sensitive({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const [hidden] = useHideAmounts();

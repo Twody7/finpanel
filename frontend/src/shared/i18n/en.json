@@ -542,7 +542,9 @@
       "nameHintBank": "Shown everywhere in finpanel. Your bank calls it “{{bankName}}”.",
       "nameRequired": "Give the account a name.",
       "useBankName": "Use the bank’s name",
-      "walletHint": "It holds coins, not money: record them on <link>Investments</link> with Buy, Sell or Edit units."
+      "walletHint": "It holds coins, not money: record them on <link>Investments</link> with Buy, Sell or Edit units.",
+      "walletHintChild": "It holds coins, not money: record them on <link>{{name}}'s page</link> with Buy, Sell or Edit units.",
+      "walletHintChildUnknown": "It holds coins, not money: record them on their own page with Buy, Sell or Edit units."
     },
     "empty": {
       "notConfigured": {
@@ -782,7 +784,9 @@
       "worthError": "Couldn't work out its worth right now",
       "status": "Coins recorded on <link>Investments</link>",
       "statusChild": "Coins recorded on <link>{{name}}'s page</link>",
-      "statusOff": "Turn on Investments in Admin → Pages to record its coins"
+      "statusOff": "Turn on Investments under Menu entries in <link>Admin → General</link> to record its coins",
+      "unpriced": "Holds coins with no price yet",
+      "statusChildUnknown": "Coins recorded on their own page"
     }
   },
   "settings": {

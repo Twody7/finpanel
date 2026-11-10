@@ -1306,7 +1306,24 @@ describe("a crypto wallet's settings", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("a child's wallet points to the child's page", () => {
+  test("a child's wallet points to the child's page, by name", async () => {
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          {
+            key: "navigation.enabled_pages",
+            is_set: true,
+            value: ["home", "investments", "children"],
+          },
+        ]),
+      ),
+      http.get("/api/v1/household/children", () =>
+        HttpResponse.json({
+          enabled: true,
+          children: [{ id: "c-1", name: "Mira", holdings: 0, accounts: 1 }],
+        }),
+      ),
+    );
     render(
       <ManageAccountDialog
         account={{ ...wallet, owner_child_id: "c-1" }}
@@ -1314,9 +1331,10 @@ describe("a crypto wallet's settings", () => {
       />,
       { wrapper: TestProviders },
     );
-    const hint = screen.getByText(/It holds coins, not money/);
-    expect(
-      within(hint).getByRole("link", { name: "Investments" }),
-    ).toHaveAttribute("href", "/children/c-1");
+    const link = await screen.findByRole("link", { name: "Mira's page" });
+    expect(link).toHaveAttribute("href", "/children/c-1");
+    expect(link.closest("p")).toHaveTextContent(
+      "It holds coins, not money: record them on Mira's page with Buy, Sell or Edit units.",
+    );
   });
 });

@@ -71,6 +71,7 @@ export function ListingSearch({
   onEdit,
   askOnEdit = false,
   coins = true,
+  coinsOnly = false,
 }: {
   label: string;
   initialQuery?: string;
@@ -82,6 +83,8 @@ export function ListingSearch({
   askOnEdit?: boolean;
   /** False: exchange listings only, and only Yahoo Finance is asked (the broker import). */
   coins?: boolean;
+  /** Coins alone: what a crypto wallet's holding may move to (Change market). */
+  coinsOnly?: boolean;
   inputRef: RefObject<HTMLInputElement>;
   /** Save pressed before a pick. */
   error?: string;
@@ -106,9 +109,9 @@ export function ListingSearch({
   const ready = armed && typed.length >= MIN_QUERY && asked.length >= MIN_QUERY;
   const held = (l: Listing) => heldOf?.(l);
   const results = ready
-    ? [...(search.data ?? [])].sort(
-        (a, b) => Number(!!held(b)) - Number(!!held(a)),
-      )
+    ? [...(search.data ?? [])]
+        .filter((l) => !coinsOnly || l.kind === "crypto")
+        .sort((a, b) => Number(!!held(b)) - Number(!!held(a)))
     : [];
   const shown = open && results.length > 0;
   const answered = ready && search.isSuccess && !search.isPlaceholderData;

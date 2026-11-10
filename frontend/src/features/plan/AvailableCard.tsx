@@ -8,6 +8,7 @@ import {
   MONTHLY_DRAFT,
 } from "@/features/expenses/rules/schedule";
 import { sign } from "@/shared/decimal";
+import { linkSentence } from "@/shared/linkSentence";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -22,7 +23,6 @@ import {
   ResetSlot,
   useLineSave,
 } from "./LineParts";
-import { linkSentence } from "@/shared/linkSentence";
 import { LinkPaymentDialog } from "./LinkPaymentDialog";
 import { lineName } from "./lineName";
 import { useMoney, withAmount } from "./money";

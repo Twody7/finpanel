@@ -3,11 +3,11 @@ import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import { isWallet, useAccounts } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
-import type { Overview } from "@/features/investments/api";
+import { holdsUnpriced, type Overview } from "@/features/investments/api";
 import { sign } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
-import { Sensitive } from "@/shared/ui/Sensitive";
+import { Sensitive, SensitiveFigure } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 
 type Owned = Overview["owned_accounts"][number];
@@ -95,13 +95,14 @@ export function OwnedAccounts({ overview }: { overview: Overview }) {
       {owned.length === 0 ? (
         <NoneYet />
       ) : (
-        <FullList owned={owned} currency={overview.currency} />
+        <FullList owned={owned} overview={overview} />
       )}
     </section>
   );
 }
 
-function FullList({ owned, currency }: { owned: Owned[]; currency: string }) {
+function FullList({ owned, overview }: { owned: Owned[]; overview: Overview }) {
+  const { currency } = overview;
   const { t } = useTranslation();
   const locale = useLocale();
   const what = useAccountKind();
@@ -137,18 +138,16 @@ function FullList({ owned, currency }: { owned: Owned[]; currency: string }) {
                     values={{
                       amount: formatMoney(a.holdings_value, currency, locale),
                     }}
-                    components={{
-                      amount: (
-                        <span className="font-semibold tabular-nums">
-                          <Sensitive>{null}</Sensitive>
-                        </span>
-                      ),
-                    }}
+                    components={{ amount: <SensitiveFigure /> }}
                   />
                 </span>
               ) : (
                 <span className="whitespace-nowrap text-sm text-text-muted">
-                  {t("accounts.wallet.empty")}
+                  {t(
+                    holdsUnpriced(overview, a.account_id)
+                      ? "accounts.wallet.unpriced"
+                      : "accounts.wallet.empty",
+                  )}
                 </span>
               )}
             </div>

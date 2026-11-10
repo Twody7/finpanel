@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { overviewFixture } from "@/features/investments/fixtures";
+import { coinLine, overviewFixture } from "@/features/investments/fixtures";
+import type { Overview } from "@/features/investments/api";
 import { OwnedAccounts } from "./OwnedAccounts";
 
 /** A wallet's worth line: its figure sits in a span of its own, so the line is matched whole. */
@@ -33,7 +34,7 @@ const account = {
   balance: null,
 };
 
-function show(holdings: string) {
+function show(holdings: string, groups?: Overview["groups"]) {
   server.use(
     http.get("/api/v1/accounts", () =>
       HttpResponse.json([
@@ -51,6 +52,7 @@ function show(holdings: string) {
   render(
     <OwnedAccounts
       overview={overviewFixture({
+        ...(groups ? { groups } : {}),
         owned_accounts: [
           {
             account_id: "w1",
@@ -96,4 +98,47 @@ test("an empty wallet says No coins yet", async () => {
     "text-text-muted",
   );
   expect(within(item).queryByText(/no balance yet/i)).not.toBeInTheDocument();
+});
+
+test("Hide amounts blurs a wallet's worth", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    show("300.00");
+    const item = await itemOf("Mira's wallet");
+    // Once the accounts say it is a wallet.
+    await within(item).findByText("Crypto wallet");
+    const figure = within(item).getByText("€300.00");
+    expect(figure).toHaveAttribute("aria-hidden", "true");
+    expect(figure).toHaveClass("blur-[0.4em]");
+  } finally {
+    localStorage.removeItem("finpanel.hideAmounts");
+  }
+});
+
+test("a wallet holding only unpriced coins says so, never No coins yet", async () => {
+  show("0.00", [
+    {
+      kind: "crypto",
+      value: "0.00",
+      lines: [
+        coinLine({
+          price: null,
+          value: null,
+          accounts: [
+            {
+              account_id: "w1",
+              display_name: "Mira's wallet",
+              units: "5.0000000000",
+              by_hand: true,
+            },
+          ],
+        }),
+      ],
+    },
+  ]);
+  const item = await itemOf("Mira's wallet");
+  expect(
+    await within(item).findByText("Holds coins with no price yet"),
+  ).toHaveClass("text-sm", "text-text-muted");
+  expect(within(item).queryByText("No coins yet")).not.toBeInTheDocument();
 });

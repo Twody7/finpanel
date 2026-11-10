@@ -8,6 +8,8 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { SectionHeader } from "@/shared/ui/Card";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { useChildName } from "@/features/children/api";
 import { AccountNameField } from "./AccountNameField";
 import { AccountOwnerSelect } from "./AccountOwnerSelect";
 import { AccountPlanSection } from "./AccountPlanSection";
@@ -162,22 +164,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
             </div>
           )}
 
-          {wallet && (
-            <p className="text-sm text-text-muted">
-              {linkSentence(t("accounts.manage.walletHint"), (label) => (
-                <AppLink
-                  to={
-                    account.owner_child_id
-                      ? `/children/${account.owner_child_id}`
-                      : "/investments"
-                  }
-                  className="link"
-                >
-                  {label}
-                </AppLink>
-              ))}
-            </p>
-          )}
+          {wallet && <WalletHint account={account} />}
 
           {isManual && !wallet && account.balance && (
             <div className="flex flex-col gap-3">
@@ -269,5 +256,43 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Where a crypto wallet's coins are recorded: Investments, or the child's page (by name) for a
+ * wallet in their name; plain words if that child isn't listed, a placeholder while it is read.
+ */
+function WalletHint({ account }: { account: Account }) {
+  const { t } = useTranslation();
+  const child = useChildName(account.owner_child_id);
+  if (account.owner_child_id && child.pending)
+    return <Skeleton className="h-5 w-full" />;
+  if (account.owner_child_id && !child.name)
+    return (
+      <p className="text-sm text-text-muted">
+        {t("accounts.manage.walletHintChildUnknown")}
+      </p>
+    );
+  return (
+    <p className="text-sm text-text-muted">
+      {linkSentence(
+        account.owner_child_id
+          ? t("accounts.manage.walletHintChild", { name: child.name })
+          : t("accounts.manage.walletHint"),
+        (label) => (
+          <AppLink
+            to={
+              account.owner_child_id
+                ? `/children/${account.owner_child_id}`
+                : "/investments"
+            }
+            className="link"
+          >
+            {label}
+          </AppLink>
+        ),
+      )}
+    </p>
   );
 }

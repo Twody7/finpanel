@@ -1389,6 +1389,41 @@ test("Change market follows the picked listing for everything held", async () =>
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+test("Change market on a coin held in a crypto wallet offers coins only", async () => {
+  const unpriced = coinLine({ price: null, value: null });
+  const { user } = open(
+    { mode: "relist", line: unpriced },
+    {
+      accounts: [
+        accountFixture({
+          id: "a-wallet",
+          display_name: "Hardware wallet",
+          manual_kind: "crypto_wallet",
+          balance: null,
+        }),
+      ],
+      search: [
+        listingFixture({ kind: "etf", symbol: "EXCE", name: "Example ETF" }),
+        listingFixture({
+          kind: "crypto",
+          symbol: "EXC",
+          name: "Example Coin",
+          exchange: "CRYPTO",
+          exchange_name: "CoinGecko",
+          yahoo_symbol: null,
+          coingecko_id: "example-coin-2",
+        }),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Change market for EXC");
+  await user.clear(dialog.getByRole("combobox"));
+  await user.type(dialog.getByRole("combobox"), "example");
+  const options = await dialog.findAllByRole("option");
+  expect(options).toHaveLength(1);
+  expect(options[0]).toHaveTextContent("Example Coin");
+});
+
 test("a market the server refuses to follow says why in the dialog", async () => {
   const { user } = open(
     {

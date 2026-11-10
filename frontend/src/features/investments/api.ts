@@ -8,6 +8,7 @@ import {
 import { DEFAULT_PAGES } from "@/app/navigation";
 import { useSetting } from "@/features/settings/useSettings";
 import { api, unwrap } from "@/shared/api/client";
+import { sign } from "@/shared/decimal";
 import type { components } from "@/shared/api/schema";
 
 type S = components["schemas"];
@@ -91,6 +92,22 @@ export const useInvestmentsPageOn = () =>
  * instead, where it is one of the accounts in their name: the line stays when the account is
  * given away.
  */
+/**
+ * Whether the account holds units of a line no price has reached (worth nothing in the
+ * overview's figures, yet held): a crypto wallet holding only such coins says so rather than
+ * "No coins yet".
+ */
+export function holdsUnpriced(overview: Overview, accountId: string): boolean {
+  return overview.groups.some((g) =>
+    g.lines.some(
+      (l) =>
+        l.value == null &&
+        !l.sold_out &&
+        l.accounts.some((a) => a.account_id === accountId && sign(a.units) > 0),
+    ),
+  );
+}
+
 export function useAccountInvestments(owner?: string | null) {
   return useAccountWorth(owner).investments;
 }
@@ -112,11 +129,13 @@ export function useAccountWorth(owner?: string | null) {
         : "loading";
   if (status !== "ready" || !overview.data)
     return { status, investments: undefined };
-  const { currency, accounts, owned_accounts } = overview.data;
+  const data = overview.data;
+  const { currency, accounts, owned_accounts } = data;
   return {
     status,
     investments: {
       currency,
+      unpriced: (accountId: string) => holdsUnpriced(data, accountId),
       value: (accountId: string) =>
         owner
           ? owned_accounts.find((a) => a.account_id === accountId)

@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
-import { overviewFixture } from "@/features/investments/fixtures";
+import { coinLine, overviewFixture } from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
@@ -1479,6 +1479,53 @@ describe("a crypto wallet's row", () => {
     expect(jar).not.toHaveTextContent("EUR");
   });
 
+  test("Hide amounts blurs its worth", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    try {
+      worth([{ account_id: "w1", value: "2340.00" }]);
+      show([wallet], []);
+      const balance = (await cells())[1]!;
+      const line = await within(balance).findByText(holdsLine);
+      const figure = within(line).getByText("€2,340.00");
+      expect(figure).toHaveAttribute("aria-hidden", "true");
+      expect(figure).toHaveClass("blur-[0.4em]");
+      expect(within(line).getByText("hidden")).toHaveClass("sr-only");
+    } finally {
+      localStorage.removeItem("finpanel.hideAmounts");
+    }
+  });
+
+  test("holding only coins no price has reached says so, never No coins yet", async () => {
+    const unpriced = coinLine({
+      price: null,
+      value: null,
+      accounts: [
+        {
+          account_id: "w1",
+          display_name: "Cold wallet",
+          units: "120.0000000000",
+          by_hand: true,
+        },
+      ],
+    });
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(
+          overviewFixture({
+            accounts: [],
+            groups: [{ kind: "crypto", value: "0.00", lines: [unpriced] }],
+          }),
+        ),
+      ),
+    );
+    show([wallet], []);
+    const balance = (await cells())[1]!;
+    expect(
+      await within(balance).findByText("Holds coins with no price yet"),
+    ).toHaveClass("text-sm", "text-text-muted");
+    expect(balance).not.toHaveTextContent("No coins yet");
+  });
+
   test("with no coins says so, never a zero or a blank", async () => {
     worth([{ account_id: "w1", value: "0.00" }]);
     show([wallet], []);
@@ -1570,6 +1617,35 @@ describe("a crypto wallet's row", () => {
     ).toHaveAttribute("href", "/children/c-1");
   });
 
+  test("a child's wallet whose child isn't listed reads their own page, unlinked; a placeholder while the children load", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          {
+            key: "navigation.enabled_pages",
+            is_set: true,
+            value: ["home", "investments", "children"],
+          },
+        ]),
+      ),
+      http.get("/api/v1/household/children", async () => {
+        await held;
+        return HttpResponse.json({ enabled: true, children: [] });
+      }),
+    );
+    show([{ ...wallet, owner_child_id: "c-gone" }], []);
+    const status = (await cells())[2]!;
+    expect(status.querySelector(".animate-pulse")).not.toBeNull();
+    expect(status).not.toHaveTextContent("'s page");
+    release();
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Coins recorded on their own page"),
+    );
+    expect(within(status).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   test("while Investments is off, says where to turn it on, and asks for no figures", async () => {
     let asked = false;
     server.use(
@@ -1607,10 +1683,12 @@ describe("a crypto wallet's row", () => {
       "cell",
     );
     expect(status).toHaveTextContent(
-      "Turn on Investments in Admin → Pages to record its coins",
+      "Turn on Investments under Menu entries in Admin → General to record its coins",
     );
-    expect(within(status!).queryByRole("link")).not.toBeInTheDocument();
-    expect(balance).toHaveTextContent("");
+    expect(
+      within(status!).getByRole("link", { name: "Admin → General" }),
+    ).toHaveAttribute("href", "/admin/general");
+    expect(balance!.textContent).toBe("");
     await new Promise((r) => setTimeout(r, 50));
     expect(asked).toBe(false);
   });

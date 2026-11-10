@@ -13,10 +13,10 @@ import { Button, Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
-import { Sensitive } from "@/shared/ui/Sensitive";
+import { Sensitive, SensitiveFigure } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useLocale } from "@/features/household/useLocale";
-import { useActiveChildren } from "@/features/children/api";
+import { useActiveChildren, useChildName } from "@/features/children/api";
 import {
   useAccountInvestments,
   useAccountWorth,
@@ -387,9 +387,14 @@ function WalletWorth({
     );
   const held = investments?.value(a.id);
   if (!investments || !held || sign(held) <= 0)
+    // Coins no price has reached are worth nothing in the figures, yet held: never "No coins".
     return (
       <span className="whitespace-nowrap text-sm text-text-muted">
-        {t("accounts.wallet.empty")}
+        {t(
+          investments?.unpriced(a.id)
+            ? "accounts.wallet.unpriced"
+            : "accounts.wallet.empty",
+        )}
       </span>
     );
   return (
@@ -397,13 +402,7 @@ function WalletWorth({
       <Trans
         i18nKey="accounts.investments"
         values={{ amount: formatMoney(held, investments.currency, locale) }}
-        components={{
-          amount: (
-            <span className="font-semibold tabular-nums">
-              <Sensitive>{null}</Sensitive>
-            </span>
-          ),
-        }}
+        components={{ amount: <SensitiveFigure /> }}
       />
     </span>
   );
@@ -462,31 +461,48 @@ const BADGE_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 /**
  * Where a crypto wallet's coins are recorded: Investments, or the child's own page for a
  * wallet in their name. No "updated" time: nothing about it is set here. While Investments is
- * off, what turns it on (plain text: Admin → Pages is a setting, not a page of its own).
+ * off, where it is turned on: Menu entries, on Admin → General.
  */
 function WalletStatus({ account }: { account: Account }) {
   const { t } = useTranslation();
   const on = useInvestmentsPageOn();
-  const child = useActiveChildren().find(
-    (c) => c.id === account.owner_child_id,
-  );
+  const child = useChildName(account.owner_child_id);
   if (!on)
     return (
       <span className="text-xs text-text-muted">
-        {t("accounts.wallet.statusOff")}
+        {linkSentence(t("accounts.wallet.statusOff"), (label) => (
+          <AppLink to="/admin/general" className="link">
+            {label}
+          </AppLink>
+        ))}
       </span>
     );
-  const to = account.owner_child_id
-    ? `/children/${account.owner_child_id}`
-    : "/investments";
+  if (account.owner_child_id) {
+    // Never "'s page": a placeholder while the name is read, then plain words if the child
+    // isn't listed (children turned off, say), with no link to a page that won't show.
+    if (child.pending) return <Skeleton className="h-3 w-40" />;
+    if (!child.name)
+      return (
+        <span className="text-xs text-text-muted">
+          {t("accounts.wallet.statusChildUnknown")}
+        </span>
+      );
+  }
   return (
     <span className="text-xs text-text-muted">
       {linkSentence(
         account.owner_child_id
-          ? t("accounts.wallet.statusChild", { name: child?.name ?? "" })
+          ? t("accounts.wallet.statusChild", { name: child.name })
           : t("accounts.wallet.status"),
         (label) => (
-          <AppLink to={to} className="link">
+          <AppLink
+            to={
+              account.owner_child_id
+                ? `/children/${account.owner_child_id}`
+                : "/investments"
+            }
+            className="link"
+          >
             {label}
           </AppLink>
         ),
