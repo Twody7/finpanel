@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cachedLogoShape, loadLogoShape, type LogoShape } from "./logoShape";
+import { Boxes } from "lucide-react";
 import {
   GroupLogo,
+  IconBadge,
   InstrumentLogo,
   logoLetter,
   logoTone,
@@ -54,7 +57,9 @@ test("no logo: the letter badge alone, and no request", () => {
   expect(letter).toHaveAttribute("aria-hidden", "true");
   // A tint with the body text on it, never a solid fill.
   expect(letter.parentElement!.className).toMatch(/bg-chart-\d\/20/);
-  expect(letter.nextElementSibling!.className).toMatch(/ring-chart-\d\/50/);
+  // One flat badge: no ring, and nothing drawn over it.
+  expect(letter.parentElement!.className).not.toMatch(/ring/);
+  expect(letter.nextElementSibling).toBe(null);
   expect(letter.parentElement).toHaveClass("size-8", "rounded-full");
 });
 
@@ -156,7 +161,7 @@ test("the large logo is 40px, for the donut's centre", () => {
   expect(screen.getByText("G")).toHaveClass("text-base");
 });
 
-test("Altcoins and Other have neutral marks of their own, silent for screen readers", () => {
+test("Altcoins and Other have neutral marks of their own, with no ring, silent for screen readers", () => {
   const { container } = render(
     <>
       <GroupLogo group="altcoins" size="xs" />
@@ -165,12 +170,152 @@ test("Altcoins and Other have neutral marks of their own, silent for screen read
   );
   const [altcoins, other] = [...container.children];
   expect(altcoins).toHaveAttribute("aria-hidden", "true");
-  expect(altcoins).toHaveClass(
-    "size-5",
-    "bg-surface-subtle",
-    "text-text-muted",
-  );
+  expect(altcoins).toHaveClass("size-5", "bg-border", "text-text-muted");
+  expect(altcoins!.className).not.toMatch(/ring/);
   expect(altcoins!.querySelector("svg")).toHaveClass("lucide-coins", "h-3");
   expect(other).toHaveClass("size-10");
   expect(other!.querySelector("svg")).toHaveClass("lucide-layers", "h-5");
+});
+
+test("an icon badge takes its slice's tint with the body text, or is neutral", () => {
+  const { container } = render(
+    <>
+      <IconBadge icon={Boxes} tint="bg-chart-1/20" size="xs" />
+      <IconBadge icon={Boxes} size="lg" />
+    </>,
+  );
+  const [tinted, neutral] = [...container.children];
+  expect(tinted).toHaveClass(
+    "size-5",
+    "rounded-full",
+    "bg-chart-1/20",
+    "text-text",
+  );
+  expect(tinted!.querySelector("svg")).toHaveClass("h-3", "w-3");
+  expect(neutral).toHaveClass("size-10", "bg-border", "text-text-muted");
+  expect(neutral!.querySelector("svg")).toHaveClass("h-5", "w-5");
+  for (const badge of [tinted, neutral])
+    expect(badge!.className).not.toMatch(/ring/);
+});
+
+describe("the logo's edge (charts UX spec §1)", () => {
+  const listing = (id: string) => ({
+    id,
+    symbol: "GIX",
+    name: "Global Index Fund",
+    has_logo: true,
+  });
+  const shaped = (shape: Omit<LogoShape, "src">) => {
+    const of = (url: string) => ({
+      ...shape,
+      src: `data:image/png;base64,${url}`,
+    });
+    vi.mocked(cachedLogoShape).mockImplementation(of);
+    vi.mocked(loadLogoShape).mockImplementation(async (url) => of(url));
+  };
+  afterEach(() => {
+    const stored = (url: string) => ({
+      kind: "mark" as const,
+      light: false,
+      src: url,
+    });
+    vi.mocked(cachedLogoShape).mockImplementation(stored);
+    vi.mocked(loadLogoShape).mockImplementation(async (url) => stored(url));
+  });
+
+  test("the tint shows only while the letter does; once loaded, no tint and no ring", () => {
+    const { container } = render(
+      <InstrumentLogo instrument={listing("i-edge-1")} size="md" />,
+    );
+    const circle = container.firstElementChild!;
+    expect(circle.className).toMatch(/bg-chart-\d\/20/);
+    fireEvent.load(container.querySelector("img")!);
+    expect(circle.className).not.toMatch(/bg-chart/);
+    // Nothing is drawn over the image: the letter, then the image, and no ring span.
+    expect(circle.children).toHaveLength(2);
+    expect(circle.lastElementChild!.tagName).toBe("IMG");
+    expect(container.innerHTML).not.toMatch(/ring-inset/);
+  });
+
+  test("a mark (and the stored file, when it couldn't be read) sits padded on a light plate, with a hairline in the light theme", () => {
+    const { container } = render(
+      <InstrumentLogo instrument={listing("i-edge-2")} size="md" />,
+    );
+    const img = container.querySelector("img")!;
+    expect(img).toHaveAttribute(
+      "src",
+      "/api/v1/investments/instruments/i-edge-2/logo",
+    );
+    expect(img).toHaveClass(
+      "object-contain",
+      "p-[5px]",
+      "bg-surface",
+      "dark:bg-text",
+    );
+    fireEvent.load(img);
+    expect(container.firstElementChild).toHaveClass(
+      "ring-1",
+      "ring-border-strong",
+      "dark:ring-0",
+    );
+  });
+
+  test("a logo that fills its file fills the circle: no plate, no padding, no hairline", () => {
+    shaped({ kind: "full", light: false });
+    const { container } = render(
+      <InstrumentLogo instrument={listing("i-edge-3")} size="lg" />,
+    );
+    const img = container.querySelector("img")!;
+    expect(img.getAttribute("src")).toMatch(/^data:image\/png/);
+    expect(img).toHaveClass("object-cover", "size-full");
+    expect(img.className).not.toMatch(/bg-|p-/);
+    fireEvent.load(img);
+    expect(container.firstElementChild!.className).not.toMatch(/ring/);
+  });
+
+  test("a white full logo keeps the light theme's hairline; a white mark sits on navy without one", () => {
+    shaped({ kind: "full", light: true });
+    const full = render(
+      <InstrumentLogo instrument={listing("i-edge-4")} size="sm" />,
+    );
+    fireEvent.load(full.container.querySelector("img")!);
+    expect(full.container.firstElementChild).toHaveClass(
+      "ring-1",
+      "dark:ring-0",
+    );
+    full.unmount();
+
+    shaped({ kind: "mark", light: true });
+    const mark = render(
+      <InstrumentLogo instrument={listing("i-edge-5")} size="xs" />,
+    );
+    const img = mark.container.querySelector("img")!;
+    expect(img).toHaveClass("bg-brand-navy", "p-[3px]");
+    fireEvent.load(img);
+    expect(mark.container.firstElementChild!.className).not.toMatch(/ring/);
+  });
+
+  test("the shape is worked out first: until then, the letter alone", async () => {
+    vi.mocked(cachedLogoShape).mockReturnValue(undefined);
+    let resolve: (s: LogoShape) => void = () => {};
+    vi.mocked(loadLogoShape).mockReturnValue(
+      new Promise<LogoShape>((r) => {
+        resolve = r;
+      }),
+    );
+    const { container } = render(
+      <InstrumentLogo instrument={listing("i-edge-6")} size="md" />,
+    );
+    expect(container.querySelector("img")).toBe(null);
+    expect(loadLogoShape).toHaveBeenCalledWith(
+      "/api/v1/investments/instruments/i-edge-6/logo",
+    );
+    resolve({ kind: "full", light: false, src: "data:image/png;base64,AA" });
+    await waitFor(() =>
+      expect(container.querySelector("img")).toHaveAttribute(
+        "src",
+        "data:image/png;base64,AA",
+      ),
+    );
+  });
 });

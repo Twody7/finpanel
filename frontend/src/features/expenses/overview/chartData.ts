@@ -344,9 +344,10 @@ function compactMoney(locale: string, currency: string) {
     const parts = unit
       ? scaled.formatToParts(`${v}e-${unit.exp}` as never)
       : whole.formatToParts(v as never);
-    const last = parts.findLastIndex(
-      (p) => p.type === "integer" || p.type === "fraction",
-    );
+    let last = -1;
+    parts.forEach((p, i) => {
+      if (p.type === "integer" || p.type === "fraction") last = i;
+    });
     return parts
       .map((p, i) =>
         p.type === "minusSign"

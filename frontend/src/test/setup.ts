@@ -46,3 +46,20 @@ if (typeof window.matchMedia !== "function") {
       dispatchEvent: () => false,
     }) as MediaQueryList;
 }
+
+// jsdom decodes no image and has no canvas: every logo is the stored file as a mark, at once.
+// InstrumentLogo.test.tsx sets other shapes through these mocks.
+vi.mock("@/features/investments/logoShape", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/features/investments/logoShape")>();
+  const asStored = (url: string) => ({
+    kind: "mark" as const,
+    light: false,
+    src: url,
+  });
+  return {
+    ...actual,
+    cachedLogoShape: vi.fn(asStored),
+    loadLogoShape: vi.fn(async (url: string) => asStored(url)),
+  };
+});
