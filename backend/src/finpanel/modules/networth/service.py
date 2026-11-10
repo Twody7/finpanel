@@ -113,7 +113,11 @@ async def items_with_values(
 ) -> list[tuple[NetWorthItem, list[tuple[date, Decimal]]]]:
     """Every item with its values oldest first, for the figures."""
     items = list(
-        await session.scalars(select(NetWorthItem).where(NetWorthItem.household_id == household_id))
+        await session.scalars(
+            select(NetWorthItem)
+            .where(NetWorthItem.household_id == household_id)
+            .order_by(NetWorthItem.name, NetWorthItem.id)
+        )
     )
     by_item: dict[uuid.UUID, list[tuple[date, Decimal]]] = {i.id: [] for i in items}
     if items:
