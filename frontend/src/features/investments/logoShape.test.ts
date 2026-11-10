@@ -86,3 +86,95 @@ test("faint pixels (alpha 16 or less) are not part of the logo; an empty file ha
   expect(opaqueBox(faint, SIZE, SIZE)).toBe(null);
   expect(classify(faint, SIZE, SIZE)).toBe(null);
 });
+
+describe("analyse and its cache, on a stubbed image and canvas", () => {
+  // The setup file mocks the loaders for every other test (jsdom decodes nothing): these
+  // read the real ones.
+  type Real = typeof import("./logoShape");
+  const real = () => vi.importActual<Real>("./logoShape");
+
+  let pixels: Uint8ClampedArray;
+  let decodes: number;
+  let decodeFails: boolean;
+
+  beforeEach(() => {
+    decodes = 0;
+    decodeFails = false;
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        naturalWidth = SIZE;
+        naturalHeight = SIZE;
+        decode() {
+          decodes++;
+          return decodeFails
+            ? Promise.reject(new Error("cannot decode"))
+            : Promise.resolve();
+        }
+      },
+    );
+    const create = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(
+      (tag: string, options?: ElementCreationOptions) => {
+        if (tag !== "canvas") return create(tag, options);
+        const context = {
+          drawImage: vi.fn(),
+          getImageData: () => ({ data: pixels }),
+          imageSmoothingEnabled: false,
+          imageSmoothingQuality: "low",
+        };
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => context,
+          toDataURL: () => "data:image/png;base64,REDRAWN",
+        } as unknown as HTMLCanvasElement;
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("a full square is full, redrawn", async () => {
+    pixels = image(() => BLUE);
+    expect(await (await real()).analyse("/logo/full")).toEqual({
+      kind: "full",
+      light: false,
+      src: "data:image/png;base64,REDRAWN",
+    });
+  });
+
+  test("a mark on a transparent ground is a mark, redrawn", async () => {
+    pixels = image((x, y) =>
+      (x >= 28 && x < 36) || (y >= 28 && y < 36) ? BLACK : null,
+    );
+    expect(await (await real()).analyse("/logo/mark")).toMatchObject({
+      kind: "mark",
+      src: "data:image/png;base64,REDRAWN",
+    });
+  });
+
+  test("a logo worked out is kept; one that couldn't be decoded is asked again", async () => {
+    const { loadLogoShape, cachedLogoShape, analyse } = await real();
+    decodeFails = true;
+    expect(await analyse("/logo/broken")).toBeNull();
+    // Shown as the stored file meanwhile, and not kept: the next badge tries again.
+    expect(await loadLogoShape("/logo/broken")).toEqual({
+      kind: "mark",
+      light: false,
+      src: "/logo/broken",
+    });
+    expect(cachedLogoShape("/logo/broken")).toBeUndefined();
+    decodeFails = false;
+    pixels = image(() => BLUE);
+    expect((await loadLogoShape("/logo/broken")).kind).toBe("full");
+    expect(cachedLogoShape("/logo/broken")?.kind).toBe("full");
+    const before = decodes;
+    await loadLogoShape("/logo/broken");
+    expect(decodes).toBe(before);
+  });
+});

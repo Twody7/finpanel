@@ -108,15 +108,26 @@ const pending = new Map<string, Promise<LogoShape>>();
 export const cachedLogoShape = (url: string): LogoShape | undefined =>
   shapes.get(url);
 
-/** Works out a logo's shape, once per URL per session. Never rejects. */
+/** The stored file as a mark: always legible. */
+const asStored = (url: string): LogoShape => ({
+  kind: "mark",
+  light: false,
+  src: url,
+});
+
+/**
+ * Works out a logo's shape, once per URL per session. Never rejects. One that couldn't be
+ * worked out is the stored file as a mark, and isn't kept: the next badge tries again.
+ */
 export function loadLogoShape(url: string): Promise<LogoShape> {
   const known = shapes.get(url);
   if (known) return Promise.resolve(known);
   let loading = pending.get(url);
   if (!loading) {
     loading = analyse(url).then((shape) => {
-      shapes.set(url, shape);
       pending.delete(url);
+      if (!shape) return asStored(url);
+      shapes.set(url, shape);
       return shape;
     });
     pending.set(url, loading);
@@ -128,16 +139,15 @@ export function loadLogoShape(url: string): Promise<LogoShape> {
  * Decodes the served file (same origin, so the canvas stays readable), classifies it on a
  * 64px canvas, and redraws it at 128px from the natural-size image: a full logo cropped to
  * its box less 3% a side and filling the square, a mark contained and centred in it. Where
- * the browser can't decode or read it, the stored file as a mark, which is always legible.
+ * the browser can't decode or read it, or it shows nothing, null. Never rejects.
  */
-async function analyse(url: string): Promise<LogoShape> {
-  const fallback: LogoShape = { kind: "mark", light: false, src: url };
+export async function analyse(url: string): Promise<LogoShape | null> {
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
     const { naturalWidth: nw, naturalHeight: nh } = image;
-    if (!nw || !nh) return fallback;
+    if (!nw || !nh) return null;
 
     // Read at 64px, keeping the aspect: `scale` maps the probe back to the file's pixels.
     const scale = PROBE / Math.max(nw, nh);
@@ -145,14 +155,14 @@ async function analyse(url: string): Promise<LogoShape> {
     probe.width = Math.max(1, Math.round(nw * scale));
     probe.height = Math.max(1, Math.round(nh * scale));
     const read = probe.getContext("2d", { willReadFrequently: true });
-    if (!read) return fallback;
+    if (!read) return null;
     read.drawImage(image, 0, 0, probe.width, probe.height);
     const found = classify(
       read.getImageData(0, 0, probe.width, probe.height).data,
       probe.width,
       probe.height,
     );
-    if (!found) return fallback;
+    if (!found) return null;
 
     const sx = nw / probe.width;
     const sy = nh / probe.height;
@@ -166,7 +176,7 @@ async function analyse(url: string): Promise<LogoShape> {
     out.width = OUT;
     out.height = OUT;
     const draw = out.getContext("2d");
-    if (!draw) return fallback;
+    if (!draw) return null;
     draw.imageSmoothingEnabled = true;
     draw.imageSmoothingQuality = "high";
     if (found.kind === "full") {
@@ -205,6 +215,6 @@ async function analyse(url: string): Promise<LogoShape> {
       src: out.toDataURL("image/png"),
     };
   } catch {
-    return fallback;
+    return null;
   }
 }
