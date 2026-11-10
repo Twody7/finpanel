@@ -32,12 +32,16 @@ const DOT_SLOT = 12;
 /** Past this distance from the right edge, the tooltip sits left of the pointer. */
 const TIP_ROOM = 200;
 const CARD_CLASS = `${CARD} ${CARD_PADDING} flex flex-col gap-4`;
-/** The plot's frame (24 + 240 + 40, or 24 + 288 + 40 from 1800px) while it loads. */
-const PLOT_SKELETON = "h-[304px] 3xl:h-[352px]";
+/** The plot's frame (24 + 240 + 40, or 24 + 168 + 40 from xl) while it loads. */
+const PLOT_SKELETON = "h-[304px] xl:h-[232px]";
 
-/** The plot's height: fixed whatever the data, taller on a very wide screen. */
+/**
+ * The plot's height: fixed whatever the data. From xl the card sits beside the figures and
+ * the row takes the taller of the two, so the plot is short enough for the card to match the
+ * figures' own height (about 310px) rather than stretch them into empty space.
+ */
 function usePlotHeight() {
-  return useMediaQuery("(min-width: 1800px)") ? 288 : 240;
+  return useMediaQuery("(min-width: 1280px)") ? 168 : 240;
 }
 
 const SERIES = [

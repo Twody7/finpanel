@@ -21,9 +21,11 @@ const BAND = `${CARD} overflow-hidden`;
 const GRID = "grid grid-cols-1 gap-px bg-border sm:grid-cols-2";
 const GRID_STACKED = `${GRID} xl:h-full xl:grid-cols-1 xl:grid-rows-2`;
 const CELL = "bg-surface p-4 sm:p-5 [container-type:inline-size]";
+/** Stacked beside History (from xl), a cell may be taller than its figure: centred in it. */
+const CELL_STACKED = `${CELL} xl:flex xl:flex-col xl:justify-center`;
 /**
  * Each cell decides by its own width: from 28rem the change lines sit right of the figure,
- * narrower under it. Top-aligned, whatever height the row gives the cell.
+ * narrower under it. Packed at the top of its block (the stacked cell centres the block).
  */
 const FIGURE =
   "grid content-start gap-1 [@container(min-width:28rem)]:grid-cols-[auto_1fr] [@container(min-width:28rem)]:gap-x-6";
@@ -69,6 +71,7 @@ export function NetWorthFigures({
           amount={netWorth.total}
           netWorth={netWorth}
           pick="total"
+          stacked={stacked}
           note={empty ? t("networth.kpi.nothing") : t("networth.kpi.totalNote")}
         />
         <Figure
@@ -76,6 +79,7 @@ export function NetWorthFigures({
           amount={netWorth.liquid}
           netWorth={netWorth}
           pick="liquid"
+          stacked={stacked}
           note={
             empty
               ? t("networth.kpi.nothing")
@@ -95,6 +99,7 @@ function Figure({
   amount,
   netWorth,
   pick,
+  stacked,
   note,
 }: {
   label: string;
@@ -102,13 +107,14 @@ function Figure({
   amount: string;
   netWorth: NetWorth;
   pick: "total" | "liquid";
+  stacked: boolean;
   note: string;
 }) {
   const locale = useLocale();
   const empty = !netWorth.has_data;
   const flash = useFlash(amount);
   return (
-    <div className={CELL}>
+    <div className={stacked ? CELL_STACKED : CELL}>
       <div className={FIGURE}>
         <dt className="col-span-full flex items-center gap-1 text-sm text-text-muted">
           {label}
