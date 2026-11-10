@@ -321,6 +321,7 @@ async def _checklist(
                 matched=_entry(entries.get(t.transaction_id)) if t.transaction_id else None,
                 can_record_balance=(
                     account.kind == "manual"
+                    and not banking.is_wallet(account)
                     and account.archived_at is None
                     and t.state in ("matched", "manual")
                     and t.balance_recorded_at is None

@@ -80,7 +80,8 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     product: Mapped[str | None] = mapped_column(String(140))
     display_name: Mapped[str] = mapped_column(String(DISPLAY_NAME_LENGTH), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    # broker_cash | exchange_cash | cash | other, for manual accounts only
+    # broker_cash | exchange_cash | crypto_wallet | cash | other, for manual accounts only. A
+    # crypto_wallet holds coins only and never has a balance (`service.is_wallet`).
     manual_kind: Mapped[str | None] = mapped_column(String(20))
     # Whether its entries show in Expenses (lists, counts, totals). Balances and net worth
     # count every account whatever this says. The monthly plan sets it when the account's
@@ -116,6 +117,17 @@ Index(
     unique=True,
     postgresql_where=Account.connection_id.is_not(None) & Account.provider_uid.is_not(None),
 )
+
+
+# A manual account that holds coins a person keeps themselves (a hardware or app wallet). It
+# never has a balance: created without one, every balance write refuses it, so it drops out of
+# every cash figure by construction; its coins count through investments. No plan role, never
+# in Expenses. Banking's service re-exports both names, which every other module uses.
+CRYPTO_WALLET = "crypto_wallet"
+
+
+def is_wallet(account: Account) -> bool:
+    return account.kind == "manual" and account.manual_kind == CRYPTO_WALLET
 
 
 class AccountBalance(UUIDPrimaryKeyMixin, TimestampMixin, Base):
