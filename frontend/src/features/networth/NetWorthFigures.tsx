@@ -1,8 +1,9 @@
 import { Fragment, useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
-import { shortDay } from "@/features/investments/units";
-import { sign } from "@/shared/decimal";
+import { Arrow } from "@/features/investments/ChangeFigure";
+import { formatPct, shortDay } from "@/features/investments/units";
+import { abs, compare, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { CARD } from "@/shared/ui/Card";
 import { InfoTip } from "@/shared/ui/InfoTip";
@@ -191,7 +192,10 @@ function ChangeLines({
   );
 }
 
-/** One change, "+€2,100.00 since 31 Oct": the page's lines and Home's one alike. */
+/**
+ * One change, "+€2,100.00 ▲ 0.5% since 31 Oct": the page's lines and Home's one alike. The
+ * amount and its % stay together; the line may wrap before "since …" on a narrow cell.
+ */
 export function ChangeLine({
   change,
   pick,
@@ -212,16 +216,57 @@ export function ChangeLine({
     day: shortDay(change.base_day, vocab),
   }).split(SLOT);
   return (
-    <span className="whitespace-nowrap text-text-muted">
-      {before}
-      <span className={`font-medium tabular-nums ${changeTone(amount)}`}>
-        <Sensitive>
-          {formatMoney(amount, currency, locale, {
-            signDisplay: "exceptZero",
-          })}
-        </Sensitive>
-      </span>
-      {after}
+    <span className="text-text-muted">
+      <span className="whitespace-nowrap">
+        {before}
+        <span className={`font-medium tabular-nums ${changeTone(amount)}`}>
+          <Sensitive>
+            {formatMoney(amount, currency, locale, {
+              signDisplay: "exceptZero",
+            })}
+          </Sensitive>
+        </span>
+        <ChangePct pct={change[`${pick}_pct`]} />
+      </span>{" "}
+      <span className="whitespace-nowrap">{after?.trimStart()}</span>
+    </span>
+  );
+}
+
+/**
+ * The change as a smaller "▲ 0.5%" in the colour of its own sign (the kit's tones, not
+ * Investments' red); the arrow carries the direction, a hidden word says it to a screen
+ * reader. Not blurred under Hide amounts: it gives no amount away. Nothing without a
+ * percentage (its base was zero or negative).
+ */
+function ChangePct({ pct }: { pct: string | null }) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (pct === null) return null;
+  // What is shown decides the direction: 0.04% shows as 0.0%, unchanged, not a green ▲.
+  const direction = compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
+  return (
+    <span
+      className={`ml-1.5 text-xs font-medium tabular-nums ${
+        direction > 0
+          ? "text-success"
+          : direction < 0
+            ? "text-text"
+            : "text-text-muted"
+      }`}
+    >
+      {" "}
+      <span className="sr-only">
+        {t(
+          direction > 0
+            ? "networth.change.up"
+            : direction < 0
+              ? "networth.change.down"
+              : "networth.change.flat",
+        )}
+      </span>{" "}
+      {direction !== 0 && <Arrow up={direction > 0} />}
+      {formatPct(abs(pct), locale, { decimals: 1 })}
     </span>
   );
 }

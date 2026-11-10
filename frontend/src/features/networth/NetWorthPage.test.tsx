@@ -82,24 +82,92 @@ test("both changes are signed amounts since their month end", async () => {
   renderPage();
   const total = await cellOf("Total");
   expect(
-    total.getByText(exactly("+€2,100.00 since 31 Oct")),
+    total.getByText(exactly("+€2,100.00 Up 0.5% since 31 Oct")),
   ).toBeInTheDocument();
   expect(
-    total.getByText(exactly("−€1,050.00 since 31 Dec")),
+    total.getByText(exactly("−€1,050.00 Down 0.3% since 31 Dec")),
   ).toBeInTheDocument();
   const liquid = await cellOf("Liquid");
   expect(
-    liquid.getByText(exactly("−€350.50 since 31 Oct")),
+    liquid.getByText(exactly("−€350.50 Down 0.4% since 31 Oct")),
   ).toBeInTheDocument();
-  expect(liquid.getByText(exactly("€0.00 since 31 Dec"))).toBeInTheDocument();
+  expect(
+    liquid.getByText(exactly("€0.00 Unchanged 0.0% since 31 Dec")),
+  ).toBeInTheDocument();
   // A rise is green; a fall keeps the body colour, its minus sign says it.
   expect(total.getByText("+€2,100.00").closest(".text-success")).not.toBeNull();
   expect(total.getByText("−€1,050.00").closest(".text-success")).toBeNull();
   expect(liquid.getByText("€0.00").closest(".text-text-muted")).not.toBeNull();
 });
 
+test("each change shows its percentage after the amount, in the amount's own tone", async () => {
+  serve();
+  renderPage();
+  const total = await cellOf("Total");
+  // ▲ 0.51 rounds to 0.5%; the arrow carries the direction, the words are for a screen reader.
+  const rise = total.getByText("0.5%");
+  expect(rise.closest(".text-success")).not.toBeNull();
+  expect(rise.closest("span.text-danger")).toBeNull();
+  const line = rise.closest("span.whitespace-nowrap")!.parentElement!;
+  expect(line.textContent).toMatch(/^\+€2,100\.00 Up 0\.5% since 31 Oct$/);
+  expect(within(line).getByText("Up")).toHaveClass("sr-only");
+  // A fall: the body colour (not investments' red), a downward arrow, the sign dropped.
+  const fall = total.getByText("0.3%");
+  expect(fall.closest(".text-text")).not.toBeNull();
+  expect(fall.closest(".text-danger")).toBeNull();
+  expect(within(fall.parentElement!).getByText("Down")).toBeInTheDocument();
+  // Zero is muted, with no arrow.
+  const liquid = await cellOf("Liquid");
+  const flat = liquid.getByText("0.0%");
+  expect(flat.closest(".text-text-muted")).not.toBeNull();
+  expect(flat.parentElement!.querySelector("svg")).toBeNull();
+  expect(liquid.getByText("0.4%")).toBeInTheDocument();
+});
+
+test("a change with no percentage shows none", async () => {
+  serve({
+    netWorth: netWorthFixture({
+      since_month_end: {
+        base_day: "2026-10-31",
+        total: "2100.0000",
+        liquid: "10.0000",
+        total_pct: "0.51",
+        liquid_pct: null,
+      },
+      since_year_end: null,
+    }),
+  });
+  renderPage();
+  const liquid = await cellOf("Liquid");
+  expect(liquid.getByText("+€10.00")).toBeInTheDocument();
+  expect(liquid.queryByText(/%/)).not.toBeInTheDocument();
+});
+
+test("Hide amounts blurs the amounts and keeps the percentages", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    serve();
+    renderPage();
+    const total = await cellOf("Total");
+    expect(total.getByText("+€2,100.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(total.getByText("0.5%")).not.toHaveAttribute("aria-hidden");
+    expect(total.getByText("0.5%").closest("[aria-hidden=true]")).toBeNull();
+  } finally {
+    localStorage.clear();
+  }
+});
+
 test("in January both changes compare with 31 December: one line", async () => {
-  const base = { base_day: "2025-12-31", total: "500.0000", liquid: "20.0000" };
+  const base = {
+    base_day: "2025-12-31",
+    total: "500.0000",
+    liquid: "20.0000",
+    total_pct: "0.12",
+    liquid_pct: "0.02",
+  };
   serve({
     netWorth: netWorthFixture({
       as_of: "2026-01-12",

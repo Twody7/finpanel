@@ -3312,6 +3312,9 @@
     },
     "change": {
       "since": "{{amount}} since {{day}}",
+      "up": "Up",
+      "down": "Down",
+      "flat": "Unchanged",
       "from": "Changes from {{day}}"
     },
     "leftOut": {

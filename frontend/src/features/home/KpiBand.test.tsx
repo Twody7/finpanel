@@ -134,9 +134,13 @@ describe("the Net worth cell", () => {
     const defs = within(c).getAllByRole("definition");
     expect(defs.map((d) => d.textContent)).toEqual([
       "€412,345.67",
-      "+€2,100.00 since 31 Oct",
+      "+€2,100.00 Up 0.5% since 31 Oct",
       "€98,765.43",
     ]);
+    // The % takes its own sign's tone, as the amount does.
+    expect(
+      within(c).getByText("0.5%").closest("span.text-success"),
+    ).not.toBeNull();
     // The rise is green; the words around it stay muted.
     expect(
       within(c).getByText("+€2,100.00").closest("span.text-success"),
@@ -151,6 +155,8 @@ describe("the Net worth cell", () => {
           base_day: "2026-10-31",
           total: "-75.5000",
           liquid: "0.0000",
+          total_pct: "-0.12",
+          liquid_pct: null,
         },
       }),
     );
@@ -164,6 +170,8 @@ describe("the Net worth cell", () => {
           base_day: "2026-10-31",
           total: "0.0000",
           liquid: "0.0000",
+          total_pct: "0.00",
+          liquid_pct: "0.00",
         },
       }),
     );
@@ -220,6 +228,17 @@ describe("the Net worth cell", () => {
     expect(within(c).getAllByRole("term")[0]).toContainElement(tip);
     expect(c).toHaveTextContent(/No exchange rate:/);
     expect(c).toHaveTextContent(/Beach hut \(THB\)/);
+  });
+
+  test("Hide amounts keeps the percentage visible", () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    try {
+      const { container } = band(1);
+      const pct = within(cell(container)).getByText("0.5%");
+      expect(pct.closest("[aria-hidden=true]")).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
   });
 
   test("Hide amounts blurs the Total, its change and Liquid", () => {

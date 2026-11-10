@@ -79,7 +79,7 @@ The **Net worth** page adds up what the household has, in your household's curre
 - **Liquid**: the cash in every account (bank and manual accounts, cash at a broker or on an exchange included), your investments, and the things you own that count as liquid.
 - **Total**: Liquid, plus everything else you own, minus your debts.
 
-Each figure shows how it changed since the last month end and since 31 December. Home leads with the Total, with Liquid beneath it.
+Each figure shows how it changed since the last month end and since 31 December, as an amount and as a percentage of where it stood then (no percentage when it stood at zero or below). Hide amounts blurs the amounts and leaves the percentages. Home leads with the Total, with Liquid beneath it.
 
 **Things you own and owe** holds what no bank tracks: a home, a car, a loan, a mortgage.
 
