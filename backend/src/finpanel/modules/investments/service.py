@@ -85,6 +85,12 @@ ZERO = Decimal(0)
 INSTRUMENT_NOT_FOUND = "Instrument not found"
 
 
+def today() -> date:
+    """The UTC day other modules (net worth) judge "not in the future" by: `valuation.today`,
+    called each time so a test patching it there takes effect."""
+    return valuation.today()
+
+
 def now() -> datetime:
     """When staleness is judged from. Tests patch this."""
     return datetime.now(UTC)
