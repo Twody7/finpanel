@@ -56,7 +56,7 @@ const isWeekday = (v: unknown): v is Weekday => WEEKDAYS.includes(v as Weekday);
  * Turns a scheduler trigger into a sentence. The shapes come straight from APScheduler's
  * descriptors - `{trigger: "interval", hours: 1}`, `{trigger: "cron", hour: 3, minute: 0}`
  * (or a minute alone, every hour),
- * optionally with one `day_of_week`, and `{trigger: "date", run_date}` for a one-off run - plus
+ * optionally with one `day_of_week` or one day of the month (`day`), and `{trigger: "date", run_date}` for a one-off run - plus
  * `{trigger: "off"}` for a settings-driven job that is switched off (or, per `OFF_LABEL`, has
  * nothing to do yet). Scheduler times are UTC, and say so. Anything else (a day range such as
  * "mon-fri", say) is shown as it is rather than guessed at. `locale` is the household's
@@ -92,7 +92,13 @@ function triggerLabel(
     if (hour !== undefined) {
       const minute = num("minute") ?? 0;
       const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-      if (spec.day_of_week === undefined) return t("jobs.dailyAt", { time });
+      const dayOfMonth = num("day");
+      if (spec.day === undefined && spec.day_of_week === undefined) {
+        return t("jobs.dailyAt", { time });
+      }
+      if (dayOfMonth !== undefined && spec.day_of_week === undefined) {
+        return t("jobs.monthlyAt", { day: dayOfMonth, time });
+      }
       if (isWeekday(spec.day_of_week)) {
         return t("jobs.weeklyAt", {
           day: t(`jobs.weekdays.${spec.day_of_week}`),

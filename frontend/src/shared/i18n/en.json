@@ -835,6 +835,8 @@
       "coingecko": "CoinGecko API key (optional)",
       "fetch_logos": "Fetch logos for your holdings",
       "fetch_logos_hint": "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
+      "fetch_sectors": "Look up sectors for your holdings",
+      "fetch_sectors_hint": "About once a month, finpanel asks Yahoo Finance which sector each stock is in and how each fund spreads across sectors, by the listing's symbol only.",
       "alpha_vantage": "Alpha Vantage API key (optional)"
     },
     "groups": {
@@ -1547,6 +1549,7 @@
     "dailyAt": "Daily at {{time}} UTC",
     "hourlyAt": "Every hour at :{{minute}}",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "monthlyAt": "Monthly, on day {{day}} at {{time}} UTC",
     "onceAt": "Once, {{when}} UTC",
     "weekdays": {
       "mon": "Monday",

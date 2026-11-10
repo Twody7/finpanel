@@ -178,3 +178,35 @@ test("a switch says what it does when its copy has a hint, and announces it", ()
     "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
   );
 });
+
+test("the sector lookups' switch says what it asks Yahoo Finance, and by what", () => {
+  render(
+    <TestProviders>
+      <SettingField
+        item={{
+          key: "investments.fetch_sectors",
+          type: "boolean",
+          is_secret: false,
+          group: "pricing",
+          label_key: "settings.pricing.fetch_sectors",
+          is_set: false,
+          hint: null,
+          value: true,
+        }}
+        draft={undefined}
+        replacing={false}
+        onDraft={() => {}}
+        onReplace={() => {}}
+        onCancelReplace={() => {}}
+        onClear={() => {}}
+      />
+    </TestProviders>,
+  );
+  const control = screen.getByRole("switch", {
+    name: "Look up sectors for your holdings",
+  });
+  expect(control).toBeChecked();
+  expect(control).toHaveAccessibleDescription(
+    "About once a month, finpanel asks Yahoo Finance which sector each stock is in and how each fund spreads across sectors, by the listing's symbol only.",
+  );
+});
