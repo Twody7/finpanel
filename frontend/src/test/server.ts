@@ -189,6 +189,7 @@ export const handlers = [
   http.get("/api/v1/networth", () => HttpResponse.json(emptyNetWorth())),
   http.get("/api/v1/networth/history", () => HttpResponse.json([])),
   http.get("/api/v1/networth/items", () => HttpResponse.json([])),
+  http.get("/api/v1/networth/items/:id/values", () => HttpResponse.json([])),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

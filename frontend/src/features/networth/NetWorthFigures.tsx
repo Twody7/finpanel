@@ -10,6 +10,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import type { NetWorth, NetWorthChange } from "./api";
 import { monthEnd } from "./history";
+import { useFlash } from "./items";
 
 const BAND = `${CARD} overflow-hidden`;
 /**
@@ -105,6 +106,7 @@ function Figure({
 }) {
   const locale = useLocale();
   const empty = !netWorth.has_data;
+  const flash = useFlash(amount);
   return (
     <div className={CELL}>
       <div className={FIGURE}>
@@ -118,7 +120,11 @@ function Figure({
           ) : (
             // A figure below zero is red, as Home shows a negative balance; its minus sign
             // says it too.
-            <span className={sign(amount) < 0 ? "text-danger" : ""}>
+            <span
+              // Remounted on each new figure (a thing saved), so the highlight runs once.
+              key={flash.key}
+              className={`rounded-sm ${flash.className} ${sign(amount) < 0 ? "text-danger" : ""}`}
+            >
               <Sensitive>
                 {formatMoney(amount, netWorth.currency, locale)}
               </Sensitive>

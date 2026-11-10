@@ -279,3 +279,40 @@ test("a first load that fails says why in place of the figures", async () => {
     screen.queryByRole("region", { name: "Net worth figures" }),
   ).not.toBeInTheDocument();
 });
+
+test("the things owned and owed come after the split, their ⓘ from the figures' left out", async () => {
+  serve({
+    netWorth: netWorthFixture({
+      left_out: [{ name: "Beach hut", currency: "THB" }],
+    }),
+    items: [
+      itemFixture(),
+      itemFixture({ id: "item-hut", name: "Beach hut", currency: "THB" }),
+    ],
+  });
+  renderPage();
+  const items = await screen.findByRole("region", {
+    name: "Things you own and owe",
+  });
+  const split = await screen.findByRole("region", { name: "Split" });
+  // In the page's order: the split, then the things owned and owed.
+  expect(
+    split.compareDocumentPosition(items) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const hut = within(
+    (await within(items).findByText("Beach hut", { selector: "li *" })).closest(
+      "li",
+    )!,
+  );
+  expect(hut.getByRole("button", { name: "Not counted" })).toBeInTheDocument();
+});
+
+test("an empty household still offers to add things owned and owed", async () => {
+  serve({ netWorth: emptyNetWorth(), history: [], items: [] });
+  renderPage();
+  const items = within(
+    await screen.findByRole("region", { name: "Things you own and owe" }),
+  );
+  expect(await items.findByText("Nothing added yet")).toBeInTheDocument();
+  expect(items.getByRole("button", { name: "Add" })).toBeInTheDocument();
+});

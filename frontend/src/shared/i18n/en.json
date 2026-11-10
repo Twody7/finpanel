@@ -3317,7 +3317,8 @@
       "head": "No exchange rate:",
       "line": "{{name}} ({{currency}})",
       "more": "+{{count}} more",
-      "tail": "Not counted"
+      "tail": "Not counted",
+      "item": "No exchange rate · not counted"
     },
     "history": {
       "title": "History",
@@ -3338,6 +3339,87 @@
       "owned": "Things you own",
       "debts": "Debts",
       "sliceTitle": "{{name}} · {{pct}}"
+    },
+    "items": {
+      "title": "Things you own and owe",
+      "add": "Add",
+      "groupOwned": "You own",
+      "groupOwed": "You owe",
+      "col": {
+        "name": "Name",
+        "kind": "Kind",
+        "updated": "Updated",
+        "value": "Value",
+        "actions": "Actions"
+      },
+      "liquid": "Liquid",
+      "updateValue": "Update value",
+      "updateAmount": "Update amount",
+      "updateValueOf": "Update value of {{name}}",
+      "updateAmountOf": "Update amount of {{name}}",
+      "more": "More for {{name}}",
+      "edit": "Edit",
+      "history": "History of values",
+      "delete": "Delete",
+      "emptyTitle": "Nothing added yet",
+      "emptyBody": "A home, a car, a loan: what no bank tracks.",
+      "loadError": "Couldn't load them. {{error}}",
+      "retry": "Try again",
+      "added": "{{name}} added",
+      "updated": "{{name}} updated",
+      "deleted": "{{name}} deleted"
+    },
+    "kind": {
+      "property": "Property",
+      "vehicle": "Vehicle",
+      "other_asset": "Other",
+      "mortgage": "Mortgage",
+      "loan": "Loan",
+      "other_debt": "Other"
+    },
+    "form": {
+      "addTitle": "Add",
+      "editTitle": "Edit {{name}}",
+      "type": "Type",
+      "owned": "You own",
+      "owed": "You owe",
+      "kind": "Kind",
+      "name": "Name",
+      "ownedSince": "Owned since",
+      "owedSince": "Owed since",
+      "value": "Value",
+      "amountOwed": "Amount owed",
+      "currency": "Currency",
+      "valueHint": "On the date above.",
+      "liquid": "Counts as liquid",
+      "liquidHint": "Quick to sell · added to Liquid",
+      "add": "Add",
+      "save": "Save",
+      "cancel": "Cancel",
+      "nameRequired": "Give it a name.",
+      "dateMax": "Pick a date up to today.",
+      "amountInvalid": "Enter an amount, 0 or more."
+    },
+    "update": {
+      "title": "Update {{name}}",
+      "date": "Date",
+      "last": "Last: {{amount}} · {{day}}",
+      "replaces": "Replaces {{amount}} of {{day}}",
+      "submit": "Update"
+    },
+    "values": {
+      "title": "{{name}}: values",
+      "start": "Start",
+      "editOf": "Edit value of {{day}}",
+      "deleteOf": "Delete value of {{day}}",
+      "confirm": "Delete this value?",
+      "taken": "{{day}} already has a value.",
+      "close": "Close"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "body": "It and its values leave every month, closed ones included.",
+      "confirm": "Delete"
     }
   }
 }

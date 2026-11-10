@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -7,6 +6,7 @@ import { CardRow } from "@/shared/ui/Card";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { useItems, useNetWorth, useNetWorthHistory } from "./api";
 import { HistoryCard, HistoryCardSkeleton } from "./HistoryChart";
+import { ItemsCard } from "./ItemsCard";
 import { NetWorthFigures, NetWorthFiguresSkeleton } from "./NetWorthFigures";
 import { SplitCard, SplitCardSkeleton } from "./SplitCard";
 
@@ -26,8 +26,6 @@ export function NetWorthPage() {
   useNetWorthHistory();
   const items = useItems().data ?? [];
   const data = summary.data;
-  // "Things you own and owe" goes here: beside the split from xl, after it below.
-  const itemsCard: ReactNode = null;
 
   return (
     <section className={PAGE}>
@@ -38,41 +36,48 @@ export function NetWorthPage() {
         <Alert tone="danger" role="alert">
           {errorMessage(summary.error, t)}
         </Alert>
-      ) : !data ? (
-        <div aria-busy="true" className="flex flex-col gap-6">
+      ) : (
+        // One tree whatever the figures say, so the things owned and owed keep their place
+        // (and an open dialog) as the figures load, or as the first thing counted brings in
+        // the chart and the split.
+        <div aria-busy={!data || undefined} className="flex flex-col gap-6">
+          {!data ? (
+            <CardRow cols="2:3">
+              <NetWorthFiguresSkeleton stacked className="h-full" />
+              <HistoryCardSkeleton className="h-full" />
+            </CardRow>
+          ) : data.has_data ? (
+            <CardRow cols="2:3">
+              <NetWorthFigures
+                netWorth={data}
+                liquidItems={items.some((i) => i.liquid)}
+                stacked
+                className="h-full"
+              />
+              <HistoryCard
+                currency={data.currency}
+                asOf={data.as_of}
+                className="h-full"
+              />
+            </CardRow>
+          ) : (
+            <NetWorthFigures netWorth={data} liquidItems={false} />
+          )}
           <CardRow cols="2:3">
-            <NetWorthFiguresSkeleton stacked className="h-full" />
-            <HistoryCardSkeleton className="h-full" />
-          </CardRow>
-          <CardRow cols="2:3">
-            <SplitCardSkeleton className="h-full" />
+            {!data ? (
+              <SplitCardSkeleton className="h-full" />
+            ) : (
+              data.has_data && (
+                <SplitCard netWorth={data} items={items} className="h-full" />
+              )
+            )}
+            {/* Alone (nothing counted yet), it takes the whole row. */}
+            <ItemsCard
+              leftOut={data?.left_out ?? []}
+              className={data && !data.has_data ? "xl:col-span-full" : "h-full"}
+            />
           </CardRow>
         </div>
-      ) : data.has_data ? (
-        <>
-          <CardRow cols="2:3">
-            <NetWorthFigures
-              netWorth={data}
-              liquidItems={items.some((i) => i.liquid)}
-              stacked
-              className="h-full"
-            />
-            <HistoryCard
-              currency={data.currency}
-              asOf={data.as_of}
-              className="h-full"
-            />
-          </CardRow>
-          <CardRow cols="2:3">
-            <SplitCard netWorth={data} items={items} className="h-full" />
-            {itemsCard}
-          </CardRow>
-        </>
-      ) : (
-        <>
-          <NetWorthFigures netWorth={data} liquidItems={false} />
-          {itemsCard}
-        </>
       )}
     </section>
   );
