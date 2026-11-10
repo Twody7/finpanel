@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,11 +25,24 @@ from finpanel.modules.networth.schemas import (
 router = APIRouter(prefix="/networth", tags=["networth"])
 
 
+PERCENT = Decimal("0.01")
+
+
+def _pct(now: Decimal, base: Decimal) -> Decimal | None:
+    if base <= 0:
+        return None
+    return ((now - base) * 100 / base).quantize(PERCENT)
+
+
 def _change(today: figures.Figures, base: figures.Figures | None) -> NetWorthChangeOut | None:
     if base is None:
         return None
     return NetWorthChangeOut(
-        base_day=base.day, total=today.total - base.total, liquid=today.liquid - base.liquid
+        base_day=base.day,
+        total=today.total - base.total,
+        liquid=today.liquid - base.liquid,
+        total_pct=_pct(today.total, base.total),
+        liquid_pct=_pct(today.liquid, base.liquid),
     )
 
 

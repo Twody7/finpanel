@@ -4454,6 +4454,10 @@ export interface components {
       total: string;
       /** Liquid */
       liquid: string;
+      /** Total Pct */
+      total_pct: string | null;
+      /** Liquid Pct */
+      liquid_pct: string | null;
     };
     /** NetWorthOut */
     NetWorthOut: {

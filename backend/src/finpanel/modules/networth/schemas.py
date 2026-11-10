@@ -70,6 +70,10 @@ class NetWorthChangeOut(BaseModel):
     base_day: date
     total: Decimal
     liquid: Decimal
+    # The change in percent of each figure's own base; none when that base is zero or
+    # negative, where a percentage misleads.
+    total_pct: Decimal | None
+    liquid_pct: Decimal | None
 
 
 class LeftOutOut(BaseModel):

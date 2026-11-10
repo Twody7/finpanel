@@ -70,6 +70,9 @@ async def test_networth_today_with_both_changes(
         D("700"),
     )
     assert body["left_out"] == [{"name": "Travel dollars", "currency": "USD"}]
+    # Each figure's own change over its own base, in percent to two places.
+    assert (D(month["total_pct"]), D(month["liquid_pct"])) == (D("0.50"), D("50.00"))
+    assert (D(year["total_pct"]), D(year["liquid_pct"])) == (D("0.69"), D("87.50"))
 
 
 async def test_history_is_ascending_and_ends_today(
@@ -108,3 +111,31 @@ async def test_an_item_alone_is_data(
     async with committed(app) as s:
         await item(s, household, "Hillside flat", "property", [(date(2020, 3, 1), "100000")])
     assert (await logged_in.get("/api/v1/networth")).json()["has_data"] is True
+
+
+async def test_each_figure_has_its_own_percent_base(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """Liquid was nothing on 31 Oct, so it has no percent; the Total's base was 100,000."""
+    async with committed(app) as s:
+        joint = await account(s, household, "Joint current")
+        await balance(s, joint, "0", at(date(2026, 10, 20)))
+        await balance(s, joint, "1500", at(date(2026, 11, 5)))
+        await item(s, household, "Hillside flat", "property", [(date(2020, 3, 1), "100000")])
+    month = (await logged_in.get("/api/v1/networth")).json()["since_month_end"]
+    assert (D(month["total"]), D(month["liquid"])) == (D("1500"), D("1500"))
+    assert (D(month["total_pct"]), month["liquid_pct"]) == (D("1.50"), None)
+
+
+async def test_no_percent_of_a_negative_base(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """A debt bigger than everything owned makes the Total's base negative: no percent."""
+    async with committed(app) as s:
+        joint = await account(s, household, "Joint current")
+        await balance(s, joint, "0", at(date(2026, 10, 20)))
+        await balance(s, joint, "1500", at(date(2026, 11, 5)))
+        await item(s, household, "Home loan", "loan", [(date(2020, 3, 1), "5000")])
+    month = (await logged_in.get("/api/v1/networth")).json()["since_month_end"]
+    assert month["total_pct"] is None
+    assert month["liquid_pct"] is None
