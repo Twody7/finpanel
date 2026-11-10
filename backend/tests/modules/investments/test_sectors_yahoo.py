@@ -195,9 +195,25 @@ async def test_weights_are_kept_to_six_places_and_add_up_to_exactly_one() -> Non
     assert sorted(found.values()) == [Decimal("0.333333"), Decimal("0.333333"), Decimal("0.333334")]
 
 
-async def test_a_bond_fund_is_all_bonds_and_cash() -> None:
-    fake = FakeYahoo({"BND.DE": _fund({}, stock="0", bond="0.97")})
+@pytest.mark.parametrize("stock", ["0", None])
+async def test_a_bond_fund_is_all_bonds_and_cash(stock: str | None) -> None:
+    fake = FakeYahoo({"BND.DE": _fund({}, stock=stock, bond="0.97")})
     assert await _source(fake).sectors(_etf("BND.DE")) == {"bonds_cash": Decimal(1)}
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        # Every position at nothing, and no weights: Yahoo says nothing of what it holds.
+        {"stockPosition": _pct("0"), "bondPosition": _pct("0"), "cashPosition": _pct("0")},
+        {"maxAge": 1, "sectorWeightings": []},
+        {"maxAge": 1},
+    ],
+    ids=["all-zero", "empty-weights", "nothing"],
+)
+async def test_a_fund_with_no_positions_and_no_weights_is_no_data(top: dict[str, Any]) -> None:
+    fake = FakeYahoo({"GLD.DE": {"topHoldings": top, "assetProfile": {"maxAge": 86400}}})
+    assert await _source(fake).sectors(_etf("GLD.DE")) is None
 
 
 async def test_a_funds_stocks_with_no_sectors_are_unknown() -> None:

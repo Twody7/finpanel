@@ -129,7 +129,9 @@ def _figure(value: Any) -> Decimal | None:
 def _fund_sectors(top: Any) -> Weights | None:
     """A fund's shares part by its sector weights, scaled by `stockPosition`; the rest (bonds,
     cash and anything else) is `bonds_cash`. Shares with no weights are `unknown`. Without a
-    `stockPosition`, what the weights leave is the rest. None when it says nothing."""
+    `stockPosition`, what the weights leave is the rest. With no weights, a fund holding bonds
+    or cash and no shares is all `bonds_cash`. None when it says nothing: no weights, and no
+    share, bond or cash position above zero."""
     if not isinstance(top, dict):
         return None
     raw: dict[str, Decimal] = {}
@@ -141,9 +143,11 @@ def _fund_sectors(top: Any) -> Weights | None:
                 raw[sector] = raw.get(sector, Decimal(0)) + weight
     weighed = sum(raw.values(), Decimal(0))
     stocks = _figure(top.get("stockPosition"))
+    if weighed <= 0 and not (stocks or 0) > 0:
+        bonds = _figure(top.get("bondPosition")) or Decimal(0)
+        cash = _figure(top.get("cashPosition")) or Decimal(0)
+        return {"bonds_cash": Decimal(1)} if bonds > 0 or cash > 0 else None
     if stocks is None:
-        if weighed <= 0:
-            return None
         # The weights are of the whole fund: what they leave is the rest.
         stocks = weighed
     stocks = min(max(stocks, Decimal(0)), Decimal(1))
