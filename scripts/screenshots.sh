@@ -113,7 +113,7 @@ if [ "$ready" -ne 1 ]; then
   exit 1
 fi
 
-seed() { compose exec -T api python - "$@" < scripts/demo/seed.py; }
+seed() { compose exec -T -e DEMO_TOTP_SECRET api python - "$@" < scripts/demo/seed.py; }
 shots() {
   (
     cd frontend
@@ -122,7 +122,16 @@ shots() {
   )
 }
 
-seed setup
+# setup's last line is the demo's authenticator secret (two-factor is for everyone): seed.py's
+# `bank` and e2e/shots sign in with codes made from it.
+setup_out=$(seed setup)
+printf '%s\n' "$setup_out" | grep -v '^DEMO_TOTP_SECRET='
+DEMO_TOTP_SECRET=$(printf '%s\n' "$setup_out" | sed -n 's/^DEMO_TOTP_SECRET=//p')
+if [ -z "$DEMO_TOTP_SECRET" ]; then
+  echo "screenshots: seed.py setup printed no DEMO_TOTP_SECRET" >&2
+  exit 1
+fi
+export DEMO_TOTP_SECRET
 shots guide.spec.ts
 seed bank --no-confirm
 shots app.spec.ts

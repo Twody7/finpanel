@@ -3,10 +3,13 @@
 Run inside the api container of a throwaway stack (scripts/screenshots.sh does both stages),
 never against a real one:
     docker compose -p finpanel-demo exec -T api python - setup < scripts/demo/seed.py
-    docker compose -p finpanel-demo exec -T api python - bank [--no-confirm] < scripts/demo/seed.py
-`setup` claims a fresh instance (started with FINPANEL_BOOTSTRAP_TOKEN=DEMO_TOKEN below) and
-names the household, as the setup wizard would. Enable Banking's guide is captured on that
-household, before any bank is connected. `bank` then brings everything else.
+    docker compose -p finpanel-demo exec -T -e DEMO_TOTP_SECRET=... api \
+        python - bank [--no-confirm] < scripts/demo/seed.py
+`setup` claims a fresh instance (started with FINPANEL_BOOTSTRAP_TOKEN=DEMO_TOKEN below), sets
+up two-factor sign-in (everyone has it) and names the household, as the setup wizard would. Its
+last line is `DEMO_TOTP_SECRET=<secret>`: every later sign-in (`bank`, given it as an
+environment variable, and e2e/shots) makes its codes from it. Enable Banking's guide is
+captured on that household, before any bank is connected. `bank` then brings everything else.
 
 Everything goes through the API where there is one: the account, the household, categories,
 the manual account, plan roles, rules (applied), hand-sorted entries, the month close and the
@@ -33,6 +36,7 @@ import os
 import random
 import sys
 import time
+import urllib.parse
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -40,6 +44,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
+import pyotp
 from sqlalchemy import select, update
 
 from finpanel.core import master_key
@@ -118,6 +123,13 @@ def log(msg: str) -> None:
     print(f"demo seed: {msg}", flush=True)
 
 
+def fresh_code(secret: str) -> str:
+    """The code of the next 30-second window. finpanel never takes a window twice, and each
+    sign-in of a run (setup's, `bank`'s, e2e/shots' two) waits for a window of its own."""
+    time.sleep(30 - time.time() % 30 + 0.5)
+    return pyotp.TOTP(secret).now()
+
+
 # --- the API ------------------------------------------------------------------------------
 
 
@@ -129,18 +141,38 @@ class Api:
         self.http = httpx.Client(base_url=API, timeout=30)
         self.csrf = ""
 
-    def sign_in(self, *, bootstrap: bool) -> None:
+    def bootstrap(self) -> str:
+        """Claims the instance and sets up its two-factor sign-in, as the wizard's first step
+        does. Returns the authenticator secret."""
         creds = {"username": DEMO_USER, "password": DEMO_PASSWORD}
-        if bootstrap:
-            r = self.http.post("/setup/bootstrap", json={**creds, "bootstrap_token": DEMO_TOKEN})
-        else:
-            r = self.http.post("/auth/login", json=creds)
+        r = self.http.post("/setup/bootstrap", json={**creds, "bootstrap_token": DEMO_TOKEN})
         if r.status_code >= 400:
-            step = "bootstrap" if bootstrap else "sign-in"
-            raise SystemExit(f"{step} failed ({r.status_code}): is this the demo stack?")
+            raise SystemExit(f"bootstrap failed ({r.status_code}): is this the demo stack?")
+        self._use_session(r)
+        uri = self.post("/auth/totp/enroll")["otpauth_uri"]
+        secret = urllib.parse.parse_qs(urllib.parse.urlparse(uri).query)["secret"][0]
+        self.post("/auth/totp/confirm", {"code": pyotp.TOTP(secret).now()})
+        return secret
+
+    def sign_in(self, totp_secret: str) -> None:
+        creds = {"username": DEMO_USER, "password": DEMO_PASSWORD}
+        r = self.http.post("/auth/login", json=creds)
+        if r.status_code >= 400 or r.json().get("status") != "totp_required":
+            raise SystemExit(f"sign-in failed ({r.status_code}): is this the demo stack?")
+        pre_auth = r.cookies.get("finpanel_preauth")
+        r = self.http.post(
+            "/auth/totp",
+            json={"code": fresh_code(totp_secret)},
+            headers={"Cookie": f"finpanel_preauth={pre_auth}"},
+        )
+        if r.status_code >= 400:
+            raise SystemExit(f"two-factor sign-in failed ({r.status_code}): {r.text}")
+        self._use_session(r)
+
+    def _use_session(self, r: httpx.Response) -> None:
         token = r.cookies.get("finpanel_session")
         if not token:
-            raise SystemExit("bootstrap returned no session")
+            raise SystemExit("signing in returned no session")
         self.http.headers["Cookie"] = f"finpanel_session={token}"
         self.csrf = self.get("/auth/session")["csrf_token"]
         self.http.headers["X-CSRF-Token"] = self.csrf
@@ -492,7 +524,7 @@ async def store_drive(run_id: str) -> None:
 def setup() -> None:
     """What the setup wizard does: the account, the household and its categories."""
     api = Api()
-    api.sign_in(bootstrap=True)
+    secret = api.bootstrap()
     api.post("/setup/encryption-key/ack")
     # en-GB: day-first dates, which read plainly to a European household (a EUR demo).
     api.patch("/household", {"name": HOUSEHOLD, "base_currency": "EUR", "locale": "en-GB"})
@@ -500,6 +532,8 @@ def setup() -> None:
     api.post("/categories", {"name": "Subscriptions", "emoji": "📺", "kind": "expense"})
     api.post("/setup/complete")
     log(f"household '{HOUSEHOLD}' set up")
+    # An invented household's secret on a throwaway stack: scripts/screenshots.sh reads it.
+    print(f"DEMO_TOTP_SECRET={secret}", flush=True)
 
 
 def bank(*, confirm: bool) -> None:
@@ -507,7 +541,10 @@ def bank(*, confirm: bool) -> None:
     this_month = months_back(today, 0)
     last_month = months_back(today, 1)
     api = Api()
-    api.sign_in(bootstrap=False)
+    secret = os.environ.get("DEMO_TOTP_SECRET")
+    if not secret:
+        raise SystemExit("bank needs DEMO_TOTP_SECRET, the line `setup` printed last")
+    api.sign_in(secret)
     cats = {c["name"]: c["id"] for c in api.get("/categories")}
 
     rows = bank_rows(today)

@@ -1,10 +1,12 @@
 import {
   expect,
+  test,
   type Browser,
   type BrowserContext,
   type Locator,
   type Page,
 } from "@playwright/test";
+import { TOTP } from "otpauth";
 
 // Helpers for the `make screenshots` captures (playwright.shots.config.ts). Every file goes to
 // e2e/shots/.out/ under the path it will have in the repository, as PNG or WebM:
@@ -22,6 +24,20 @@ export const PHONE = { width: 390, height: 844 };
 export type Theme = "light" | "dark";
 type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
+/** The code of the next 30-second window, from the secret seed.py's `setup` printed
+ * (scripts/screenshots.sh exports it; playwright.shots.config.ts hands it over as the project's
+ * metadata). finpanel never takes a window twice, and each sign-in of a run waits for a window
+ * of its own. */
+async function freshCode(): Promise<string> {
+  const { totpSecret } = test.info().project.metadata as {
+    totpSecret?: string;
+  };
+  if (!totpSecret)
+    throw new Error("DEMO_TOTP_SECRET is unset: run make screenshots");
+  await new Promise((r) => setTimeout(r, 30_000 - (Date.now() % 30_000) + 500));
+  return new TOTP({ secret: totpSecret, digits: 6, period: 30 }).generate();
+}
+
 /** Signs in once; each capture's own context starts from the saved session. */
 export async function signIn(browser: Browser): Promise<Session> {
   const context = await browser.newContext();
@@ -30,6 +46,8 @@ export async function signIn(browser: Browser): Promise<Session> {
   await page.getByLabel(/^username/i).fill(USER);
   await page.getByLabel(/^password/i).fill(PASSWORD);
   await page.getByRole("button", { name: /sign in/i }).click();
+  await page.getByLabel(/authentication code/i).fill(await freshCode());
+  await page.getByRole("button", { name: /verify/i }).click();
   await expect(page).toHaveURL(/\/$/);
   const state = await context.storageState();
   await context.close();

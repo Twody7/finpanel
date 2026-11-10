@@ -23,6 +23,8 @@ export default defineConfig({
     {
       name: "shots",
       use: { ...devices["Desktop Chrome"] },
+      // The demo's authenticator secret (seed.py's `setup` prints it): e2e/shots signs in with it.
+      metadata: { totpSecret: process.env.DEMO_TOTP_SECRET },
     },
   ],
 });
