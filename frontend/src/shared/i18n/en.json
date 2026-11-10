@@ -2710,13 +2710,39 @@
       "crypto": "Crypto",
       "other": "Other"
     },
+    "sectors": {
+      "technology": "Technology",
+      "health_care": "Health care",
+      "financials": "Financials",
+      "consumer_discretionary": "Consumer discretionary",
+      "consumer_staples": "Consumer staples",
+      "communication_services": "Communication services",
+      "industrials": "Industrials",
+      "energy": "Energy",
+      "materials": "Materials",
+      "utilities": "Utilities",
+      "real_estate": "Real estate",
+      "crypto": "Crypto",
+      "bonds_cash": "Bonds and cash",
+      "unknown": "Unknown"
+    },
     "split": {
       "title": "Split",
       "byKind": "By kind",
+      "bySector": "By sector",
       "byHolding": "By holding",
       "altcoins": "Altcoins ({{count}})",
       "other": "Other ({{count}})",
-      "small": "<1%"
+      "small": "<1%",
+      "tabs": "Split by",
+      "tab": {
+        "kind": "Kind",
+        "sector": "Sector",
+        "holding": "Holding"
+      },
+      "lookingUp": "Looking up sectors",
+      "unknownTip": "No sector data yet for {{symbols}}. finpanel looks again each month.",
+      "bondsCashTip": "The bonds and cash held inside your funds"
     },
     "holdings": {
       "title": "Holdings",

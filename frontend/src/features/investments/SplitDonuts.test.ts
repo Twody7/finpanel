@@ -1,13 +1,17 @@
-import type { Line } from "./api";
+import { percentOf } from "@/shared/decimal";
+import type { Line, Overview } from "./api";
 import { lineFixture, overviewFixture } from "./fixtures";
+import { SECTOR_ICON, type SectorKey, type SectorSlice } from "./sectors";
 import {
   arcAngles,
   holdingSlices,
   kindSlices,
   labelAt,
   pctLabel,
+  sectorSlices,
   sliceLabel,
 } from "./SplitDonuts";
+import { KIND_ICON } from "./units";
 
 /** A priced line of an invented listing worth `value`. */
 const held = (symbol: string, value: string, extra: Partial<Line> = {}) =>
@@ -277,4 +281,123 @@ test("a tiny slice is drawn at least 1.2 degrees, and the circle still closes", 
   expect(angles[1]!.end - angles[1]!.start).toBeCloseTo(1.2, 5);
   expect(angles[0]!.start).toBe(0);
   expect(angles[1]!.end).toBeCloseTo(360, 5);
+});
+
+describe("By sector (charts UX spec §2)", () => {
+  const slice = (sector: SectorKey, value: string, ids: string[] = []) => ({
+    sector,
+    value,
+    pct: percentOf(value, "1000.00"),
+    instrument_ids: ids,
+  });
+  const withSectors = (by_sector: SectorSlice[]) =>
+    ({ ...overviewFixture({ worth: "1000.00" }), by_sector }) as Overview;
+
+  test("named sectors largest first, ties by name, coloured by rank, each with its icon on its tint", () => {
+    const slices = sectorSlices(
+      withSectors([
+        slice("energy", "200.00"),
+        slice("technology", "500.00"),
+        slice("crypto", "200.00"),
+        slice("utilities", "100.00"),
+      ]),
+    );
+    expect(slices.map((s) => [s.key, s.fill, s.tint])).toEqual([
+      ["technology", "fill-chart-6", "bg-chart-6/20"],
+      ["crypto", "fill-chart-2", "bg-chart-2/20"],
+      ["energy", "fill-chart-3", "bg-chart-3/20"],
+      ["utilities", "fill-chart-1", "bg-chart-1/20"],
+    ]);
+    expect(slices[0]!.icon).toBe(SECTOR_ICON.technology);
+    expect(slices[0]!.pct).toBe("50.0000");
+  });
+
+  test("ties follow the names given", () => {
+    const names: Record<string, string> = { energy: "Z", crypto: "A" };
+    const slices = sectorSlices(
+      withSectors([slice("energy", "500.00"), slice("crypto", "500.00")]),
+      (key) => names[key]!,
+    );
+    expect(slices.map((s) => s.key)).toEqual(["crypto", "energy"]);
+  });
+
+  test("over seven: six named and Other of the rest, neutral, always of two or more", () => {
+    const keys: SectorKey[] = [
+      "technology",
+      "health_care",
+      "financials",
+      "consumer_discretionary",
+      "consumer_staples",
+      "communication_services",
+      "industrials",
+      "energy",
+    ];
+    const eight = keys.map((k, i) => slice(k, `${(10 - i) * 10}.00`));
+    const slices = sectorSlices(withSectors(eight));
+    expect(slices.map((s) => s.key)).toEqual([...keys.slice(0, 6), "other"]);
+    const other = slices[6]!;
+    expect(other).toMatchObject({
+      group: "other",
+      count: 2,
+      value: "70.0000",
+      pct: "7.0000",
+      fill: "fill-chart-other",
+      sectors: ["industrials", "energy"],
+    });
+    expect(other.tint).toBeUndefined();
+    // Seven fit: one leftover sector is shown by name.
+    expect(
+      sectorSlices(withSectors(eight.slice(0, 7))).map((s) => s.key),
+    ).toEqual(keys.slice(0, 7));
+  });
+
+  test("Unknown is always last, grey, naming its holdings; with it, five named at most", () => {
+    const keys: SectorKey[] = [
+      "technology",
+      "health_care",
+      "financials",
+      "consumer_discretionary",
+      "consumer_staples",
+      "communication_services",
+      "industrials",
+    ];
+    const slices = sectorSlices(
+      withSectors([
+        slice("unknown", "500.00", ["i-a", "i-b"]),
+        ...keys.map((k, i) => slice(k, `${(10 - i) * 10}.00`)),
+      ]),
+    );
+    expect(slices.map((s) => s.key)).toEqual([
+      ...keys.slice(0, 5),
+      "other",
+      "unknown",
+    ]);
+    const unknown = slices[6]!;
+    expect(unknown).toMatchObject({
+      fill: "fill-border-strong",
+      swatch: "bg-border-strong",
+      ink: "fill-text",
+      instrumentIds: ["i-a", "i-b"],
+      icon: SECTOR_ICON.unknown,
+    });
+    expect(unknown.tint).toBeUndefined();
+    expect(slices[5]!.count).toBe(2);
+  });
+
+  test("empty sectors are no slices; no sectors at all, none", () => {
+    expect(
+      sectorSlices(
+        withSectors([slice("energy", "0.00"), slice("crypto", "10.00")]),
+      ).map((s) => s.key),
+    ).toEqual(["crypto"]);
+    expect(sectorSlices(overviewFixture())).toEqual([]);
+  });
+});
+
+test("kinds carry their icon on their tint", () => {
+  const slices = kindSlices(overviewFixture());
+  expect(slices.map((s) => [s.key, s.icon, s.tint])).toEqual([
+    ["etf", KIND_ICON.etf, "bg-chart-1/20"],
+    ["crypto", KIND_ICON.crypto, "bg-chart-6/20"],
+  ]);
 });

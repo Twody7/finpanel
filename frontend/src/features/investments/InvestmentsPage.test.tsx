@@ -1628,7 +1628,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     expect(labels).toEqual(["71%", "29%", "71%", "29%"]);
   });
 
-  test("hovering a holding shows its logo in the centre; By kind's centre stays empty", async () => {
+  test("hovering a holding shows its logo in the centre; a kind, its icon badge", async () => {
     const { user } = renderPage();
     const byHolding = await screen.findByRole("region", { name: "By holding" });
     const centre = within(byHolding).getByTestId("donut-centre");
@@ -1642,9 +1642,195 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     expect(centre).toHaveClass("opacity-0");
 
     const byKind = screen.getByRole("region", { name: "By kind" });
+    const kindCentre = within(byKind).getByTestId("donut-centre");
+    await user.hover(within(byKind).getAllByRole("listitem")[1]!);
+    expect(kindCentre).toHaveClass("opacity-100");
+    const badge = kindCentre.firstElementChild!;
+    expect(badge).toHaveClass("size-10", "bg-chart-6/20");
+    expect(badge.querySelector("svg")).toHaveClass("lucide-bitcoin", "h-5");
+  });
+
+  test("every legend row has its mark: a kind's icon badge, a holding's logo", async () => {
+    renderPage();
+    const byKind = await screen.findByRole("region", { name: "By kind" });
+    const [etfs] = within(byKind).getAllByRole("listitem");
+    expect(etfs!.querySelector("svg")).toHaveClass("lucide-boxes", "h-3");
+    const byHolding = screen.getByRole("region", { name: "By holding" });
+    expect(within(byHolding).getAllByRole("listitem")[0]).toHaveTextContent(
+      /^G/,
+    );
+  });
+
+  /** The household's overview with sectors as the backend sends them. */
+  const sectored = (extra: Record<string, unknown>) =>
+    ({ ...overviewFixture(), ...extra }) as Overview;
+
+  test("By sector sits between By kind and By holding, Unknown last naming its holdings", async () => {
+    renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "technology",
+            value: "900.00",
+            pct: "52.94",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "crypto",
+            value: "500.00",
+            pct: "29.41",
+            instrument_ids: ["i-coin"],
+          },
+          {
+            sector: "bonds_cash",
+            value: "100.00",
+            pct: "5.88",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "unknown",
+            value: "200.00",
+            pct: "11.76",
+            instrument_ids: ["i-gix"],
+          },
+        ],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
     expect(
-      within(byKind).queryByTestId("donut-centre"),
-    ).not.toBeInTheDocument();
+      split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["By kind", "By sector", "By holding"]);
+    const bySector = within(split.getByRole("region", { name: "By sector" }));
+    const rows = bySector.getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Technology53%, €900.00",
+      "Crypto29%, €500.00",
+      "Bonds and cash6%, €100.00",
+      "Unknown12%, €200.00",
+    ]);
+    expect(within(rows[2]!).getByText("Bonds and cash")).toHaveAttribute(
+      "title",
+      "The bonds and cash held inside your funds",
+    );
+    expect(within(rows[3]!).getByText("Unknown")).toHaveAttribute(
+      "title",
+      "No sector data yet for GIX. finpanel looks again each month.",
+    );
+    expect(rows[0]!.querySelector("svg")).toHaveClass("lucide-cpu");
+    // Unknown's swatch and mark are grey: no colour of its own.
+    expect(rows[3]!.firstElementChild).toHaveClass("bg-border-strong");
+    expect(rows[3]!.children[1]).toHaveClass("bg-border");
+  });
+
+  test("nothing but Unknown, and no lookup running: no By sector", async () => {
+    renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "unknown",
+            value: "1700.00",
+            pct: "100.00",
+            instrument_ids: ["i-gix", "i-coin"],
+          },
+        ],
+        sectors_pending: false,
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    expect(
+      split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["By kind", "By holding"]);
+  });
+
+  test("while the first lookup runs, By sector says so in place of its donut", async () => {
+    renderPage(sectored({ by_sector: [], sectors_pending: true }));
+    const bySector = within(
+      await screen.findByRole("region", { name: "By sector" }),
+    );
+    expect(bySector.getByText("Looking up sectors")).toBeInTheDocument();
+    expect(bySector.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  test("on a narrow card one donut at a time behind tabs, the choice remembered", async () => {
+    localStorage.removeItem("finpanel.investments.splitTab");
+    const { user } = renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "technology",
+            value: "1200.00",
+            pct: "70.59",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "crypto",
+            value: "500.00",
+            pct: "29.41",
+            instrument_ids: ["i-coin"],
+          },
+        ],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    const tabs = split.getByRole("tablist", { name: "Split by" });
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((t) => t.textContent),
+    ).toEqual(["Kind", "Sector", "Holding"]);
+    // The strip is for a narrow card only; from 44rem the three sit side by side.
+    expect(tabs.parentElement!.className).toContain(
+      "[@container_split_(min-width:44rem)]:hidden",
+    );
+    const shown = () =>
+      split
+        .getAllByRole("region")
+        .filter((r) => !r.classList.contains("hidden"))
+        .map((r) => r.querySelector("h3")!.textContent);
+    // Kind by default; the others stay mounted for the wider card.
+    expect(shown()).toEqual(["By kind"]);
+    await user.click(within(tabs).getByRole("tab", { name: "Sector" }));
+    expect(shown()).toEqual(["By sector"]);
+    expect(within(tabs).getByRole("tab", { name: "Sector" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(localStorage.getItem("finpanel.investments.splitTab")).toBe(
+      "sector",
+    );
+    // The legend keeps seven rows' room, so a switch never moves what is below.
+    for (const list of split.getAllByRole("list"))
+      expect(list).toHaveClass("min-h-[12.25rem]");
+    localStorage.removeItem("finpanel.investments.splitTab");
+  });
+
+  test("a single half needs no tabs", async () => {
+    renderPage(
+      overviewFixture({
+        worth: "1500.00",
+        groups: [
+          {
+            kind: "etf",
+            value: "1500.00",
+            lines: [
+              lineFixture(),
+              lineFixture({
+                instrument: {
+                  ...lineFixture().instrument,
+                  id: "i-wld",
+                  name: "World Example",
+                  symbol: "WLD",
+                },
+                value: "300.00",
+              }),
+            ],
+          },
+        ],
+        split: [{ kind: "etf", value: "1500.00", pct: "100.00" }],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    expect(split.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
   test("Bitcoin and Ether alone, the other coins as Altcoins with their symbols", async () => {
