@@ -120,10 +120,18 @@ test("Home shows the investments figure, linking to the page", async ({
 
 test("History deletes the buy, and Undo puts it back", async ({ page }) => {
   await page.goto("/investments");
-  await line(page)
-    .getByRole("button", { name: `More for ${NAME} · ${SYMBOL}` })
-    .click();
-  await page.getByRole("menuitem", { name: "History" }).click();
+  // The menu closes on any scroll (it is fixed to the viewport), and the click's own scroll
+  // into view can land just after it opened while the page is still settling (seen on CI's
+  // slower runners): open it again until History is there.
+  const history = page.getByRole("menuitem", { name: "History" });
+  await expect(async () => {
+    if (!(await history.isVisible()))
+      await line(page)
+        .getByRole("button", { name: `More for ${NAME} · ${SYMBOL}` })
+        .click();
+    await expect(history).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await history.click();
   const dialog = page.getByRole("dialog", { name: `History of ${SYMBOL}` });
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
 
