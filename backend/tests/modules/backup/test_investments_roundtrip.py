@@ -1,5 +1,5 @@
-"""Investments (Kraken's stored key and entries too) and children's savings come back whole
-from a backup: the daily `backup.run`
+"""Investments (Kraken's stored key and entries too), children's savings and net worth's things
+owned and owed come back whole from a backup: the daily `backup.run`
 writes them, `restore.restore` puts them back, row for row (Task 16c).
 
 Every table is compared in PostgreSQL's own text form of the row, so a Numeric keeps its
@@ -34,6 +34,7 @@ from finpanel.modules.investments.models import (
     Price,
     ValuationSnapshot,
 )
+from finpanel.modules.networth.models import NetWorthItem, NetWorthValue
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 from tests.conftest import MASTER_KEY
 from tests.modules.backup.conftest import (
@@ -46,8 +47,8 @@ from tests.modules.backup.conftest import (
 
 MakeDb = Callable[[], Awaitable[str]]
 
-# Everything investments and children's savings keep, children first so a comparison failure
-# names the table the rest hang off.
+# Everything investments, children's savings and net worth keep, children first so a comparison
+# failure names the table the rest hang off.
 TABLES = (
     "household_child",
     "account",
@@ -60,6 +61,8 @@ TABLES = (
     "fx_rate",
     "valuation_snapshot",
     "investment_month_close",
+    "net_worth_item",
+    "net_worth_value",
 )
 # An invented PNG: the signature, then bytes that cover every value a byte can take.
 LOGO = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
@@ -72,7 +75,8 @@ KRAKEN_SECRET = base64.b64encode(b"an invented kraken private key").decode()
 async def _seed_investments(url: str) -> None:
     """Invented holdings for a household with one child: a broker account of the household's,
     one in the child's name, a DEGIRO import with its starting units, a child's buy, prices,
-    rates, both kinds of logo row, snapshots and a closed month."""
+    rates, both kinds of logo row, snapshots and a closed month. Then a thing owned and a debt,
+    the flat with two values."""
     engine = make_engine(url)
     try:
         async with make_session_factory(engine)() as s:
@@ -273,6 +277,21 @@ async def _seed_investments(url: str) -> None:
                     ),
                 ]
             )
+            flat = NetWorthItem(
+                household_id=hid, name="Hillside flat", kind="property", currency="EUR"
+            )
+            loan = NetWorthItem(household_id=hid, name="Bank loan", kind="loan", currency="GBP")
+            s.add_all([flat, loan])
+            await s.flush()
+            s.add_all(
+                [
+                    NetWorthValue(item_id=flat.id, day=date(2019, 5, 1), amount=Decimal("180000")),
+                    NetWorthValue(
+                        item_id=flat.id, day=date(2026, 8, 20), amount=Decimal("196500.5000")
+                    ),
+                    NetWorthValue(item_id=loan.id, day=date(2025, 2, 3), amount=Decimal("25000")),
+                ]
+            )
             keys = DataKeyProvider(base64.b64decode(MASTER_KEY))
             settings = SettingsService(s, keys)
             await settings.set(
@@ -309,7 +328,8 @@ async def _change_everything(url: str) -> None:
             await c.execute(
                 text(
                     "truncate ledger_entry, holding, instrument_logo, price, instrument, fx_rate,"
-                    " valuation_snapshot, investment_month_close, exchange_connection"
+                    " valuation_snapshot, investment_month_close, exchange_connection,"
+                    " net_worth_item, net_worth_value"
                 )
             )
             await c.execute(text("update account set owner_child_id = null"))
@@ -344,6 +364,8 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
         "fx_rate": 2,
         "valuation_snapshot": 2,
         "investment_month_close": 1,
+        "net_worth_item": 2,
+        "net_worth_value": 3,
     }
 
     files = await take_backup(url, tmp_path / "backups", MASTER_KEY, pg_tools.pg_dump)

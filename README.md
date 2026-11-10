@@ -27,7 +27,7 @@ finpanel follows that routine, step by step:
 3. **Split what remains.** It shares what's available across your savings and investment accounts, by the shares you set.
 4. **Make the transfers.** You still make them in your bank's app. finpanel gives you a checklist that ticks itself off as the transfers show up in the next sync.
 5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices, FX and Kraken update themselves. The [investments guide](docs/guides/investments.md) shows how.
-6. **Update net worth.** Home shows your accounts' balances, manual accounts included, and closing a month keeps its spending, income, balances and category totals. A full net-worth view with investments is planned.
+6. **Update net worth.** Update the value of your home, car or loan when it changes, and the Net worth page adds it to your cash and investments: Total and Liquid, and how each moved since last month. Closing a month keeps its spending, income, balances and category totals, and the investments value at its end.
 
 If you run a similar routine every month and want it on your own computer, finpanel was built for you.
 
@@ -71,9 +71,13 @@ Hold coins at Kraken? Connect it in **Admin → Integrations → Kraken** with a
 
 Keep what you put aside for your children apart from your own. Turn it on in Admin → General, or when you set finpanel up, and each child gets a tab on the **Children** page: their holdings, what they're worth and how that changed, their recent activity and the accounts in their name. A buy can be split between you and a child, and an account can belong to a child. None of it counts in your own totals. See [Children's savings](docs/guides/investments.md#childrens-savings).
 
+### Net worth
+
+Two figures, side by side: **Liquid**, your cash, your investments and anything you've marked as quick to sell, and **Total**, Liquid plus everything else you own, minus your debts. Each shows how it changed since the last month end and since 31 December, and a chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Things you own and owe**, then **Update value** when it changes. Amounts in another currency are converted at the European Central Bank's rate; one with no rate is left out and named. See [Net worth](docs/guides/investments.md#net-worth).
+
 ### Home
 
-Your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
+Your net worth, your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
 
 ![Home: the key figures, with everyday money, and charts.](docs/images/app/home.webp)
 
