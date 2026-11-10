@@ -31,7 +31,9 @@ from finpanel.modules.investments.models import (
     ExchangeConnection,
     Holding,
     Instrument,
+    InvestmentMonthClose,
     LedgerEntry,
+    ValuationSnapshot,
 )
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.exchanges import exchange_name
@@ -89,6 +91,42 @@ def today() -> date:
     """The UTC day other modules (net worth) judge "not in the future" by: `valuation.today`,
     called each time so a test patching it there takes effect."""
     return valuation.today()
+
+
+async def rate(session: AsyncSession, day: date, from_ccy: str, to_ccy: str) -> Decimal | None:
+    """`fx.rate`, for net worth: how many `to_ccy` one `from_ccy` buys on `day`, or None."""
+    return await fx.rate(session, day, from_ccy, to_ccy)
+
+
+async def household_value(
+    session: AsyncSession, household_id: uuid.UUID, day: date, *, live: bool
+) -> Decimal:
+    """What the household's own holdings were worth at the end of `day`, in its base currency
+    (no child's): the overview's worth."""
+    return (await valuation.value_on(session, household_id, None, day, live=live)).value
+
+
+async def month_close_values(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[date, tuple[Decimal, str]]:
+    """The investments value frozen at each month close, by the month's first day."""
+    rows = await session.execute(
+        select(
+            InvestmentMonthClose.month, InvestmentMonthClose.value, InvestmentMonthClose.currency
+        ).where(InvestmentMonthClose.household_id == household_id)
+    )
+    return {month: (value, currency) for month, value, currency in rows.tuples()}
+
+
+async def first_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    """The day of the household's own earliest valuation snapshot (a child's never counts)."""
+    first: date | None = await session.scalar(
+        select(func.min(ValuationSnapshot.day)).where(
+            ValuationSnapshot.household_id == household_id,
+            ValuationSnapshot.owner_child_id.is_(None),
+        )
+    )
+    return first
 
 
 def now() -> datetime:
