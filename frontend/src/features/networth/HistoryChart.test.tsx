@@ -1,0 +1,113 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { TestProviders } from "@/test/providers";
+import { historyFixture } from "./fixtures";
+import { HistoryChart } from "./HistoryChart";
+import type { HistoryPoint } from "./api";
+
+afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+function renderChart(points: HistoryPoint[] = historyFixture()) {
+  return render(
+    <HistoryChart points={points} currency="EUR" asOf="2026-11-10" />,
+    { wrapper: TestProviders },
+  );
+}
+
+test("every point is a row of the table read instead of the drawing", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const table = within(region).getByRole("table", {
+    name: "Net worth at each month end",
+  });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual(["Month end", "Total", "Liquid", "State"]);
+  const rows = within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent));
+  expect(rows).toEqual([
+    ["31 Aug 2026", "€401,000.00", "€90,000.00", "Closed"],
+    ["30 Sept 2026", "€405,500.00", "€95,250.00", "Closed"],
+    ["31 Oct 2026", "€410,245.67", "€99,115.93", "Not closed"],
+    ["10 Nov 2026", "€412,345.67", "€98,765.43", "Today"],
+  ]);
+  // The drawing itself is hidden from assistive tech.
+  expect(region.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+});
+
+test("Total and Liquid are named in the legend", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  expect(within(region).getAllByText("Total").length).toBeGreaterThan(0);
+  expect(within(region).getAllByText("Liquid").length).toBeGreaterThan(0);
+});
+
+test("the segment into today is dashed: today's figure is still moving", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const dashed = region.querySelectorAll('[stroke-dasharray="4 3"]');
+  // One per line, Total and Liquid.
+  expect(dashed).toHaveLength(2);
+});
+
+test("a closed month end is a filled dot, the others hollow", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const total = region.querySelectorAll('[data-series="total"] circle');
+  expect([...total].map((c) => c.getAttribute("data-closed"))).toEqual([
+    "true",
+    "true",
+    "false",
+    "false",
+  ]);
+});
+
+test("hovering a slot shows its day, state and both figures", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  // The fallback width is 720px: four slots of 180px; 400px is the third.
+  fireEvent.pointerMove(plot, {
+    clientX: 400,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  const tip = await screen.findByTestId("history-tip");
+  expect(tip).toHaveTextContent("31 Oct 2026 · Not closed");
+  expect(tip).toHaveTextContent("Total€410,245.67");
+  expect(tip).toHaveTextContent("Liquid€99,115.93");
+  fireEvent.pointerMove(plot, {
+    clientX: 700,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  expect(screen.getByTestId("history-tip")).toHaveTextContent(/^Today/);
+  fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+  expect(screen.queryByTestId("history-tip")).not.toBeInTheDocument();
+});
+
+test("under Hide amounts the tooltip hides its figures", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  fireEvent.pointerMove(plot, {
+    clientX: 10,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  const tip = await screen.findByTestId("history-tip");
+  expect(tip).not.toHaveTextContent("€");
+  expect(tip).toHaveTextContent("Totalhidden");
+});
+
+test("with today alone there is no plot, only when the first point comes", async () => {
+  renderChart([historyFixture().at(-1)!]);
+  const region = await screen.findByRole("region", { name: "History" });
+  expect(within(region).getByText("First point on 30 Nov")).toBeInTheDocument();
+  expect(region.querySelector("svg")).toBeNull();
+  expect(within(region).queryByText("Liquid")).not.toBeInTheDocument();
+});

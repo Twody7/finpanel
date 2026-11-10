@@ -7,6 +7,7 @@
     "expenses": "Expenses",
     "plan": "Monthly plan",
     "investments": "Investments",
+    "networth": "Net worth",
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
@@ -3295,5 +3296,48 @@
     "removeTitle": "Remove {{username}}?",
     "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
     "removed": "{{username}} removed."
+  },
+  "networth": {
+    "title": "Net worth",
+    "kpi": {
+      "title": "Net worth figures",
+      "total": "Total",
+      "totalNote": "Everything you own, minus debts",
+      "liquid": "Liquid",
+      "liquidNote": "Cash and investments",
+      "liquidNoteItems": "Cash, investments and things you can sell quickly",
+      "nothing": "Nothing counted yet"
+    },
+    "change": {
+      "since": "{{amount}} since {{day}}",
+      "from": "Changes from {{day}}"
+    },
+    "leftOut": {
+      "label": "{{count}} left out",
+      "head": "No exchange rate:",
+      "line": "{{name}} ({{currency}})",
+      "more": "+{{count}} more",
+      "tail": "Not counted"
+    },
+    "history": {
+      "title": "History",
+      "total": "Total",
+      "liquid": "Liquid",
+      "today": "Today",
+      "closed": "Closed",
+      "open": "Not closed",
+      "first": "First point on {{day}}",
+      "caption": "Net worth at each month end",
+      "colMonth": "Month end",
+      "colState": "State"
+    },
+    "split": {
+      "title": "Split",
+      "cash": "Cash",
+      "investments": "Investments",
+      "owned": "Things you own",
+      "debts": "Debts",
+      "sliceTitle": "{{name}} · {{pct}}"
+    }
   }
 }

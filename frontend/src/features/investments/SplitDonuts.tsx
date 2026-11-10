@@ -247,7 +247,7 @@ export function arcAngles(values: string[]) {
 
 /** A ring sector: 20 thick, from radius 28 to 48 (a hole of 90px at 160px), in a 100×100
  *  box: thick enough to hold a slice's % (UX review feedback-2 §3.2). */
-function sector(start: number, end: number) {
+export function sector(start: number, end: number) {
   const OUTER = 48;
   const INNER = 28;
   const point = (r: number, deg: number) => {

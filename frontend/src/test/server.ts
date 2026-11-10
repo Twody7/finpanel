@@ -8,6 +8,7 @@ import {
   year,
 } from "@/features/expenses/fixtures";
 import { backupStatus } from "@/features/backup/fixtures";
+import { emptyNetWorth } from "@/features/networth/fixtures";
 import {
   currentFixture,
   everydayFixture,
@@ -183,6 +184,11 @@ export const handlers = [
       next_refresh_allowed_at: null,
     }),
   ),
+  // An empty household's net worth, so anything reading it (the page, Home) never hits an
+  // unhandled request; tests that care override these.
+  http.get("/api/v1/networth", () => HttpResponse.json(emptyNetWorth())),
+  http.get("/api/v1/networth/history", () => HttpResponse.json([])),
+  http.get("/api/v1/networth/items", () => HttpResponse.json([])),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];
