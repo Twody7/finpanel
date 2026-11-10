@@ -65,11 +65,33 @@ async def _csrf(client: httpx.AsyncClient) -> dict[str, str]:
     return {"X-CSRF-Token": (await client.get("/api/v1/auth/session")).json()["csrf_token"]}
 
 
-async def _add(app: FastAPI, household: Household, **over: Any) -> uuid.UUID:
+async def _add(
+    app: FastAPI,
+    household: Household,
+    *,
+    units: str | None = "1",
+    day: date = date(2026, 10, 1),
+    sold: date | None = None,
+    **over: Any,
+) -> uuid.UUID:
+    """A listing the household holds (`units` bought on `day`, all sold on `sold`), or only
+    picked (`units=None`)."""
     async with _committed(app) as s:
         instrument = await instruments.get_or_create_instrument(
             s, household.id, make_listing(**over)
         )
+        if units is not None:
+            broker = (
+                await s.execute(
+                    select(Account).where(
+                        Account.household_id == household.id,
+                        Account.display_name == "Test broker",
+                    )
+                )
+            ).scalar_one_or_none() or await _broker(s, household)
+            await _entry(s, broker, instrument, units, day)
+            if sold is not None:
+                await _entry(s, broker, instrument, f"-{units}", sold)
         return instrument.id
 
 
@@ -173,17 +195,26 @@ async def test_the_sweep_asks_again_a_fund_after_a_month_and_a_share_after_a_qua
         "FUND.DE": ("fund", 28),
         "SHARE": ("stock", 60),
         "OLDSHARE": ("stock", 89),
+        # A share Yahoo had nothing on is asked again each month, as the page says.
+        "UNKSHARE": ("stock", 28),
     }
     for symbol, (kind, days) in ages.items():
         added = await _add(
             app, household, kind=kind, symbol=symbol.split(".")[0], yahoo_symbol=symbol
         )
-        await _keep(app, added, {"energy": "1"}, NOW - timedelta(days=days))
+        weights = {"unknown": "1"} if symbol == "UNKSHARE" else {"energy": "1"}
+        await _keep(app, added, weights, NOW - timedelta(days=days))
     await _add(app, household, symbol="NEW", yahoo_symbol="NEW.DE")
     fake_pricing.yahoo.profiles = {s: {"utilities": "1"} for s in [*ages, "NEW.DE"]}
 
     await _fetch(app, household, fake_pricing)
-    assert sorted(fake_pricing.yahoo.profiled) == ["FUND.DE", "MONTH.DE", "NEW.DE", "OLDSHARE"]
+    assert sorted(fake_pricing.yahoo.profiled) == [
+        "FUND.DE",
+        "MONTH.DE",
+        "NEW.DE",
+        "OLDSHARE",
+        "UNKSHARE",
+    ]
 
     # The daily catch-up asks only for those with nothing kept.
     fake_pricing.yahoo.profiled.clear()
@@ -191,6 +222,117 @@ async def test_the_sweep_asks_again_a_fund_after_a_month_and_a_share_after_a_qua
     fake_pricing.yahoo.profiles["LATE.DE"] = {"energy": "1"}
     await _fetch(app, household, fake_pricing, missing_only=True)
     assert fake_pricing.yahoo.profiled == ["LATE.DE"]
+
+
+async def test_only_listings_held_or_sold_lately_are_asked_about(
+    app: FastAPI, household: Household, fake_pricing: FakePricing
+) -> None:
+    await _add(app, household, symbol="HELD", yahoo_symbol="HELD.DE")
+    await _add(app, household, symbol="LATE", yahoo_symbol="LATE.DE", sold=date(2026, 10, 10))
+    await _add(
+        app,
+        household,
+        symbol="GONE",
+        yahoo_symbol="GONE.DE",
+        day=date(2026, 1, 5),
+        sold=date(2026, 2, 1),
+    )
+    await _add(app, household, units=None, symbol="PICK", yahoo_symbol="PICK.DE")
+    await _fetch(app, household, fake_pricing)
+    assert sorted(fake_pricing.yahoo.profiled) == ["HELD.DE", "LATE.DE"]
+    fake_pricing.yahoo.profiled.clear()
+    await _fetch(app, household, fake_pricing, missing_only=True)
+    assert fake_pricing.yahoo.profiled == []
+
+
+async def test_a_listing_sold_long_ago_is_never_asked_even_when_its_row_is_old(
+    app: FastAPI, household: Household, fake_pricing: FakePricing
+) -> None:
+    gone = await _add(
+        app,
+        household,
+        symbol="GONE",
+        yahoo_symbol="GONE.DE",
+        day=date(2026, 1, 5),
+        sold=date(2026, 2, 1),
+    )
+    await _keep(app, gone, {"energy": "1"}, NOW - timedelta(days=200))
+    await jobs.fetch_sectors(_ctx(app), {})
+    await jobs.fetch_sectors(_ctx(app), {"instrument_id": str(uuid.uuid4())})
+    assert fake_pricing.yahoo.profiled == []
+
+
+async def test_one_run_looks_up_every_listing_still_without_sectors_and_the_rest_ask_nothing(
+    app: FastAPI, household: Household, fake_pricing: FakePricing
+) -> None:
+    """A broker import queues one run per listing: the first does them all, in one
+    handshake with Yahoo, and the runs after it find nothing to ask."""
+    ids = [await _add(app, household, symbol=f"Q{i}", yahoo_symbol=f"Q{i}.DE") for i in range(3)]
+    async with _committed(app) as s:
+        settings = SettingsService(s, app.state.data_keys)
+        for instrument_id in ids:
+            await sectors.queue_fetch(s, settings, household.id, instrument_id)
+    queued = await _queued(app)
+    assert queued == [{"instrument_id": str(i)} for i in ids]
+    fake_pricing.yahoo.profiles = {f"Q{i}.DE": {"energy": "1"} for i in range(3)}
+    first = await jobs.fetch_sectors(_ctx(app), queued[0])
+    assert first["found"] == 3
+    assert sorted(fake_pricing.yahoo.profiled) == ["Q0.DE", "Q1.DE", "Q2.DE"]
+    for payload in queued[1:]:
+        assert (await jobs.fetch_sectors(_ctx(app), payload))["found"] == 0
+    assert len(fake_pricing.yahoo.profiled) == 3
+
+
+async def test_a_lookup_writes_its_rows_update_time(
+    app: FastAPI, household: Household, fake_pricing: FakePricing
+) -> None:
+    old = await _add(app, household, symbol="OLD", yahoo_symbol="OLD.DE")
+    await _keep(app, old, {"energy": "1"}, NOW - timedelta(days=40))
+    long_ago = datetime(2020, 1, 1, tzinfo=UTC)
+    async with _committed(app) as s:
+        await s.execute(update(InstrumentSector).values(updated_at=long_ago))
+    fake_pricing.yahoo.profiles = {"OLD.DE": {"utilities": "1"}}
+    await _fetch(app, household, fake_pricing)
+    row = await _row(app, old)
+    assert row is not None and row.weights == {"utilities": "1.000000"}
+    assert row.updated_at > long_ago
+
+
+async def test_the_daily_catch_up_stops_once_yahoo_says_too_many(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """finpanel keeps one household, but the run walks them all: once Yahoo says too many,
+    the next is not asked (here the same household twice, so a second ask would show)."""
+
+    async def twice(session: AsyncSession) -> list[uuid.UUID]:
+        return [household.id, household.id]
+
+    await _add(app, household, symbol="ONE", yahoo_symbol="ONE.DE")
+    fake_pricing.yahoo.profiles = {"ONE.DE": PriceRateLimited(60)}
+    monkeypatch.setattr(jobs, "_households", twice)
+    assert (await jobs.snapshot(_ctx(app), {}))["status"] == "ok"
+    assert fake_pricing.yahoo.profiled == ["ONE.DE"]
+    assert (await jobs.fetch_sectors(_ctx(app), {}))["failed"] == 1
+    assert fake_pricing.yahoo.profiled == ["ONE.DE", "ONE.DE"]
+
+
+async def test_a_bug_in_one_lookup_lets_the_others_finish_then_fails_the_run(
+    app: FastAPI, household: Household, fake_pricing: FakePricing
+) -> None:
+    for i in range(3):
+        await _add(app, household, symbol=f"B{i}", yahoo_symbol=f"B{i}.DE")
+    # The bug comes at once, while the other two are still waiting on Yahoo.
+    fake_pricing.yahoo.profile_delays = {"B1.DE": 0.05, "B2.DE": 0.05}
+    fake_pricing.yahoo.profiles = {"B0.DE": RuntimeError("a bug")}
+    with pytest.raises(RuntimeError, match="a bug"):
+        await _fetch(app, household, fake_pricing)
+    # Every lookup had ended when the run failed: none was left in flight.
+    assert fake_pricing.yahoo.in_flight == 0
+    assert len(fake_pricing.yahoo.profiled) == 3
 
 
 async def test_a_refused_lookup_keeps_the_old_row(
@@ -254,14 +396,17 @@ def test_the_job_sweeps_monthly() -> None:
     assert desc.schedule is None
 
 
-async def test_the_job_looks_up_one_listing_or_sweeps_every_one(
+async def test_a_listings_run_asks_what_has_none_and_the_sweep_what_is_due(
     app: FastAPI, household: Household, fake_pricing: FakePricing
 ) -> None:
-    one = await _add(app, household, symbol="ONE", yahoo_symbol="ONE.DE")
-    await _add(app, household, symbol="TWO", yahoo_symbol="TWO.DE")
+    # Picked, not bought yet: the run that names it still asks about it.
+    one = await _add(app, household, units=None, symbol="ONE", yahoo_symbol="ONE.DE")
+    stale = await _add(app, household, symbol="TWO", yahoo_symbol="TWO.DE")
+    await _keep(app, stale, {"energy": "1"}, NOW - timedelta(days=40))
     fake_pricing.yahoo.profiles = {"ONE.DE": {"energy": "1"}, "TWO.DE": {"energy": "1"}}
     result = await jobs.fetch_sectors(_ctx(app), {"instrument_id": str(one)})
     assert result == {"status": "ok", "found": 1, "none": 0, "failed": 0}
+    # Kept a month ago: the monthly run's, not this one's.
     assert fake_pricing.yahoo.profiled == ["ONE.DE"]
     assert (await jobs.fetch_sectors(_ctx(app), {}))["found"] == 1
     assert fake_pricing.yahoo.profiled == ["ONE.DE", "TWO.DE"]

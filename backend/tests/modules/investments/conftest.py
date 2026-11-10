@@ -80,8 +80,10 @@ class FakePriceSource:
         # Anything not here has nothing on it. `profiled` records every symbol asked.
         self.profiles: dict[str, Any] = {}
         self.profiled: list[str] = []
-        # Seconds each sectors call takes, so a test can see how many run at once.
+        # Seconds each sectors call takes (or, by symbol, `profile_delays`), so a test can see
+        # how many run at once.
         self.profile_delay = 0.0
+        self.profile_delays: dict[str, float] = {}
         self.in_flight = 0
         self.most_in_flight = 0
 
@@ -155,7 +157,7 @@ class FakePriceSource:
         self.in_flight += 1
         self.most_in_flight = max(self.most_in_flight, self.in_flight)
         try:
-            await asyncio.sleep(self.profile_delay)
+            await asyncio.sleep(self.profile_delays.get(symbol, self.profile_delay))
         finally:
             self.in_flight -= 1
         answer = self.profiles.get(symbol)

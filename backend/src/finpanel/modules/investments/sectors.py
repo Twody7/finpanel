@@ -5,10 +5,14 @@
   `bonds_cash`. Alpha Vantage is never asked (its daily budget is the prices'), nor CoinGecko:
   a coin is the `crypto` sector by its kind, and has no row.
 - **When.** A listing added or relisted queues `JOB_NAME {"instrument_id": ...}`
-  (`queue_fetch`: the request never waits on Yahoo). The job's monthly run asks again for a fund
-  kept `FUND_AGE` or more, a share `SHARE_AGE` or more, and any listing with nothing kept; the
-  daily snapshot run asks only for those with nothing kept (`missing_only`). At most
-  `CONCURRENCY` at once; Yahoo saying too many stops the run. With `investments.fetch_sectors`
+  (`queue_fetch`: the request never waits on Yahoo). That run asks about it and every other
+  listing with nothing kept, in one handshake with Yahoo, so the runs queued after it (a broker
+  import queues one per listing) find nothing to ask. The job's monthly run asks again for a
+  fund, or a listing Yahoo had nothing on, kept `FUND_AGE` or more, a share `SHARE_AGE` or
+  more, and any listing with nothing kept; the daily snapshot run asks only for those with
+  nothing kept (`missing_only`). Only listings held, or with an entry in the last
+  `valuation.SOLD_OUT_DAYS`, are asked about (and the one a run names). At most `CONCURRENCY`
+  at once; Yahoo saying too many stops the run. With `investments.fetch_sectors`
   off nothing is queued or asked, and the overview has no split by sector.
 - **What is kept.** One `instrument_sector` row per listing: its weights, or `unknown` when
   Yahoo had nothing on it. A lookup Yahoo didn't answer keeps the row it had, or none.
@@ -29,13 +33,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any, Final
 
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.modules.investments import valuation
 from finpanel.modules.investments.instruments import listing_of
-from finpanel.modules.investments.models import Instrument, InstrumentSector
+from finpanel.modules.investments.models import Holding, Instrument, InstrumentSector, LedgerEntry
 from finpanel.modules.investments.pricing.provider import (
     SECTORS,
     WEIGHT_STEP,
@@ -200,33 +205,68 @@ def split(
 # Asking Yahoo
 
 
+def _held() -> Any:
+    """The instruments some owner holds units of, or that have an entry in the last
+    `valuation.SOLD_OUT_DAYS`: the lines the overview can show."""
+    since = valuation.today() - valuation.SOLD_OUT_DAYS
+    return (
+        select(Holding.instrument_id)
+        .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
+        .group_by(Holding.instrument_id)
+        .having(or_(func.sum(LedgerEntry.units) > 0, func.max(LedgerEntry.day) >= since))
+    )
+
+
 async def _due(
     session: AsyncSession,
     household_id: uuid.UUID,
     at: datetime,
     *,
-    only: uuid.UUID | None = None,
+    named: uuid.UUID | None = None,
     missing_only: bool = False,
 ) -> list[tuple[uuid.UUID, Listing]]:
-    """The household's listings (or just `only`) Yahoo can be asked about with nothing kept,
-    or (unless `missing_only`) kept long enough ago to ask again; the oldest first. Read as
-    plain values, so they outlive the transaction."""
+    """The household's listings held (`_held`), and `named` held or not (a listing just picked),
+    that Yahoo can be asked about with nothing kept, or (unless `missing_only`) kept long enough
+    ago to ask again: a share Yahoo named a sector for after `SHARE_AGE`, anything else after
+    `FUND_AGE`. The oldest first. Read as plain values, so they outlive the transaction."""
+    monthly = (Instrument.kind != "stock") | InstrumentSector.weights.has_key("unknown")
     stale = or_(
-        (Instrument.kind == "stock") & (InstrumentSector.fetched_at <= at - SHARE_AGE),
-        (Instrument.kind != "stock") & (InstrumentSector.fetched_at <= at - FUND_AGE),
+        ~monthly & (InstrumentSector.fetched_at <= at - SHARE_AGE),
+        monthly & (InstrumentSector.fetched_at <= at - FUND_AGE),
     )
-    due = (
-        InstrumentSector.id.is_(None) if missing_only else or_(InstrumentSector.id.is_(None), stale)
-    )
+    missing = InstrumentSector.id.is_(None)
+    counted: ColumnElement[bool] = Instrument.id.in_(_held())
+    if named is not None:
+        counted = counted | (Instrument.id == named)
     query = (
         select(Instrument)
         .outerjoin(InstrumentSector, InstrumentSector.instrument_id == Instrument.id)
-        .where(Instrument.household_id == household_id, _askable(), due)
+        .where(
+            Instrument.household_id == household_id,
+            _askable(),
+            counted,
+            missing if missing_only else or_(missing, stale),
+        )
         .order_by(Instrument.created_at, Instrument.id)
     )
-    if only is not None:
-        query = query.where(Instrument.id == only)
     return [(i.id, listing_of(i)) for i in (await session.execute(query)).scalars()]
+
+
+async def _waiting(
+    session: AsyncSession, household_id: uuid.UUID, instrument_id: uuid.UUID
+) -> bool:
+    """Whether Yahoo can be asked about this listing of the household and nothing is kept."""
+    found = await session.execute(
+        select(Instrument.id)
+        .outerjoin(InstrumentSector, InstrumentSector.instrument_id == Instrument.id)
+        .where(
+            Instrument.id == instrument_id,
+            Instrument.household_id == household_id,
+            _askable(),
+            InstrumentSector.id.is_(None),
+        )
+    )
+    return found.first() is not None
 
 
 def _stored(weights: Weights) -> dict[str, str]:
@@ -244,7 +284,8 @@ async def _save(
         async with session.begin_nested():
             await session.execute(
                 stmt.on_conflict_do_update(
-                    constraint="instrument_sector_instrument_uq", set_=values
+                    constraint="instrument_sector_instrument_uq",
+                    set_={**values, "updated_at": func.now()},
                 )
             )
     except IntegrityError:
@@ -267,14 +308,15 @@ async def fetch(
     pricing: Pricing,
     household_id: uuid.UUID,
     *,
-    only: uuid.UUID | None = None,
+    named: uuid.UUID | None = None,
     missing_only: bool = False,
 ) -> Fetched:
     """Ask Yahoo about the household's listings that are due (`_due`), `CONCURRENCY` at once.
     The list is read and its transaction ended before any request goes out; the answers are
-    written after, in one short transaction. Commits."""
+    written after, in one short transaction. A lookup that raises something other than a
+    source's error fails the call, once every other lookup has ended. Commits."""
     at = now()
-    due = await _due(session, household_id, at, only=only, missing_only=missing_only)
+    due = await _due(session, household_id, at, named=named, missing_only=missing_only)
     await session.commit()
     out = Fetched()
     answers: list[tuple[uuid.UUID, Weights | None]] = []
@@ -299,7 +341,11 @@ async def fetch(
             out.found += 1
         answers.append((instrument_id, weights))
 
-    await asyncio.gather(*(ask(i, listing) for i, listing in due))
+    # Every lookup ends before this returns or raises: none outlives the source's client.
+    ended = await asyncio.gather(*(ask(i, listing) for i, listing in due), return_exceptions=True)
+    for outcome in ended:
+        if isinstance(outcome, BaseException):
+            raise outcome
     for instrument_id, weights in answers:
         await _save(session, instrument_id, weights, at)
     await session.commit()
@@ -319,7 +365,7 @@ async def queue_fetch(
     is waiting already. Asks Yahoo nothing: the worker does. Flushes; the caller commits."""
     if not await enabled(settings):
         return
-    if not await _due(session, household_id, now(), only=instrument_id, missing_only=True):
+    if not await _waiting(session, household_id, instrument_id):
         return
     waiting = await jobs_service.active_runs_by(session, JOB_NAME, "instrument_id")
     if str(instrument_id) not in waiting:

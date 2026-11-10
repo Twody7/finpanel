@@ -404,15 +404,17 @@ async def _fetch_sectors(ctx: JobContext) -> None:
                 return
             async with _pricing(ctx) as pricing:
                 for household_id in await _households(session):
-                    await sectors.fetch(session, pricing, household_id, missing_only=True)
+                    got = await sectors.fetch(session, pricing, household_id, missing_only=True)
+                    if got.limited:
+                        break  # Yahoo said too many: ask nothing more today
     except Exception as exc:  # never the snapshots' failure
         log.warning("sectors not fetched", extra={"error": type(exc).__name__})
 
 
 async def fetch_sectors(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
-    """The sectors of the listing just added (`{"instrument_id": ...}`), or of every listing
-    due (the monthly run, Run now). A lookup Yahoo didn't answer is a count in the result;
-    a bug fails the run, so it shows."""
+    """The sectors of the listing just added (`{"instrument_id": ...}`) and of every other
+    listing with none kept, or of every listing due (the monthly run, Run now). A lookup Yahoo
+    didn't answer is a count in the result; a bug fails the run, so it shows."""
     only: uuid.UUID | None = None
     if "instrument_id" in payload:
         try:
@@ -426,10 +428,14 @@ async def fetch_sectors(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
         got = sectors.Fetched()
         async with _pricing(ctx) as pricing:
             for household_id in await _households(session):
-                one = await sectors.fetch(session, pricing, household_id, only=only)
+                one = await sectors.fetch(
+                    session, pricing, household_id, named=only, missing_only=only is not None
+                )
                 got.found += one.found
                 got.none += one.none
                 got.failed += one.failed
+                if one.limited:
+                    break
     return {"status": "ok", "found": got.found, "none": got.none, "failed": got.failed}
 
 
