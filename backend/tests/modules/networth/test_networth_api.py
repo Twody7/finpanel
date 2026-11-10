@@ -102,7 +102,9 @@ async def test_both_need_a_session(client: httpx.AsyncClient) -> None:
         assert (await client.get(path)).status_code == 401
 
 
-async def test_an_item_alone_is_data(app: FastAPI, household: Household, logged_in: httpx.AsyncClient) -> None:
+async def test_an_item_alone_is_data(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
     async with committed(app) as s:
         await item(s, household, "Hillside flat", "property", [(date(2020, 3, 1), "100000")])
     assert (await logged_in.get("/api/v1/networth")).json()["has_data"] is True
