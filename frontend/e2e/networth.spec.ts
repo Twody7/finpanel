@@ -9,8 +9,8 @@ import { test, expect, type Page } from "@playwright/test";
 // before the flat come from the instance the earlier specs built, read from the API, so the
 // spec asserts on the difference the flat makes, whatever the accounts hold.
 test.describe.configure({ mode: "serial" });
-// finpanel's days run on UTC: the dialogs' default day is the browser's, so the browser keeps
-// UTC too and no value lands on a day the server hasn't reached yet.
+// finpanel's days run on UTC: the dialogs' default day is `items.today()`, UTC too, and the
+// browser keeps UTC so the days the spec types agree with it.
 test.use({ timezoneId: "UTC" });
 
 const FLAT = "Hillside flat";

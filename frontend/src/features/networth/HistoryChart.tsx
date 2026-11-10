@@ -22,7 +22,8 @@ import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useNetWorthHistory, type HistoryPoint } from "./api";
-import { DENSE, fullDay, monthEnd, xLabels, yScale } from "./history";
+import { DENSE, monthEnd, xLabels, yScale } from "./history";
+import { fullDay } from "./items";
 
 const FALLBACK_W = 720; // until the plot has been measured (and in jsdom)
 const TOP = 24;

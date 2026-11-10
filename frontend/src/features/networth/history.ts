@@ -80,14 +80,3 @@ export function monthEnd(day: string) {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return `${day.slice(0, 8)}${String(last).padStart(2, "0")}`;
 }
-
-/** "31 Oct 2026", for a calendar day: in UTC, so it never slips a day. */
-export function fullDay(day: string, vocab: string) {
-  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
-  return new Intl.DateTimeFormat(vocab, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(y, m - 1, d)));
-}
