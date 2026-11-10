@@ -21,7 +21,7 @@ import { formatMoney } from "@/shared/format";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
-import { Tabs, tabPanelId } from "@/shared/ui/Tabs";
+import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import type { Instrument, Line, Overview } from "./api";
 import { GroupLogo, IconBadge, InstrumentLogo } from "./InstrumentLogo";
 import {
@@ -579,7 +579,7 @@ export function SplitDonuts({
           {halves.map((h) => (
             <Half
               key={h.key}
-              id={tabbed ? tabPanelId(tabKey(h.key)) : undefined}
+              tab={tabbed ? tabKey(h.key) : undefined}
               title={h.title}
               tabbed={tabbed}
               className={tabbed && h.key !== current ? UNPICKED : ""}
@@ -596,15 +596,19 @@ export function SplitDonuts({
 /** How many halves the card shows, and whether tabs pick one: what each half lays out by. */
 const LayoutContext = createContext({ count: 1, tabbed: false });
 
-/** A half: its title, then its donut and legend (or the sector lookup's placeholder). */
+/**
+ * A half: its title, then its donut and legend (or the sector lookup's placeholder). Behind
+ * tabs it is its `tab`'s panel, named by the tab, as Expenses' and Children's are; alone, its
+ * title names it.
+ */
 function Half({
-  id,
+  tab,
   title,
   tabbed,
   className,
   children,
 }: {
-  id?: string;
+  tab?: string;
   title: string;
   tabbed: boolean;
   className: string;
@@ -613,8 +617,13 @@ function Half({
   const titleId = useId();
   return (
     <section
-      id={id}
-      aria-labelledby={titleId}
+      {...(tab
+        ? {
+            id: tabPanelId(tab),
+            role: "tabpanel",
+            "aria-labelledby": tabId(tab),
+          }
+        : { "aria-labelledby": titleId })}
       className={`${HALF} ${className}`}
     >
       {/* Behind tabs the tab names the half: its title is for screen readers there. */}

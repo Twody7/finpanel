@@ -650,12 +650,12 @@ test("one holding needs no split; two kinds get both donuts, each with its legen
     split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
   ).toEqual(["By kind", "By holding"]);
   // The legend is the donut's accessible version: name, %, and the amount for screen readers.
-  const kinds = within(split.getByRole("region", { name: "By kind" }));
+  const kinds = within(split.getByRole("tabpanel", { name: "Kind" }));
   expect(kinds.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
     "ETFs71%, €1,200.00",
     "Crypto29%, €500.00",
   ]);
-  const byHolding = within(split.getByRole("region", { name: "By holding" }));
+  const byHolding = within(split.getByRole("tabpanel", { name: "Holding" }));
   expect(byHolding.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
     "GGlobal Index Fund71%, €1,200.00",
     "EExample Coin29%, €500.00",
@@ -699,7 +699,7 @@ test("two holdings of one kind: the split by holding alone", async () => {
 test("Hide amounts blurs the legend's amounts, never its percentages", async () => {
   localStorage.setItem("finpanel.hideAmounts", "true");
   renderPage();
-  const kinds = within(await screen.findByRole("region", { name: "By kind" }));
+  const kinds = within(await screen.findByRole("tabpanel", { name: "Kind" }));
   const [etfs] = kinds.getAllByRole("listitem");
   expect(etfs).toHaveTextContent("71%");
   expect(within(etfs!).getByText("hidden")).toBeInTheDocument();
@@ -1630,7 +1630,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
 
   test("hovering a holding shows its logo in the centre; a kind, its icon badge", async () => {
     const { user } = renderPage();
-    const byHolding = await screen.findByRole("region", { name: "By holding" });
+    const byHolding = await screen.findByRole("tabpanel", { name: "Holding" });
     const centre = within(byHolding).getByTestId("donut-centre");
     expect(centre).toHaveClass("opacity-0");
     await user.hover(within(byHolding).getAllByRole("listitem")[0]!);
@@ -1641,7 +1641,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     await user.unhover(within(byHolding).getAllByRole("listitem")[0]!);
     expect(centre).toHaveClass("opacity-0");
 
-    const byKind = screen.getByRole("region", { name: "By kind" });
+    const byKind = screen.getByRole("tabpanel", { name: "Kind" });
     const kindCentre = within(byKind).getByTestId("donut-centre");
     await user.hover(within(byKind).getAllByRole("listitem")[1]!);
     expect(kindCentre).toHaveClass("opacity-100");
@@ -1652,10 +1652,10 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
 
   test("every legend row has its mark: a kind's icon badge, a holding's logo", async () => {
     renderPage();
-    const byKind = await screen.findByRole("region", { name: "By kind" });
+    const byKind = await screen.findByRole("tabpanel", { name: "Kind" });
     const [etfs] = within(byKind).getAllByRole("listitem");
     expect(etfs!.querySelector("svg")).toHaveClass("lucide-boxes", "h-3");
-    const byHolding = screen.getByRole("region", { name: "By holding" });
+    const byHolding = screen.getByRole("tabpanel", { name: "Holding" });
     expect(within(byHolding).getAllByRole("listitem")[0]).toHaveTextContent(
       /^G/,
     );
@@ -1699,7 +1699,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     expect(
       split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual(["By kind", "By sector", "By holding"]);
-    const bySector = within(split.getByRole("region", { name: "By sector" }));
+    const bySector = within(split.getByRole("tabpanel", { name: "Sector" }));
     const rows = bySector.getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
       "Technology53%, €900.00",
@@ -1744,7 +1744,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
   test("while the first lookup runs, By sector says so in place of its donut", async () => {
     renderPage(sectored({ by_sector: [], sectors_pending: true }));
     const bySector = within(
-      await screen.findByRole("region", { name: "By sector" }),
+      await screen.findByRole("tabpanel", { name: "Sector" }),
     );
     expect(bySector.getByText("Looking up sectors")).toBeInTheDocument();
     expect(bySector.queryByRole("listitem")).not.toBeInTheDocument();
@@ -1781,9 +1781,20 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     expect(tabs.parentElement!.className).toContain(
       "[@container_split_(min-width:44rem)]:hidden",
     );
+    // Each half is its tab's panel, named by the tab, as Expenses' and Children's are.
+    const panels = split.getAllByRole("tabpanel");
+    expect(panels.map((p) => p.getAttribute("aria-labelledby"))).toEqual(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((t) => t.id),
+    );
+    expect(split.getByRole("tabpanel", { name: "Sector" })).toBe(panels[1]);
+    for (const tab of within(tabs).getAllByRole("tab"))
+      expect(document.getElementById(tab.getAttribute("aria-controls")!)).toBe(
+        panels[within(tabs).getAllByRole("tab").indexOf(tab)],
+      );
     const shown = () =>
-      split
-        .getAllByRole("region")
+      panels
         .filter((r) => !r.classList.contains("hidden"))
         .map((r) => r.querySelector("h3")!.textContent);
     // Kind by default; the others stay mounted for the wider card.
@@ -1830,6 +1841,11 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     );
     const split = within(await screen.findByRole("region", { name: "Split" }));
     expect(split.queryByRole("tablist")).not.toBeInTheDocument();
+    // No tab names it: its own title does, and it is no tab's panel.
+    expect(split.queryByRole("tabpanel")).not.toBeInTheDocument();
+    expect(
+      split.getByRole("region", { name: "By holding" }),
+    ).toBeInTheDocument();
   });
 
   test("Bitcoin and Ether alone, the other coins as Altcoins with their symbols", async () => {
