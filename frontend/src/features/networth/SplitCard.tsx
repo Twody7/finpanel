@@ -3,14 +3,14 @@ import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import { useLocale } from "@/features/household/useLocale";
 import { useInvestmentsPageOn } from "@/features/investments/api";
+import { CHART_INK as INK } from "@/shared/charts/colours";
 import {
   arcAngles,
   labelAt,
   pctLabel,
   sector,
   sliceLabel,
-} from "@/features/investments/SplitDonuts";
-import { INK } from "@/features/investments/units";
+} from "@/shared/charts/donutGeometry";
 import { negate, percentOf, sign, sum } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { Card, SectionHeader } from "@/shared/ui/Card";
