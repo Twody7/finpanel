@@ -214,3 +214,58 @@ test("the area under Total closes to the zero line, below zero too", async () =>
   // Every Total is below zero, so the zero line is above every point of the line.
   for (const [, y] of at.slice(0, -2)) expect(y).toBeGreaterThan(zeroEnd[1]!);
 });
+
+test("the area is under the hover line, so the fill never tints it", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  fireEvent.pointerMove(plot, {
+    clientX: 400,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  await screen.findByTestId("history-tip");
+  const area = region.querySelector('[data-testid="history-area"]')!;
+  const cursor = region.querySelector('[data-testid="history-cursor"]')!;
+  expect(
+    area.compareDocumentPosition(cursor) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("the tooltip's swatches carry the lines' colours, Total first", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  fireEvent.pointerMove(plot, {
+    clientX: 400,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  const tip = await screen.findByTestId("history-tip");
+  const swatches = [...tip.querySelectorAll("span.h-0\\.5")];
+  expect(swatches.map((s) => s.className.match(/bg-chart-\d/)?.[0])).toEqual([
+    "bg-chart-1",
+    "bg-chart-4",
+  ]);
+  expect(swatches[0]!.closest("dt")).toHaveClass("text-text-muted");
+});
+
+test("with every Total above zero, the area closes down to the zero line", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const d = region
+    .querySelector('[data-testid="history-area"]')!
+    .getAttribute("d")!;
+  const at = [...d.matchAll(/[ML]([\d.-]+),([\d.-]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+  // One point per month end and today, then back along the zero line.
+  expect(at).toHaveLength(historyFixture().length + 2);
+  const [first, zeroEnd, zeroStart] = [at[0]!, at.at(-2)!, at.at(-1)!];
+  expect(zeroEnd[1]).toBe(zeroStart[1]);
+  expect(zeroStart[0]).toBe(first[0]);
+  expect(d.trim().endsWith("Z")).toBe(true);
+  // The zero line is below every point of the line (a larger y).
+  for (const [, y] of at.slice(0, -2)) expect(y).toBeLessThan(zeroEnd[1]!);
+});

@@ -323,8 +323,16 @@ function Plot({
                 }
               />
             ))}
+            {/* Under Total, closed to the zero line: below zero it fills up to it. Before the
+                hover line, so the fill never tints it. */}
+            <path
+              data-testid="history-area"
+              d={`${path(0, last, (p) => p.total)} L${cx(last)},${yOf("0")} L${cx(0)},${yOf("0")} Z`}
+              className="fill-chart-1/10 dark:fill-chart-1/15"
+            />
             {active && (
               <line
+                data-testid="history-cursor"
                 x1={cx(active.index)}
                 x2={cx(active.index)}
                 y1={TOP}
@@ -333,12 +341,6 @@ function Plot({
                 className="stroke-border-strong"
               />
             )}
-            {/* Under Total, closed to the zero line: below zero it fills up to it. */}
-            <path
-              data-testid="history-area"
-              d={`${path(0, last, (p) => p.total)} L${cx(last)},${yOf("0")} L${cx(0)},${yOf("0")} Z`}
-              className="fill-chart-1/10 dark:fill-chart-1/15"
-            />
             {SERIES.map((s) => {
               const value = (p: HistoryPoint) => p[s.key];
               return (
