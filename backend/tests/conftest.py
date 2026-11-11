@@ -290,6 +290,7 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
         await s.execute(
             text(
                 "truncate net_worth_value, net_worth_item, exchange_connection, instrument_logo, "
+                "instrument_sector, "
                 "investment_month_close, "
                 "valuation_snapshot, fx_rate, "
                 "price, ledger_entry, holding, instrument, household_child, "

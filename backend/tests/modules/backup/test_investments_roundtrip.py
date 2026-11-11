@@ -29,6 +29,7 @@ from finpanel.modules.investments.models import (
     Holding,
     Instrument,
     InstrumentLogo,
+    InstrumentSector,
     InvestmentMonthClose,
     LedgerEntry,
     Price,
@@ -55,6 +56,7 @@ TABLES = (
     "exchange_connection",
     "instrument",
     "instrument_logo",
+    "instrument_sector",
     "holding",
     "ledger_entry",
     "price",
@@ -141,6 +143,12 @@ async def _seed_investments(url: str) -> None:
                     ),
                     InstrumentLogo(
                         instrument_id=coin.id, fetched_at=now, retry_after=now + timedelta(days=30)
+                    ),
+                    InstrumentSector(
+                        instrument_id=etf.id,
+                        weights={"technology": "0.700000", "bonds_cash": "0.300000"},
+                        source="yahoo",
+                        fetched_at=now,
                     ),
                 ]
             )
@@ -327,7 +335,8 @@ async def _change_everything(url: str) -> None:
         async with engine.begin() as c:
             await c.execute(
                 text(
-                    "truncate ledger_entry, holding, instrument_logo, price, instrument, fx_rate,"
+                    "truncate ledger_entry, holding, instrument_logo, instrument_sector, price,"
+                    " instrument, fx_rate,"
                     " valuation_snapshot, investment_month_close, exchange_connection,"
                     " net_worth_item, net_worth_value"
                 )
@@ -358,6 +367,7 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
         "exchange_connection": 1,
         "instrument": 2,
         "instrument_logo": 2,
+        "instrument_sector": 1,
         "holding": 4,
         "ledger_entry": 7,
         "price": 2,

@@ -1,4 +1,12 @@
-import { clockTime, closeAge, isLast30, symbolList, weekDay } from "./units";
+import {
+  clockTime,
+  closeAge,
+  isLast30,
+  KIND_ICON,
+  KIND_TINT,
+  symbolList,
+  weekDay,
+} from "./units";
 
 test("a time of day follows the household's convention, without a padded hour in 12-hour time", () => {
   const at = new Date(2026, 9, 26, 8, 10);
@@ -31,4 +39,26 @@ test("Last 30 days: the base is 30 days back on finpanel's UTC day, else the his
   expect(isLast30("2026-09-20", now)).toBe(true);
   expect(isLast30("2026-09-25", now)).toBe(false);
   expect(isLast30("2026-10-23", now)).toBe(false);
+});
+
+test("each kind has its icon, and its badge takes its colour's tint", () => {
+  expect(
+    Object.fromEntries(
+      Object.entries(KIND_ICON).map(([kind, icon]) => [kind, icon.displayName]),
+    ),
+  ).toEqual({
+    etf: "Boxes",
+    // Building2, by its current name.
+    stock: "BuildingComplex",
+    fund: "Briefcase",
+    crypto: "Bitcoin",
+    other: "Shapes",
+  });
+  expect(KIND_TINT).toEqual({
+    etf: "bg-chart-1/20",
+    stock: "bg-chart-3/20",
+    fund: "bg-chart-2/20",
+    crypto: "bg-chart-6/20",
+    other: "bg-chart-other/20",
+  });
 });

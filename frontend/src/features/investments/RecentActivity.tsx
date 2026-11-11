@@ -25,7 +25,7 @@ const SECTION = `${CARD} ${CARD_PADDING} flex h-full flex-col gap-2 [container-t
 /**
  * "Recent activity" (UX review children-row §2.2): the owner's last buys and sales, as a log
  * (the household's own on its page, a child's on theirs). Four rows; with `space` (the px the
- * card may take on the household's page, beside its holdings or its split), as many whole
+ * card may take on the household's page, beside its holdings), as many whole
  * rows as fit there, of the `limit` fetched, never under four. "See all history" shows whenever there are more
  * than it lists. With `named`, a wide card names each holding after its ticker. Every save,
  * delete, undo and restore refreshes it (its query sits under the entries' key).
@@ -34,14 +34,11 @@ export function RecentActivity({
   overview,
   limit = RECENT,
   space,
-  give,
   named = false,
 }: {
   overview: Overview;
   limit?: number;
   space?: number;
-  /** What the last row may run past `space` by (`rowsThatFit`). */
-  give?: number;
   named?: boolean;
 }) {
   const { t } = useTranslation();
@@ -82,10 +79,9 @@ export function RecentActivity({
       row: (bottom - top) / rows.length,
       min: RECENT,
       max: count,
-      give,
     });
     setShown((was) => (was === next ? was : next));
-  }, [space, count, give]);
+  }, [space, count]);
   useLayoutEffect(measure, [measure, data, shown]);
   useEffect(() => {
     const el = card.current;

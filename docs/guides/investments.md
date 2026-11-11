@@ -8,7 +8,7 @@ You can start in three ways: record each holding with **Trade**, bring in your p
 
 - **Worth today**: your holdings at their latest prices, across every account that holds them. A holding with no price yet, or in a currency with no exchange rate yet, isn't counted, and the ⓘ beside the figure names it.
 - **Last 30 days** and **Since January**: how that worth changed. The amount includes what you put in or took out; the ▲/▼ % beside it is the market's part alone, and hovering it shows what you put in. A holding with no price on the first day of the period is left out of the change, and the ⓘ says how many. finpanel writes each day's value at 23:30 UTC, so a new page says "Ready tomorrow" until it has a first one, and "From 24 Oct" (say) when its history starts later than the period does.
-- **Split**: two donuts, by kind and by holding.
+- **Split**: how the worth divides by kind, by sector and by holding. By sector appears once finpanel knows your holdings' sectors (see [Sectors](#sectors)).
 - **Holdings**, grouped by kind: each with its logo, units, price and value. The % beside a price is that day's move. Click a column header to order them by name, units, price or value. A holding you sold entirely stays listed as **Sold out** for 30 days after its last entry, so you can still correct a mistaken sale.
 - **Updated at** shows when the newest price arrived, then, with Kraken connected, when Kraken last synced. **↻ Refresh prices** asks the sources (and Kraken) again straight away; after a refresh, it waits five minutes before the next.
 
@@ -57,7 +57,11 @@ Both keys are optional, in **Admin → Integrations → Price providers**, each 
 
 finpanel fetches each listing's logo once and keeps it, so your browser never contacts anyone else for it: from CoinGecko for a coin, and from Financial Modeling Prep for the rest. To stop that, turn off **Fetch logos for your holdings** in the same card. The logos already kept stay, and the others show a letter instead.
 
-What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only); and, if you connect Kraken, the code of each coin held there that finpanel doesn't know yet (CoinGecko), while Kraken receives one signed request for your balances at each sync (see the [Kraken guide](kraken.md#whats-sent)). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
+### Sectors
+
+finpanel asks Yahoo Finance which sector each stock is in and how each ETF or fund spreads across sectors: when you add a listing, then again each month for funds and each quarter for stocks. A fund's bonds, cash and anything else that isn't shares show as **Bonds and cash**; every coin is **Crypto**; a holding Yahoo has nothing on yet is **Unknown**, and finpanel looks again the next month. Yahoo receives each listing's ticker, and gives finpanel a session cookie to ask with; nothing else. To stop it, turn off **Look up sectors for your holdings** in the same card: nothing more is asked and the By sector donut goes away.
+
+What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold (for their prices and, at Yahoo Finance, their sectors), what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only); and, if you connect Kraken, the code of each coin held there that finpanel doesn't know yet (CoinGecko), while Kraken receives one signed request for your balances at each sync (see the [Kraken guide](kraken.md#whats-sent)). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
 
 ## Kraken
 

@@ -8,9 +8,10 @@ the fakes in tests/modules/investments/conftest.py, never the network.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Protocol
 
 # A day's closing price and its currency.
@@ -154,6 +155,47 @@ class Hit:
     currency: str | None = None
 
 
+# The sectors the split by sector names: GICS's eleven, then every coin (`crypto`), the part of
+# a fund that isn't shares (`bonds_cash`: its bonds, cash and anything else) and no data
+# (`unknown`). In this order wherever two weigh the same.
+SECTORS = (
+    "technology",
+    "health_care",
+    "financials",
+    "consumer_discretionary",
+    "consumer_staples",
+    "communication_services",
+    "industrials",
+    "energy",
+    "materials",
+    "utilities",
+    "real_estate",
+    "crypto",
+    "bonds_cash",
+    "unknown",
+)
+# A listing's spread across `SECTORS`: fractions above zero, to six places, adding up to one.
+Weights = dict[str, Decimal]
+WEIGHT_STEP = Decimal("0.000001")
+
+
+def exact_weights(raw: Mapping[str, Decimal]) -> Weights | None:
+    """`raw` as fractions of its own total, each to six places, the rounding's remainder on the
+    largest so they add up to exactly one; none that round to nothing. None when nothing in
+    `raw` is above zero. Keys outside `SECTORS` are left out."""
+    kept = {k: v for k, v in raw.items() if k in SECTORS and v > 0}
+    total = sum(kept.values(), Decimal(0))
+    if total <= 0:
+        return None
+    out = {k: (v / total).quantize(WEIGHT_STEP, ROUND_HALF_EVEN) for k, v in kept.items()}
+    out = {k: v for k, v in out.items() if v > 0}
+    if not out:
+        return None
+    largest = max(out, key=lambda k: (out[k], -SECTORS.index(k)))
+    out[largest] += Decimal(1) - sum(out.values(), Decimal(0))
+    return out
+
+
 class PriceSource(Protocol):
     # Recorded on each quote (`Quote.provider`) and in logs.
     name: str
@@ -180,6 +222,14 @@ class CoinSource(PriceSource, Protocol):
         ...
 
 
+class ProfileSource(Protocol):
+    async def sectors(self, listing: Listing) -> Weights | None:
+        """How the listing spreads across `SECTORS` (`exact_weights`): a share all in its own,
+        a fund by its holdings. None when the source answered and has nothing on it; raises
+        `PriceError` when it didn't answer."""
+        ...
+
+
 class ListingSource(PriceSource, Protocol):
     """A source that can search in two steps, so a caller decides which results are worth a
     second request (a broker import's preview, Ruling 87)."""
@@ -192,3 +242,7 @@ class ListingSource(PriceSource, Protocol):
         """The result as a listing: its currency read when the search didn't give it. None
         when it can't be one finpanel can value or store."""
         ...
+
+
+class StockSource(ListingSource, ProfileSource, Protocol):
+    """Yahoo: listings, their prices, and their sectors."""

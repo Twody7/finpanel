@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -75,6 +76,16 @@ class FakePriceSource:
         self._found: dict[str, Listing] = {}
         self.calls: list[str] = []
         self.closed = False
+        # Sectors by Yahoo symbol: weights, None (nothing on it) or an exception to raise.
+        # Anything not here has nothing on it. `profiled` records every symbol asked.
+        self.profiles: dict[str, Any] = {}
+        self.profiled: list[str] = []
+        # Seconds each sectors call takes (or, by symbol, `profile_delays`), so a test can see
+        # how many run at once.
+        self.profile_delay = 0.0
+        self.profile_delays: dict[str, float] = {}
+        self.in_flight = 0
+        self.most_in_flight = 0
 
     def _check(self, name: str) -> None:
         self.calls.append(name)
@@ -139,6 +150,20 @@ class FakePriceSource:
         if rows is None:
             raise PriceUnavailable(f"{self.name}: no history")
         return [row for row in rows if start <= row[0] <= end]
+
+    async def sectors(self, listing: Listing) -> dict[str, Decimal] | None:
+        symbol = listing.yahoo_symbol or ""
+        self.profiled.append(symbol)
+        self.in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(self.profile_delays.get(symbol, self.profile_delay))
+        finally:
+            self.in_flight -= 1
+        answer = self.profiles.get(symbol)
+        if isinstance(answer, BaseException):
+            raise answer
+        return None if answer is None else {k: Decimal(str(v)) for k, v in answer.items()}
 
     async def aclose(self) -> None:
         self.closed = True

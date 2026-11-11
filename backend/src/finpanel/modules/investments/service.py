@@ -24,7 +24,15 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadGateway, BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import fx, instruments, jobs, ledger, prices, valuation
+from finpanel.modules.investments import (
+    fx,
+    instruments,
+    jobs,
+    ledger,
+    prices,
+    sectors,
+    valuation,
+)
 from finpanel.modules.investments.errors import RefreshTooSoon
 from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.models import (
@@ -64,6 +72,7 @@ from finpanel.modules.investments.schemas import (
     RecentEntriesOut,
     RecentEntryOut,
     RecordOut,
+    SectorSliceOut,
     SplitOut,
     UpcomingOut,
 )
@@ -276,9 +285,13 @@ def _line_order(line: LineOut) -> tuple[bool, bool, Decimal, str]:
 
 
 async def overview(
-    session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID | None
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    owner: uuid.UUID | None,
 ) -> OverviewOut:
-    """The owner's holdings today (`owner` None: the household's), grouped by kind."""
+    """The owner's holdings today (`owner` None: the household's), grouped by kind, split by
+    kind and (unless `investments.fetch_sectors` is off) by sector."""
     await _check_owner(session, household_id, owner)
     today = valuation.today()
     at = now()
@@ -400,6 +413,26 @@ async def overview(
         for kind in KINDS
         if kind in total.by_kind
     ]
+    by_sector: list[SectorSliceOut] = []
+    sectors_pending = False
+    if await sectors.enabled(settings):
+        valued = [
+            sectors.Valued(p.instrument_id, p.kind, p.value)
+            for p in found.lines
+            if p.value is not None and not p.sold_out
+        ]
+        held_ids = [v.instrument_id for v in valued]
+        weights = await sectors.kept(session, held_ids)
+        by_sector = [
+            SectorSliceOut(
+                sector=s.sector,
+                value=s.value,
+                pct=s.pct,
+                instrument_ids=s.instrument_ids,
+            )
+            for s in sectors.split(valued, weights, worth)
+        ]
+        sectors_pending = await sectors.pending(session, held_ids, weights)
     groups = [
         GroupOut(
             kind=kind,
@@ -459,6 +492,8 @@ async def overview(
         last_30_days=_change(variation.last_30_days),
         since_year=_change(variation.since_year),
         split=split,
+        by_sector=by_sector,
+        sectors_pending=sectors_pending,
         groups=groups,
         owned_accounts=owned,
         accounts=[
@@ -548,6 +583,17 @@ async def queue_logo(
     """Queue a listing's logo fetch once it is added; whether one is kept already
     (`logos.queue_fetch`: no source is asked here). Flushes; the caller commits."""
     return await logos.queue_fetch(session, settings, household_id, instrument_id)
+
+
+async def queue_sectors(
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+) -> None:
+    """Queue a listing's sector lookup once it is added or relisted (`sectors.queue_fetch`:
+    Yahoo isn't asked here). Flushes; the caller commits."""
+    await sectors.queue_fetch(session, settings, household_id, instrument_id)
 
 
 async def logo(

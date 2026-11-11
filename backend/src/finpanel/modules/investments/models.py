@@ -246,6 +246,25 @@ class InstrumentLogo(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class InstrumentSector(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """How a listing spreads across the sectors, as Yahoo last said (`sectors`): `weights` maps
+    each sector key (`pricing.provider.SECTORS`) to its fraction, a decimal string to six
+    places, together exactly one. A listing Yahoo had nothing on is `{"unknown": "1.000000"}`.
+    A coin has no row: its kind is its sector."""
+
+    __tablename__ = "instrument_sector"
+    __table_args__ = (
+        UniqueConstraint("instrument_id", name="instrument_sector_instrument_uq"),
+        CheckConstraint("jsonb_typeof(weights) = 'object'", name="instrument_sector_weights_ck"),
+    )
+    instrument_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("instrument.id", ondelete="CASCADE"), nullable=False
+    )
+    weights: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ExchangeConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A read-only key to an exchange account (Kraken's "Query Funds"), one per account. The
     key and its secret are encrypted with the data key (`exchange.service`) and never leave

@@ -278,6 +278,8 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
           minute: 0,
           day_of_week: "mon-fri",
         }),
+        // A day of the month: the sector lookups' sweep.
+        job("e.monthly", { trigger: "cron", day: 1, hour: 5, minute: 40 }),
       ]),
     ),
   );
@@ -290,6 +292,9 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
   expect(screen.getByText("Every Sunday at 22:15 UTC")).toBeInTheDocument();
   expect(screen.getByText("Off")).toBeInTheDocument();
   expect(screen.getByText("Every hour at :10")).toBeInTheDocument();
+  expect(
+    screen.getByText("Monthly, on day 1 at 05:40 UTC"),
+  ).toBeInTheDocument();
   expect(
     screen.getByText(
       JSON.stringify({

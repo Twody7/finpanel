@@ -15,7 +15,7 @@ export function ChildMark({ name }: { name: string }) {
     <span
       aria-hidden="true"
       data-tone={logoTone(name)}
-      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-text ring-1 ring-inset ${tone.fill} ${tone.ring}`}
+      className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-text ${tone.fill}`}
     >
       <span className="text-[10px] font-semibold leading-none">
         {childLetter(name)}

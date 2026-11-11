@@ -835,6 +835,8 @@
       "coingecko": "CoinGecko API key (optional)",
       "fetch_logos": "Fetch logos for your holdings",
       "fetch_logos_hint": "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
+      "fetch_sectors": "Look up sectors for your holdings",
+      "fetch_sectors_hint": "About once a month, finpanel asks Yahoo Finance which sector each stock is in and how each fund spreads across sectors, by the listing's symbol only.",
       "alpha_vantage": "Alpha Vantage API key (optional)"
     },
     "groups": {
@@ -1547,6 +1549,7 @@
     "dailyAt": "Daily at {{time}} UTC",
     "hourlyAt": "Every hour at :{{minute}}",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "monthlyAt": "Monthly, on day {{day}} at {{time}} UTC",
     "onceAt": "Once, {{when}} UTC",
     "weekdays": {
       "mon": "Monday",
@@ -2710,13 +2713,39 @@
       "crypto": "Crypto",
       "other": "Other"
     },
+    "sectors": {
+      "technology": "Technology",
+      "health_care": "Health care",
+      "financials": "Financials",
+      "consumer_discretionary": "Consumer discretionary",
+      "consumer_staples": "Consumer staples",
+      "communication_services": "Communication services",
+      "industrials": "Industrials",
+      "energy": "Energy",
+      "materials": "Materials",
+      "utilities": "Utilities",
+      "real_estate": "Real estate",
+      "crypto": "Crypto",
+      "bonds_cash": "Bonds and cash",
+      "unknown": "Unknown"
+    },
     "split": {
       "title": "Split",
       "byKind": "By kind",
+      "bySector": "By sector",
       "byHolding": "By holding",
       "altcoins": "Altcoins ({{count}})",
       "other": "Other ({{count}})",
-      "small": "<1%"
+      "small": "<1%",
+      "tabs": "Split by",
+      "tab": {
+        "kind": "Kind",
+        "sector": "Sector",
+        "holding": "Holding"
+      },
+      "lookingUp": "Looking up sectors",
+      "unknownTip": "No sector data yet for {{symbols}}. finpanel looks again each month.",
+      "bondsCashTip": "The bonds and cash held inside your funds"
     },
     "holdings": {
       "title": "Holdings",

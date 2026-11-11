@@ -286,6 +286,7 @@ def test_the_worker_entrypoint_registers_the_investments_jobs() -> None:
     assert "investments.refresh_prices" in names
     assert "investments.snapshot" in names
     assert "investments.logos" in names
+    assert "investments.sectors" in names
     assert "investments.kraken_sync" in names
 
 

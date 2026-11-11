@@ -1,6 +1,7 @@
 import { compare, ratio, sign, sum } from "@/shared/decimal";
 import { CATEGORIES, summary, year } from "../fixtures";
 import {
+  axisMoney,
   usualComparison,
   UNCATEGORISED,
   lastTwelveMonths,
@@ -346,5 +347,62 @@ describe("usualComparison", () => {
 
   test("with fewer than three months before it there is no usual to speak of", () => {
     expect(usualComparison("2026-07", history, summary, cats).months).toBe(2);
+  });
+});
+
+describe("compact axis money: k, M, B and T whatever the locale", () => {
+  const values = [
+    "950",
+    "1500",
+    "200000",
+    "1250000",
+    "-150000",
+    "-1250000",
+    "2500000000",
+  ];
+  test.each([
+    [
+      "pt-PT",
+      "EUR",
+      ["950 €", "1,5k €", "200k €", "1,25M €", "−150k €", "−1,25M €", "2,5B €"],
+    ],
+    [
+      "en-GB",
+      "GBP",
+      ["£950", "£1.5k", "£200k", "£1.25M", "−£150k", "−£1.25M", "£2.5B"],
+    ],
+    [
+      "de-DE",
+      "EUR",
+      ["950 €", "1,5k €", "200k €", "1,25M €", "−150k €", "−1,25M €", "2,5B €"],
+    ],
+    [
+      "ja-JP",
+      "JPY",
+      ["￥950", "￥1.5k", "￥200k", "￥1.25M", "−￥150k", "−￥1.25M", "￥2.5B"],
+    ],
+  ])("%s %s", (locale, currency, expected) => {
+    const axis = axisMoney(locale, currency, { compact: true });
+    expect(values.map(axis)).toEqual(expected);
+  });
+
+  test("a value that would round to 1000 of a unit takes the next one up", () => {
+    const axis = axisMoney("en-GB", "GBP", { compact: true });
+    expect(axis("999995")).toBe("£1M");
+    expect(axis("999994")).toBe("£999.99k");
+    expect(axis("999.6")).toBe("£1k");
+    expect(axis("1500000000000")).toBe("£1.5T");
+    expect(axis("2000000000000000")).toBe("£2,000T");
+  });
+
+  test("zero and the API's four decimals", () => {
+    const axis = axisMoney("pt-PT", "EUR", { compact: true });
+    expect(axis("0")).toBe("0 €");
+    expect(axis("0.0000")).toBe("0 €");
+    expect(axis("400000.0000")).toBe("400k €");
+  });
+
+  test("the plain axis is unchanged: whole units, the narrow symbol", () => {
+    expect(axisMoney("en-GB", "EUR")("1250")).toBe("€1,250");
   });
 });

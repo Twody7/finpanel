@@ -77,9 +77,11 @@ async def overview(
     owner: uuid.UUID | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> OverviewOut:
-    """The household's holdings (or, with `owner`, a child's), grouped by kind."""
-    return await service.overview(db, user.household_id, owner)
+    """The household's holdings (or, with `owner`, a child's), grouped by kind, and split by
+    kind and by sector."""
+    return await service.overview(db, settings, user.household_id, owner)
 
 
 @router.post(
@@ -209,10 +211,12 @@ async def add_instrument(
     settings: SettingsService = Depends(settings_service),
 ) -> InstrumentOut:
     """The household's instrument for this listing (created on first use), priced at once. Its
-    logo is fetched by the worker (unless the setting `investments.fetch_logos` is off), never
-    while this request waits."""
+    logo and its sectors are fetched by the worker (unless the settings
+    `investments.fetch_logos` and `investments.fetch_sectors` are off), never while this
+    request waits."""
     instrument = await service.add_instrument(db, user.household_id, body.to_listing())
     has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    await service.queue_sectors(db, settings, user.household_id, instrument.id)
     out = service.instrument_out(instrument, has_logo=has_logo)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)
@@ -363,6 +367,7 @@ async def relist(
         rates=request.app.state.session_factory,
     )
     has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    await service.queue_sectors(db, settings, user.household_id, instrument.id)
     out = service.instrument_out(instrument, has_logo=has_logo)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)

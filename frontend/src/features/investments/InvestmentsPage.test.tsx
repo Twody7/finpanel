@@ -82,6 +82,13 @@ test("groups holdings by kind with the accounts under each line", async () => {
   ).toEqual(["ETFs", "Crypto"]);
   expect(within(groups[0]!).getByText("Global Index Fund")).toBeInTheDocument();
   expect(within(groups[1]!).getByText("Example Coin")).toBeInTheDocument();
+  // Each heading carries its kind's badge, the By kind legend's: its icon on its tint.
+  const badge = (g: HTMLElement) =>
+    within(g).getByRole("heading", { level: 3 }).previousElementSibling!;
+  expect(badge(groups[0]!)).toHaveClass("size-5", "bg-chart-1/20");
+  expect(badge(groups[0]!).querySelector("svg")).toHaveClass("lucide-boxes");
+  expect(badge(groups[1]!)).toHaveClass("bg-chart-6/20");
+  expect(badge(groups[1]!).querySelector("svg")).toHaveClass("lucide-bitcoin");
   // The column headers stay a table's, at every width; four of them order the lines, by
   // value, largest first, until someone picks another order.
   const headers = within(table).getAllByRole("columnheader");
@@ -643,12 +650,12 @@ test("one holding needs no split; two kinds get both donuts, each with its legen
     split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
   ).toEqual(["By kind", "By holding"]);
   // The legend is the donut's accessible version: name, %, and the amount for screen readers.
-  const kinds = within(split.getByRole("region", { name: "By kind" }));
+  const kinds = within(split.getByRole("tabpanel", { name: "Kind" }));
   expect(kinds.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
     "ETFs71%, €1,200.00",
     "Crypto29%, €500.00",
   ]);
-  const byHolding = within(split.getByRole("region", { name: "By holding" }));
+  const byHolding = within(split.getByRole("tabpanel", { name: "Holding" }));
   expect(byHolding.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
     "GGlobal Index Fund71%, €1,200.00",
     "EExample Coin29%, €500.00",
@@ -692,7 +699,7 @@ test("two holdings of one kind: the split by holding alone", async () => {
 test("Hide amounts blurs the legend's amounts, never its percentages", async () => {
   localStorage.setItem("finpanel.hideAmounts", "true");
   renderPage();
-  const kinds = within(await screen.findByRole("region", { name: "By kind" }));
+  const kinds = within(await screen.findByRole("tabpanel", { name: "Kind" }));
   const [etfs] = kinds.getAllByRole("listitem");
   expect(etfs).toHaveTextContent("71%");
   expect(within(etfs!).getByText("hidden")).toBeInTheDocument();
@@ -1621,9 +1628,9 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     expect(labels).toEqual(["71%", "29%", "71%", "29%"]);
   });
 
-  test("hovering a holding shows its logo in the centre; By kind's centre stays empty", async () => {
+  test("hovering a holding shows its logo in the centre; a kind, its icon badge", async () => {
     const { user } = renderPage();
-    const byHolding = await screen.findByRole("region", { name: "By holding" });
+    const byHolding = await screen.findByRole("tabpanel", { name: "Holding" });
     const centre = within(byHolding).getByTestId("donut-centre");
     expect(centre).toHaveClass("opacity-0");
     await user.hover(within(byHolding).getAllByRole("listitem")[0]!);
@@ -1634,10 +1641,211 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     await user.unhover(within(byHolding).getAllByRole("listitem")[0]!);
     expect(centre).toHaveClass("opacity-0");
 
-    const byKind = screen.getByRole("region", { name: "By kind" });
+    const byKind = screen.getByRole("tabpanel", { name: "Kind" });
+    const kindCentre = within(byKind).getByTestId("donut-centre");
+    await user.hover(within(byKind).getAllByRole("listitem")[1]!);
+    expect(kindCentre).toHaveClass("opacity-100");
+    const badge = kindCentre.firstElementChild!;
+    expect(badge).toHaveClass("size-10", "bg-chart-6/20");
+    expect(badge.querySelector("svg")).toHaveClass("lucide-bitcoin", "h-5");
+  });
+
+  test("every legend row has its mark: a kind's icon badge, a holding's logo", async () => {
+    renderPage();
+    const byKind = await screen.findByRole("tabpanel", { name: "Kind" });
+    const [etfs] = within(byKind).getAllByRole("listitem");
+    expect(etfs!.querySelector("svg")).toHaveClass("lucide-boxes", "h-3");
+    const byHolding = screen.getByRole("tabpanel", { name: "Holding" });
+    expect(within(byHolding).getAllByRole("listitem")[0]).toHaveTextContent(
+      /^G/,
+    );
+  });
+
+  /** The household's overview with sectors as the backend sends them. */
+  const sectored = (extra: Partial<Overview>) => overviewFixture(extra);
+
+  test("By sector sits between By kind and By holding, Unknown last naming its holdings", async () => {
+    renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "technology",
+            value: "900.00",
+            pct: "52.94",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "crypto",
+            value: "500.00",
+            pct: "29.41",
+            instrument_ids: ["i-coin"],
+          },
+          {
+            sector: "bonds_cash",
+            value: "100.00",
+            pct: "5.88",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "unknown",
+            value: "200.00",
+            pct: "11.76",
+            instrument_ids: ["i-gix"],
+          },
+        ],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
     expect(
-      within(byKind).queryByTestId("donut-centre"),
-    ).not.toBeInTheDocument();
+      split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["By kind", "By sector", "By holding"]);
+    const bySector = within(split.getByRole("tabpanel", { name: "Sector" }));
+    const rows = bySector.getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Technology53%, €900.00",
+      "Crypto29%, €500.00",
+      "Bonds and cash6%, €100.00",
+      "Unknown12%, €200.00",
+    ]);
+    expect(within(rows[2]!).getByText("Bonds and cash")).toHaveAttribute(
+      "title",
+      "The bonds and cash held inside your funds",
+    );
+    expect(within(rows[3]!).getByText("Unknown")).toHaveAttribute(
+      "title",
+      "No sector data yet for GIX. finpanel looks again each month.",
+    );
+    expect(rows[0]!.querySelector("svg")).toHaveClass("lucide-cpu");
+    // Unknown's swatch and mark are grey: no colour of its own.
+    expect(rows[3]!.firstElementChild).toHaveClass("bg-border-strong");
+    expect(rows[3]!.children[1]).toHaveClass("bg-border");
+  });
+
+  test("nothing but Unknown, and no lookup running: no By sector", async () => {
+    renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "unknown",
+            value: "1700.00",
+            pct: "100.00",
+            instrument_ids: ["i-gix", "i-coin"],
+          },
+        ],
+        sectors_pending: false,
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    expect(
+      split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["By kind", "By holding"]);
+  });
+
+  test("while the first lookup runs, By sector says so in place of its donut", async () => {
+    renderPage(sectored({ by_sector: [], sectors_pending: true }));
+    const bySector = within(
+      await screen.findByRole("tabpanel", { name: "Sector" }),
+    );
+    expect(bySector.getByText("Looking up sectors")).toBeInTheDocument();
+    expect(bySector.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  test("on a narrow card one donut at a time behind tabs, the choice remembered", async () => {
+    localStorage.removeItem("finpanel.investments.splitTab");
+    const { user } = renderPage(
+      sectored({
+        by_sector: [
+          {
+            sector: "technology",
+            value: "1200.00",
+            pct: "70.59",
+            instrument_ids: ["i-gix"],
+          },
+          {
+            sector: "crypto",
+            value: "500.00",
+            pct: "29.41",
+            instrument_ids: ["i-coin"],
+          },
+        ],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    const tabs = split.getByRole("tablist", { name: "Split by" });
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((t) => t.textContent),
+    ).toEqual(["Kind", "Sector", "Holding"]);
+    // The strip is for a narrow card only; from 44rem the three sit side by side.
+    expect(tabs.parentElement!.className).toContain(
+      "[@container_split_(min-width:44rem)]:hidden",
+    );
+    // Each half is its tab's panel, named by the tab, as Expenses' and Children's are.
+    const panels = split.getAllByRole("tabpanel");
+    expect(panels.map((p) => p.getAttribute("aria-labelledby"))).toEqual(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((t) => t.id),
+    );
+    expect(split.getByRole("tabpanel", { name: "Sector" })).toBe(panels[1]);
+    for (const tab of within(tabs).getAllByRole("tab"))
+      expect(document.getElementById(tab.getAttribute("aria-controls")!)).toBe(
+        panels[within(tabs).getAllByRole("tab").indexOf(tab)],
+      );
+    const shown = () =>
+      panels
+        .filter((r) => !r.classList.contains("hidden"))
+        .map((r) => r.querySelector("h3")!.textContent);
+    // Kind by default; the others stay mounted for the wider card.
+    expect(shown()).toEqual(["By kind"]);
+    await user.click(within(tabs).getByRole("tab", { name: "Sector" }));
+    expect(shown()).toEqual(["By sector"]);
+    expect(within(tabs).getByRole("tab", { name: "Sector" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(localStorage.getItem("finpanel.investments.splitTab")).toBe(
+      "sector",
+    );
+    // The legend keeps seven rows' room, so a switch never moves what is below.
+    for (const list of split.getAllByRole("list"))
+      expect(list).toHaveClass("min-h-[12.25rem]");
+    localStorage.removeItem("finpanel.investments.splitTab");
+  });
+
+  test("a single half needs no tabs", async () => {
+    renderPage(
+      overviewFixture({
+        worth: "1500.00",
+        groups: [
+          {
+            kind: "etf",
+            value: "1500.00",
+            lines: [
+              lineFixture(),
+              lineFixture({
+                instrument: {
+                  ...lineFixture().instrument,
+                  id: "i-wld",
+                  name: "World Example",
+                  symbol: "WLD",
+                },
+                value: "300.00",
+              }),
+            ],
+          },
+        ],
+        split: [{ kind: "etf", value: "1500.00", pct: "100.00" }],
+      }),
+    );
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    expect(split.queryByRole("tablist")).not.toBeInTheDocument();
+    // No tab names it: its own title does, and it is no tab's panel.
+    expect(split.queryByRole("tabpanel")).not.toBeInTheDocument();
+    expect(
+      split.getByRole("region", { name: "By holding" }),
+    ).toBeInTheDocument();
   });
 
   test("Bitcoin and Ether alone, the other coins as Altcoins with their symbols", async () => {
@@ -1691,7 +1899,7 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
   });
 });
 
-describe("Recent activity: the household's own buys and sales beside the split", () => {
+describe("Recent activity: the household's own buys and sales beside the holdings", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -1727,7 +1935,7 @@ describe("Recent activity: the household's own buys and sales beside the split",
   const recent = async () =>
     within(await screen.findByRole("region", { name: "Recent activity" }));
 
-  test("in reading order: figures, the split, Recent activity, holdings; the household's own entries", async () => {
+  test("in reading order: figures, the split, holdings, Recent activity; the household's own entries", async () => {
     const urls = serveRecent(buys(2));
     renderPage();
     const card = await recent();
@@ -1747,12 +1955,14 @@ describe("Recent activity: the household's own buys and sales beside the split",
     const follows = (a: Element, b: Element) =>
       a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
     expect(follows(kpis, split)).toBeTruthy();
-    expect(follows(split, log)).toBeTruthy();
-    expect(follows(log, table)).toBeTruthy();
-    // The split and Recent share a row, stretched to one height (below 1800px).
-    expect([...split.parentElement!.children]).toEqual([split, log]);
-    expect(split).toHaveClass("h-full");
-    expect(log).toHaveClass("h-full", "flex", "flex-col");
+    expect(follows(split, table)).toBeTruthy();
+    expect(follows(table, log)).toBeTruthy();
+    // The figures and the split are full rows at every width; from 3xl Recent activity sits
+    // beside the holdings.
+    expect(kpis.parentElement).toHaveClass("3xl:col-span-2");
+    expect(split.parentElement).toHaveClass("3xl:col-span-2");
+    expect(table.closest('[class~="3xl:col-start-1"]')).not.toBe(null);
+    expect(log.parentElement).toHaveClass("3xl:col-start-2", "3xl:sticky");
     expect(
       card.queryByRole("button", { name: "See all history" }),
     ).not.toBeInTheDocument();
@@ -1782,11 +1992,9 @@ describe("Recent activity: the household's own buys and sales beside the split",
   });
 
   /**
-   * The page as a browser lays it out, faked: figures 0–121, holdings 145–1065, the split 535
-   * tall and the 24px gap under it (jsdom computes no gap: it is in the split's height here),
-   * Recent's own header, padding and footer 126, a row `row` tall. From 1800px (`wide`) the
-   * rail sits beside the left column; below, the split and Recent are half and half (the row
-   * a grid of two tracks). `resize()` says "resized" as a browser would: every
+   * The page as a browser lays it out, faked: the holdings 920 tall, Recent's own header,
+   * padding and footer 126, a row `row` tall. From 1800px (`wide`) Recent activity sits beside
+   * the holdings; below, under them. `resize()` says "resized" as a browser would: every
    * ResizeObserver's callback and every media query's change listener.
    */
   function fakeLayout() {
@@ -1814,44 +2022,19 @@ describe("Recent activity: the household's own buys and sales beside the split",
           removeEventListener: () => {},
         }) as unknown as MediaQueryList,
     );
-    const real = window.getComputedStyle.bind(window);
-    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
-      if (!el.className.toString().includes("3xl:flex-col"))
-        return real(el, pseudo);
-      // The rail's row: a grid of two tracks below 1800px, a flex column from it.
-      return {
-        gridTemplateColumns: layout.wide
-          ? "repeat(1, minmax(0px, 1fr))"
-          : "500px 500px",
-        rowGap: "0px",
-      } as CSSStyleDeclaration;
-    });
     const box = (top: number, height: number) =>
       ({ top, height, bottom: top + height }) as DOMRect;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
         const { row } = layout;
         const heading = this.querySelector(":scope h2")?.textContent;
-        const grid = this.parentElement;
-        if (grid?.className.includes("3xl:grid-rows-[auto_1fr]")) {
-          const index = [...grid.children].indexOf(this);
-          if (index === 0) return box(0, 121);
-          if (index === 2) return box(145, 920);
-        }
+        if (this.className.toString().includes("3xl:col-start-1"))
+          return box(400, 920);
         if (this.tagName === "LI" && this.closest("section ul")) {
           const index = [...this.parentElement!.children].indexOf(this);
           return box(index * row, row);
         }
         if (this.tagName === "UL") return box(0, this.children.length * row);
-        // The split is measured by its content: its last child's bottom.
-        const card = this.parentElement;
-        if (
-          card?.tagName === "SECTION" &&
-          card.querySelector(":scope h2")?.textContent === "Split" &&
-          this === card.lastElementChild
-        )
-          // jsdom computes a 16px bottom border for the card, which the measure adds.
-          return box(0, 535 + 24 - 16);
         if (this.tagName === "SECTION" && heading === "Recent activity")
           return box(0, 126 + this.querySelector("ul")!.children.length * row);
         return box(0, 0);
@@ -1870,44 +2053,41 @@ describe("Recent activity: the household's own buys and sales beside the split",
   const rowsIn = (card: ReturnType<typeof within>) =>
     card.getAllByRole("listitem").length;
 
-  test("as many whole rows as end the rail level with the holdings (from 1800px), again on a resize", async () => {
+  test("as many whole rows as end Recent activity level with the holdings (from 1800px), again on a resize", async () => {
     serveRecent(buys(20));
     const { layout, resize } = fakeLayout();
     renderPage();
     const card = await recent();
-    // (1065 − 535 − 24 − 126) / 44.5 = 8.5: eight whole rows.
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
+    // (920 − 126) / 44.5 = 17.8: seventeen whole rows.
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
     expect(
       card.getByRole("button", { name: "See all history" }),
     ).toBeInTheDocument();
-    // The card narrows under 24rem, the split's height unchanged: each row now takes two
-    // lines (63), so (506 − 126) / 63 = 6.03: six.
+    // The card narrows under 24rem: each row now takes two lines (63), so
+    // (920 − 126) / 63 = 12.6: twelve.
     layout.row = 63;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(6));
-    // And back to one line: eight again.
+    await waitFor(() => expect(rowsIn(card)).toBe(12));
+    // And back to one line: seventeen again.
     layout.row = 44.5;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
   });
 
-  test("resized across 1800px on the same page: the count follows the row, then the rail, then the row", async () => {
+  test("resized across 1800px on the same page: four under the holdings, as many as fit beside them", async () => {
     serveRecent(buys(20));
     const { layout, resize } = fakeLayout();
     layout.wide = false;
     renderPage();
     const card = await recent();
-    // Half and half: the split's height, and a last row may take See all history's 12px
-    // padding (HALVES_GIVE): (559 − 126 + 12) / 44.5 = 10: ten.
-    await waitFor(() => expect(rowsIn(card)).toBe(10));
-    // Into the rail: level with the holdings, no give, eight.
+    // Under the holdings: the card's minimum.
+    await waitFor(() => expect(rowsIn(card)).toBe(4));
     layout.wide = true;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(8));
-    // And back below 1800px: ten again.
+    await waitFor(() => expect(rowsIn(card)).toBe(17));
     layout.wide = false;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(10));
+    await waitFor(() => expect(rowsIn(card)).toBe(4));
   });
 
   test("no buys or sales yet says so in a fragment", async () => {
