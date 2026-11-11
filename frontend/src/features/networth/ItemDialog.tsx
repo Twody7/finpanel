@@ -19,9 +19,9 @@ const FALLBACK_CURRENCY = "EUR";
 const NAME_MAX = 80;
 
 /**
- * Add a thing owned or a debt, or edit one (`item`): its kind, its name and, for a thing
- * owned, whether it counts as liquid. Its side, currency, start date and value are set once,
- * here on Add; a value changes through Update value and History of values.
+ * Add an asset or a debt, or edit one (`item`): its kind, its name and, for an asset,
+ * whether it counts as liquid. Its side, currency, start date and value are set once,
+ * here on Add; a value changes through Update value and Value history.
  */
 export function ItemDialog({
   item,

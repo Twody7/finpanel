@@ -4,8 +4,8 @@ import { TONES } from "@/shared/charts/colours";
 import { IconBadge } from "@/shared/ui/IconBadge";
 import { cachedLogoShape, loadLogoShape, type LogoShape } from "./logoShape";
 
-// The badge and the tints moved to shared code; the investments screens still find them here.
-export { IconBadge, TONES };
+// The badge moved to shared code; the investments screens still find it here.
+export { IconBadge };
 
 type Size = "xs" | "sm" | "md" | "lg";
 
