@@ -4,13 +4,11 @@ import { lineFixture, overviewFixture } from "./fixtures";
 import { SECTOR_ICON, type SectorKey, type SectorSlice } from "./sectors";
 import {
   arcAngles,
-  holdingSlices,
-  kindSlices,
   labelAt,
   pctLabel,
-  sectorSlices,
   sliceLabel,
-} from "./SplitDonuts";
+} from "@/shared/charts/donutGeometry";
+import { holdingSlices, kindSlices, sectorSlices } from "./SplitDonuts";
 import { KIND_ICON } from "./units";
 
 /** A priced line of an invented listing worth `value`. */

@@ -290,17 +290,20 @@ export function CategoryDetails({
                       ))}
                     </div>
                   </div>
-                  <table className="sr-only">
-                    <caption>{t("categories.details.twelve")}</caption>
-                    <tbody>
-                      {bars.map((b) => (
-                        <tr key={b.month}>
-                          <th scope="row">{monthName(b.month, words)}</th>
-                          <td>{hidden ? "—" : money(b.amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {/* A table ignores sr-only's 1px width: wrapped, it can't widen a phone's page. */}
+                  <div className="sr-only">
+                    <table>
+                      <caption>{t("categories.details.twelve")}</caption>
+                      <tbody>
+                        {bars.map((b) => (
+                          <tr key={b.month}>
+                            <th scope="row">{monthName(b.month, words)}</th>
+                            <td>{hidden ? "—" : money(b.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </>
               )}
             </section>

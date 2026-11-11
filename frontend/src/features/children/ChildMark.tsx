@@ -1,4 +1,5 @@
-import { logoTone, TONES } from "@/features/investments/InstrumentLogo";
+import { logoTone } from "@/features/investments/InstrumentLogo";
+import { TONES } from "@/shared/charts/colours";
 
 /** The mark's letter: the name's first letter, upper-cased in the household's own way. */
 export const childLetter = (name: string) =>

@@ -46,7 +46,7 @@ const renderCard = (leftOut: LeftOut[] = []) =>
   render(<ItemsCard leftOut={leftOut} />, { wrapper: TestProviders });
 
 const card = async () =>
-  within(await screen.findByRole("region", { name: "Things you own and owe" }));
+  within(await screen.findByRole("region", { name: "Assets and debts" }));
 
 /** The line of the item named `name`. */
 const lineOf = async (name: string) => {
@@ -69,14 +69,11 @@ const namesUnder = async (group: string) => {
 test("things owned and debts are grouped, by kind then name", async () => {
   serveItems([loan, flat, mortgage, car]);
   renderCard();
-  expect(await namesUnder("You own")).toEqual([
+  expect(await namesUnder("Assets")).toEqual([
     "Hillside flat",
     "Blue hatchback",
   ]);
-  expect(await namesUnder("You owe")).toEqual([
-    "Hillside mortgage",
-    "Bank loan",
-  ]);
+  expect(await namesUnder("Debts")).toEqual(["Hillside mortgage", "Bank loan"]);
 });
 
 test("a thing owned shows its value unsigned, a debt shows it negative", async () => {
@@ -120,7 +117,7 @@ test("each line has its update button named after it, and a menu", async () => {
   ).toHaveTextContent("Update amount");
 });
 
-test("the menu offers Edit, History of values and Delete", async () => {
+test("the menu offers Edit, Value history and Delete", async () => {
   serveItems([flat]);
   const user = userEvent.setup();
   renderCard();
@@ -131,7 +128,7 @@ test("the menu offers Edit, History of values and Delete", async () => {
   );
   expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
     "Edit",
-    "History of values",
+    "Value history",
     "Delete",
   ]);
 });
@@ -140,9 +137,9 @@ test("with nothing added, one line says what goes here and Add stays the only bu
   serveItems([]);
   renderCard();
   const c = await card();
-  expect(await c.findByText("Nothing added yet")).toBeInTheDocument();
+  expect(await c.findByText("No assets or debts yet")).toBeInTheDocument();
   expect(
-    c.getByText("A home, a car, a loan: what no bank tracks."),
+    c.getByText("Add what no bank tracks: a home, a car, a loan."),
   ).toBeInTheDocument();
   expect(c.getAllByRole("button").map((b) => b.textContent)).toEqual(["Add"]);
 });
@@ -196,7 +193,7 @@ test("Delete asks first, saying every month loses it, then the item is gone", as
   });
   expect(
     within(dialog).getByText(
-      "It and its values leave every month, closed ones included.",
+      "Removes it and its values from every month, closed ones too.",
     ),
   ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -207,12 +204,10 @@ test("Delete asks first, saying every month loses it, then the item is gone", as
     expect(c.queryByText("Bank loan", { selector: "li *" })).toBeNull(),
   );
   // The group goes with its last line.
-  expect(c.queryByRole("heading", { name: "You owe" })).toBeNull();
+  expect(c.queryByRole("heading", { name: "Debts" })).toBeNull();
   // Focus lands on the card's heading: the line it came from is gone.
   await waitFor(() =>
-    expect(
-      c.getByRole("heading", { name: "Things you own and owe" }),
-    ).toHaveFocus(),
+    expect(c.getByRole("heading", { name: "Assets and debts" })).toHaveFocus(),
   );
 });
 

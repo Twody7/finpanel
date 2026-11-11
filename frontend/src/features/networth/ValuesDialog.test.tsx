@@ -37,13 +37,13 @@ async function openHistory(
   item: Item = loan,
 ) {
   const card = within(
-    await screen.findByRole("region", { name: "Things you own and owe" }),
+    await screen.findByRole("region", { name: "Assets and debts" }),
   );
   const line = within(
     (await card.findByText(item.name, { selector: "li *" })).closest("li")!,
   );
   await user.click(line.getByRole("button", { name: `More for ${item.name}` }));
-  await user.click(screen.getByRole("menuitem", { name: "History of values" }));
+  await user.click(screen.getByRole("menuitem", { name: "Value history" }));
   return within(
     await screen.findByRole("dialog", { name: `${item.name}: values` }),
   );

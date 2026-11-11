@@ -45,21 +45,28 @@ function usePlotHeight() {
   return useMediaQuery("(min-width: 1280px)") ? 168 : 240;
 }
 
+/**
+ * Colours are marks only: the tooltip and the table carry the values. Blue for Total, the lead
+ * figure, over a light area; teal for Liquid, apart from it in lightness too. The Split card
+ * keeps chart-2, 5 and 6, so on this page each colour means one thing.
+ */
 const SERIES = [
   // Liquid first, so Total, the page's lead figure, is drawn over it.
   {
     key: "liquid",
     label: "networth.history.liquid",
-    stroke: "stroke-chart-1",
-    fill: "fill-chart-1",
-    swatch: "bg-chart-1",
+    stroke: "stroke-chart-4",
+    fill: "fill-chart-4",
+    swatch: "bg-chart-4",
+    width: 2,
   },
   {
     key: "total",
     label: "networth.history.total",
-    stroke: "stroke-text",
-    fill: "fill-text",
-    swatch: "bg-text",
+    stroke: "stroke-chart-1",
+    fill: "fill-chart-1",
+    swatch: "bg-chart-1",
+    width: 2.5,
   },
 ] as const;
 const IN_TIP = [SERIES[1], SERIES[0]];
@@ -316,8 +323,16 @@ function Plot({
                 }
               />
             ))}
+            {/* Under Total, closed to the zero line: below zero it fills up to it. Before the
+                hover line, so the fill never tints it. */}
+            <path
+              data-testid="history-area"
+              d={`${path(0, last, (p) => p.total)} L${cx(last)},${yOf("0")} L${cx(0)},${yOf("0")} Z`}
+              className="fill-chart-1/10 dark:fill-chart-1/15"
+            />
             {active && (
               <line
+                data-testid="history-cursor"
                 x1={cx(active.index)}
                 x2={cx(active.index)}
                 y1={TOP}
@@ -334,7 +349,7 @@ function Plot({
                     <path
                       d={path(0, last - 1, value)}
                       fill="none"
-                      strokeWidth={2}
+                      strokeWidth={s.width}
                       strokeLinejoin="round"
                       strokeLinecap="round"
                     />
@@ -343,7 +358,7 @@ function Plot({
                   <path
                     d={path(last - 1, last, value)}
                     fill="none"
-                    strokeWidth={2}
+                    strokeWidth={s.width}
                     strokeLinecap="round"
                     strokeDasharray="4 3"
                   />
@@ -447,39 +462,42 @@ function Plot({
           )}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>{t("networth.history.caption")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("networth.history.colMonth")}</th>
-            <th scope="col">{t("networth.history.total")}</th>
-            <th scope="col">{t("networth.history.liquid")}</th>
-            <th scope="col">{t("networth.history.colState")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p, i) => (
-            <tr key={p.day}>
-              <th scope="row">{fullDay(p.day, vocab)}</th>
-              <td>
-                <Sensitive>{money(p.total)}</Sensitive>
-              </td>
-              <td>
-                <Sensitive>{money(p.liquid)}</Sensitive>
-              </td>
-              <td>
-                {t(
-                  i === last
-                    ? "networth.history.today"
-                    : p.closed
-                      ? "networth.history.closed"
-                      : "networth.history.open",
-                )}
-              </td>
+      {/* A table ignores sr-only's 1px width: wrapped, it can't widen a phone's page. */}
+      <div className="sr-only">
+        <table>
+          <caption>{t("networth.history.caption")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("networth.history.colMonth")}</th>
+              <th scope="col">{t("networth.history.total")}</th>
+              <th scope="col">{t("networth.history.liquid")}</th>
+              <th scope="col">{t("networth.history.colState")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {points.map((p, i) => (
+              <tr key={p.day}>
+                <th scope="row">{fullDay(p.day, vocab)}</th>
+                <td>
+                  <Sensitive>{money(p.total)}</Sensitive>
+                </td>
+                <td>
+                  <Sensitive>{money(p.liquid)}</Sensitive>
+                </td>
+                <td>
+                  {t(
+                    i === last
+                      ? "networth.history.today"
+                      : p.closed
+                        ? "networth.history.closed"
+                        : "networth.history.open",
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

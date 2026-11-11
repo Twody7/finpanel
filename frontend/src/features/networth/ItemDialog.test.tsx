@@ -16,12 +16,14 @@ const renderCard = () =>
   render(<ItemsCard leftOut={[]} />, { wrapper: TestProviders });
 
 const card = async () =>
-  within(await screen.findByRole("region", { name: "Things you own and owe" }));
+  within(await screen.findByRole("region", { name: "Assets and debts" }));
 
 async function openAdd(user: ReturnType<typeof userEvent.setup>) {
   const c = await card();
   await user.click(await c.findByRole("button", { name: "Add" }));
-  return within(await screen.findByRole("dialog", { name: "Add" }));
+  return within(
+    await screen.findByRole("dialog", { name: "Add asset or debt" }),
+  );
 }
 
 const lineOf = async (name: string) => {
@@ -38,7 +40,7 @@ test("add a property: it is listed with its value", async () => {
   const dialog = await openAdd(user);
   // Name takes focus first.
   expect(dialog.getByLabelText("Name")).toHaveFocus();
-  expect(dialog.getByRole("radio", { name: "You own" })).toBeChecked();
+  expect(dialog.getByRole("radio", { name: "Asset" })).toBeChecked();
   expect(dialog.getByRole("radio", { name: "Property" })).toBeChecked();
   await user.type(dialog.getByLabelText("Name"), "Hillside flat");
   expect(dialog.getByLabelText("Owned since")).toHaveValue("2026-11-10");
@@ -59,7 +61,9 @@ test("add a property: it is listed with its value", async () => {
   );
   expect(await screen.findByText("Hillside flat added")).toBeInTheDocument();
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Add" })).toBeNull(),
+    expect(
+      screen.queryByRole("dialog", { name: "Add asset or debt" }),
+    ).toBeNull(),
   );
   expect(
     (await lineOf("Hillside flat")).getByText("€350,000.00"),
@@ -74,7 +78,7 @@ test("add a loan: no liquid switch, and the line shows the amount owed negative"
   expect(
     dialog.getByRole("switch", { name: "Counts as liquid" }),
   ).toBeInTheDocument();
-  await user.click(dialog.getByRole("radio", { name: "You owe" }));
+  await user.click(dialog.getByRole("radio", { name: "Debt" }));
   expect(dialog.queryByRole("switch")).toBeNull();
   expect(
     within(dialog.getByRole("radiogroup", { name: "Kind" }))
@@ -99,15 +103,15 @@ test("add a loan: no liquid switch, and the line shows the amount owed negative"
   ).toBeInTheDocument();
 });
 
-test("switching back to You own starts again at its first kind, liquid off", async () => {
+test("switching back to Asset starts again at its first kind, liquid off", async () => {
   serveItems([]);
   const user = userEvent.setup();
   renderCard();
   const dialog = await openAdd(user);
   await user.click(dialog.getByRole("radio", { name: "Vehicle" }));
   await user.click(dialog.getByRole("switch", { name: "Counts as liquid" }));
-  await user.click(dialog.getByRole("radio", { name: "You owe" }));
-  await user.click(dialog.getByRole("radio", { name: "You own" }));
+  await user.click(dialog.getByRole("radio", { name: "Debt" }));
+  await user.click(dialog.getByRole("radio", { name: "Asset" }));
   expect(dialog.getByRole("radio", { name: "Property" })).toBeChecked();
   expect(
     dialog.getByRole("switch", { name: "Counts as liquid" }),
@@ -119,10 +123,10 @@ test("arrow keys move along the type's options and choose", async () => {
   const user = userEvent.setup();
   renderCard();
   const dialog = await openAdd(user);
-  dialog.getByRole("radio", { name: "You own" }).focus();
+  dialog.getByRole("radio", { name: "Asset" }).focus();
   await user.keyboard("{ArrowRight}");
-  expect(dialog.getByRole("radio", { name: "You owe" })).toBeChecked();
-  expect(dialog.getByRole("radio", { name: "You owe" })).toHaveFocus();
+  expect(dialog.getByRole("radio", { name: "Debt" })).toBeChecked();
+  expect(dialog.getByRole("radio", { name: "Debt" })).toHaveFocus();
 });
 
 test("errors show on submit and on leaving a field, never while typing", async () => {

@@ -122,3 +122,56 @@ test("the Household card lists who signs in under its fields, below their Save",
   // One card: the people are a section of it, never a card inside it.
   expect(screen.queryByRole("region", { name: "People" })).toBeNull();
 });
+
+test("Menu entries are a grid, row by row in menu order, each with its sidebar icon", async () => {
+  server.use(
+    schemaWith(["home", "expenses", "plan", "investments", "networth"]),
+  );
+  render(
+    <TestProviders>
+      <GeneralTab />
+    </TestProviders>,
+  );
+  const menu = await screen.findByRole("region", { name: "Menu entries" });
+  const list = within(menu).getByRole("list");
+  // Row-major: the tab order follows the eye across the two columns.
+  expect(list).toHaveClass("grid", "[@container(min-width:28rem)]:grid-cols-2");
+  expect(list).not.toHaveClass("divide-y");
+  expect(menu).toHaveClass("[container-type:inline-size]");
+  const rows = within(list).getAllByRole("listitem");
+  // Top-aligned: Dashboard's two lines never push its row-mate's label down. The padding
+  // centres a one-line row in its 44px as before.
+  for (const row of rows)
+    expect(row).toHaveClass("items-start", "min-h-11", "py-2.5");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "DashboardAlways visible",
+    "Expenses",
+    "Monthly plan",
+    "Investments",
+    "Net worth",
+  ]);
+  const icons = rows.map((r) =>
+    Array.from(r.querySelector("svg")!.classList).find((c) =>
+      c.startsWith("lucide-"),
+    ),
+  );
+  expect(icons).toEqual([
+    "lucide-layout-dashboard",
+    "lucide-receipt-text",
+    "lucide-calendar-check",
+    "lucide-trending-up",
+    "lucide-gem",
+  ]);
+});
+
+test("Dashboard says it is always visible as its switch's description", async () => {
+  server.use(schemaWith(["home", "expenses"]));
+  render(
+    <TestProviders>
+      <GeneralTab />
+    </TestProviders>,
+  );
+  const dashboard = await screen.findByRole("switch", { name: "Dashboard" });
+  expect(dashboard).toBeDisabled();
+  expect(dashboard).toHaveAccessibleDescription("Always visible");
+});

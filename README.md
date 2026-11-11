@@ -73,7 +73,7 @@ Keep what you put aside for your children apart from your own. Turn it on in Adm
 
 ### Net worth
 
-Two figures, side by side: **Liquid**, your cash, your investments and anything you've marked as quick to sell, and **Total**, Liquid plus everything else you own, minus your debts. Each shows how it changed since the last month end and since 31 December, and a chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Things you own and owe**, then **Update value** when it changes. Amounts in another currency are converted at the European Central Bank's rate; one with no rate is left out and named. See [Net worth](docs/guides/investments.md#net-worth).
+Two figures, side by side: **Liquid**, your cash, your investments and anything you've marked as quick to sell, and **Total**, Liquid plus everything else you own, minus your debts. Each shows how it changed since the last month end and since 31 December, and a chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Assets and debts**, then **Update value** when it changes. Amounts in another currency are converted at the European Central Bank's rate; one with no rate is left out and named. See [Net worth](docs/guides/investments.md#net-worth).
 
 ### Home
 

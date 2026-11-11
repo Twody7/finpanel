@@ -147,3 +147,125 @@ test("a long currency's label overflows to the left rather than being cut", asyn
     expect(label.parentElement).not.toHaveClass("truncate");
   }
 });
+
+test("Total is the blue lead line over its area, Liquid teal, painted area, Liquid, Total", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const svg = region.querySelector("svg")!;
+  const area = svg.querySelector('[data-testid="history-area"]')!;
+  expect(area).toHaveClass("fill-chart-1/10", "dark:fill-chart-1/15");
+  const liquid = svg.querySelector('[data-series="liquid"]')!;
+  const total = svg.querySelector('[data-series="total"]')!;
+  expect(liquid).toHaveClass("stroke-chart-4");
+  expect(total).toHaveClass("stroke-chart-1");
+  // Paint order: the area under everything, Total over Liquid.
+  expect(
+    area.compareDocumentPosition(liquid) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    liquid.compareDocumentPosition(total) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The lead figure's line is the heavier one.
+  expect(total.querySelector("path")).toHaveAttribute("stroke-width", "2.5");
+  expect(liquid.querySelector("path")).toHaveAttribute("stroke-width", "2");
+  // Closed dots take their series' fill; open ones are hollow.
+  expect(total.querySelector('circle[data-closed="true"]')).toHaveClass(
+    "fill-chart-1",
+  );
+  expect(liquid.querySelector('circle[data-closed="true"]')).toHaveClass(
+    "fill-chart-4",
+  );
+  expect(total.querySelector('circle[data-closed="false"]')).toHaveClass(
+    "fill-surface",
+  );
+});
+
+test("the legend's swatches carry the lines' colours, its text stays muted", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  // No tooltip yet: these are the legend's.
+  const swatches = [...region.querySelectorAll("span.h-0\\.5")];
+  expect(swatches[0]!.closest(".text-text-muted")).not.toBeNull();
+  expect(swatches.map((s) => s.className.match(/bg-chart-\d/)?.[0])).toEqual([
+    "bg-chart-1",
+    "bg-chart-4",
+  ]);
+});
+
+test("the area under Total closes to the zero line, below zero too", async () => {
+  const points = historyFixture().map((p) => ({
+    ...p,
+    total: `-${p.total}`,
+  }));
+  renderChart(points);
+  const region = await screen.findByRole("region", { name: "History" });
+  const d = region
+    .querySelector('[data-testid="history-area"]')!
+    .getAttribute("d")!;
+  const at = [...d.matchAll(/[ML]([\d.-]+),([\d.-]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+  const [first, zeroEnd, zeroStart] = [at[0]!, at.at(-2)!, at.at(-1)!];
+  // Back along the zero line to where it started, then closed.
+  expect(zeroEnd[1]).toBe(zeroStart[1]);
+  expect(zeroStart[0]).toBe(first[0]);
+  expect(d.trim().endsWith("Z")).toBe(true);
+  // Every Total is below zero, so the zero line is above every point of the line.
+  for (const [, y] of at.slice(0, -2)) expect(y).toBeGreaterThan(zeroEnd[1]!);
+});
+
+test("the area is under the hover line, so the fill never tints it", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  fireEvent.pointerMove(plot, {
+    clientX: 400,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  await screen.findByTestId("history-tip");
+  const area = region.querySelector('[data-testid="history-area"]')!;
+  const cursor = region.querySelector('[data-testid="history-cursor"]')!;
+  expect(
+    area.compareDocumentPosition(cursor) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("the tooltip's swatches carry the lines' colours, Total first", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const plot = region.querySelector('[data-testid="history-plot"]')!;
+  fireEvent.pointerMove(plot, {
+    clientX: 400,
+    clientY: 50,
+    pointerType: "mouse",
+  });
+  const tip = await screen.findByTestId("history-tip");
+  const swatches = [...tip.querySelectorAll("span.h-0\\.5")];
+  expect(swatches.map((s) => s.className.match(/bg-chart-\d/)?.[0])).toEqual([
+    "bg-chart-1",
+    "bg-chart-4",
+  ]);
+  expect(swatches[0]!.closest("dt")).toHaveClass("text-text-muted");
+});
+
+test("with every Total above zero, the area closes down to the zero line", async () => {
+  renderChart();
+  const region = await screen.findByRole("region", { name: "History" });
+  const d = region
+    .querySelector('[data-testid="history-area"]')!
+    .getAttribute("d")!;
+  const at = [...d.matchAll(/[ML]([\d.-]+),([\d.-]+)/g)].map((m) => [
+    Number(m[1]),
+    Number(m[2]),
+  ]);
+  // One point per month end and today, then back along the zero line.
+  expect(at).toHaveLength(historyFixture().length + 2);
+  const [first, zeroEnd, zeroStart] = [at[0]!, at.at(-2)!, at.at(-1)!];
+  expect(zeroEnd[1]).toBe(zeroStart[1]);
+  expect(zeroStart[0]).toBe(first[0]);
+  expect(d.trim().endsWith("Z")).toBe(true);
+  // The zero line is below every point of the line (a larger y).
+  for (const [, y] of at.slice(0, -2)) expect(y).toBeLessThan(zeroEnd[1]!);
+});

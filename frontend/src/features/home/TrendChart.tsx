@@ -313,39 +313,42 @@ export function TrendChart({
               </div>
             </>
           )}
-          <table className="sr-only">
-            <caption>{t("home.trend.title")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("home.trend.month")}</th>
-                <th scope="col">{t("home.trend.spent")}</th>
-                <th scope="col">{t("home.trend.income")}</th>
-                <th scope="col">{t("home.trend.net")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {chart.columns.map((c) => (
-                <tr key={c.month}>
-                  <th scope="row">{title(c)}</th>
-                  {c.source === "empty" ? (
-                    <td colSpan={3}>{t("home.trend.noData")}</td>
-                  ) : (
-                    <>
-                      <td>
-                        <Sensitive>{money(c.spent)}</Sensitive>
-                      </td>
-                      <td>
-                        <Sensitive>{money(c.income)}</Sensitive>
-                      </td>
-                      <td>
-                        <Sensitive>{money(c.net, "exceptZero")}</Sensitive>
-                      </td>
-                    </>
-                  )}
+          {/* A table ignores sr-only's 1px width: wrapped, it can't widen a phone's page. */}
+          <div className="sr-only">
+            <table>
+              <caption>{t("home.trend.title")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("home.trend.month")}</th>
+                  <th scope="col">{t("home.trend.spent")}</th>
+                  <th scope="col">{t("home.trend.income")}</th>
+                  <th scope="col">{t("home.trend.net")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {chart.columns.map((c) => (
+                  <tr key={c.month}>
+                    <th scope="row">{title(c)}</th>
+                    {c.source === "empty" ? (
+                      <td colSpan={3}>{t("home.trend.noData")}</td>
+                    ) : (
+                      <>
+                        <td>
+                          <Sensitive>{money(c.spent)}</Sensitive>
+                        </td>
+                        <td>
+                          <Sensitive>{money(c.income)}</Sensitive>
+                        </td>
+                        <td>
+                          <Sensitive>{money(c.net, "exceptZero")}</Sensitive>
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </section>

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_PAGES, PAGES } from "@/app/navigation";
+import { DEFAULT_PAGES, PAGES, PAGE_ICONS } from "@/app/navigation";
 import { Alert } from "@/shared/ui/Alert";
 import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Switch } from "@/shared/ui/Switch";
@@ -70,41 +70,41 @@ export function GeneralTab() {
       {/* Menu entries and Children's savings are short: side by side under Household below
           2xl, stacked beside it from 2xl, instead of each running the full width. */}
       <div className="grid min-w-0 gap-6 xl:grid-cols-2 2xl:flex 2xl:flex-col">
+        {/* The card decides by its own width: two columns of entries once it is wide enough,
+            so the list is half as tall beside Household. */}
         <section
           aria-labelledby={menuId}
-          className={`${CARD} ${CARD_PADDING} flex flex-col gap-3`}
+          className={`${CARD} ${CARD_PADDING} flex flex-col gap-3 [container-type:inline-size]`}
         >
           <SectionHeader
             titleId={menuId}
             title={t("admin.general.menu")}
             description={t("admin.general.menuDescription")}
           />
-          {/* Each switch saves on its own, so there is no Save button in this card. */}
-          <ul className="flex flex-col divide-y divide-border">
+          {/* Each switch saves on its own, so there is no Save button in this card. Row by
+              row, so the tab order follows the eye across the columns. Top-aligned, so
+              Dashboard's second line never pushes its row-mate's label down; py-2.5 centres a
+              one-line row (24px) in its 44px all the same. */}
+          <ul className="grid gap-x-6 [@container(min-width:28rem)]:grid-cols-2">
             {MENU_PAGES.map((p) => (
-              <li
-                key={p.key}
-                className="flex min-h-12 items-center justify-between gap-3 py-2"
-              >
+              <li key={p.key} className="flex min-h-11 items-start py-2.5">
                 {
                   // Home is where "/" lands whatever the menu says, so turning it off would
                   // leave the sidebar contradicting the routes. Shown as permanently on, like
-                  // Admin.
+                  // Admin, and says so as its description: every row has the same anatomy.
                   p.key === "home" ? (
-                    <>
-                      <Switch
-                        label={t(p.labelKey)}
-                        checked
-                        disabled
-                        onChange={() => {}}
-                      />
-                      <span className="text-xs text-text-muted">
-                        {t("admin.general.alwaysVisible")}
-                      </span>
-                    </>
+                    <Switch
+                      label={t(p.labelKey)}
+                      icon={PAGE_ICONS[p.key]}
+                      description={t("admin.general.alwaysVisible")}
+                      checked
+                      disabled
+                      onChange={() => {}}
+                    />
                   ) : (
                     <Switch
                       label={t(p.labelKey)}
+                      icon={PAGE_ICONS[p.key]}
                       checked={enabledPages.includes(p.key)}
                       onChange={(checked) => void toggle(p.key, checked)}
                     />

@@ -6,9 +6,11 @@ import {
   Shapes,
   type LucideIcon,
 } from "lucide-react";
+import { CHART_INK, TONES } from "@/shared/charts/colours";
 import { formatMoney, formatUnits } from "@/shared/format";
 import type { Kind } from "./api";
-import { TONES } from "./InstrumentLogo";
+
+export { formatPct } from "@/shared/format";
 
 /** Kinds in the order the split, its legend and the holdings groups all use. */
 export const KINDS: Kind[] = ["etf", "stock", "fund", "crypto", "other"];
@@ -45,17 +47,6 @@ export const KIND_TINT: Record<Kind, string> = {
   other: TONES.other!.fill,
 };
 
-/** A chart fill's badge tint, for the slices coloured by rank. */
-export const TINT: Record<string, string> = {
-  "fill-chart-1": TONES[1]!.fill,
-  "fill-chart-2": TONES[2]!.fill,
-  "fill-chart-3": TONES[3]!.fill,
-  "fill-chart-4": TONES[4]!.fill,
-  "fill-chart-5": TONES[5]!.fill,
-  "fill-chart-6": TONES[6]!.fill,
-  "fill-chart-other": TONES.other!.fill,
-};
-
 /** The same colours as SVG fills, for the donut. */
 export const KIND_FILL: Record<Kind, string> = {
   etf: "fill-chart-1",
@@ -65,30 +56,13 @@ export const KIND_FILL: Record<Kind, string> = {
   other: "fill-chart-other",
 };
 
-/**
- * The ink of a % label drawn on each chart colour (UX review feedback-2 §3.3): the chart
- * colours are the same in both themes, so the ink is fixed per colour. The surface colour on
- * blue and indigo (the near-white text colour in dark), the brand navy (navy in both themes)
- * on the light fills. Indigo stays under 4.5:1 with any token; its label is a copy of the
- * legend's %, which keeps full contrast.
- */
-export const INK: Record<string, string> = {
-  "fill-chart-1": "fill-surface dark:fill-text",
-  "fill-chart-5": "fill-surface dark:fill-text",
-  "fill-chart-2": "fill-brand-navy",
-  "fill-chart-3": "fill-brand-navy",
-  "fill-chart-4": "fill-brand-navy",
-  "fill-chart-6": "fill-brand-navy",
-  "fill-chart-other": "fill-brand-navy",
-};
-
 /** The ink of each kind's label, by its colour. */
 export const KIND_INK: Record<Kind, string> = {
-  etf: INK["fill-chart-1"]!,
-  stock: INK["fill-chart-3"]!,
-  fund: INK["fill-chart-2"]!,
-  crypto: INK["fill-chart-6"]!,
-  other: INK["fill-chart-other"]!,
+  etf: CHART_INK["fill-chart-1"]!,
+  stock: CHART_INK["fill-chart-3"]!,
+  fund: CHART_INK["fill-chart-2"]!,
+  crypto: CHART_INK["fill-chart-6"]!,
+  other: CHART_INK["fill-chart-other"]!,
 };
 
 /**
@@ -138,22 +112,6 @@ export function formatPrice(amount: string, currency: string, locale: string) {
     .format(amount as never)
     .replace("-", "−");
 }
-
-/** A percentage the API sends in percent units ("3.03"), formatted exactly from the string. */
-export const formatPct = (
-  pct: string,
-  locale: string,
-  opts: { decimals: number; signed?: boolean },
-) =>
-  new Intl.NumberFormat(locale, {
-    style: "percent",
-    minimumFractionDigits: opts.decimals,
-    maximumFractionDigits: opts.decimals,
-    signDisplay: opts.signed ? "exceptZero" : "auto",
-  })
-    // "3.03e-2" is the same decimal as 0.0303, without a float on the way.
-    .format(`${pct}e-2` as never)
-    .replace("-", "−");
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

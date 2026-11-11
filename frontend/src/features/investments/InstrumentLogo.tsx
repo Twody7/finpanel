@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
-import { Coins, Layers, type LucideIcon } from "lucide-react";
+import { Coins, Layers } from "lucide-react";
+import { TONES } from "@/shared/charts/colours";
+import { IconBadge } from "@/shared/ui/IconBadge";
 import { cachedLogoShape, loadLogoShape, type LogoShape } from "./logoShape";
+
+// The badge moved to shared code; the investments screens still find it here.
+export { IconBadge };
 
 type Size = "xs" | "sm" | "md" | "lg";
 
@@ -11,21 +16,6 @@ const SIZES: Record<Size, { box: string; px: number; letter: string }> = {
   sm: { box: "size-6", px: 24, letter: "text-[11px] font-semibold" },
   md: { box: "size-8", px: 32, letter: "text-sm font-semibold" },
   lg: { box: "size-10", px: 40, letter: "text-base font-semibold" },
-};
-
-/**
- * The badge's tint, per chart slot, and Other's: a 20% tint with the body text on it is at
- * least 11:1 in both themes; a solid chart fill under white or navy text is not (UX review
- * §2). Literal strings, so Tailwind finds every class.
- */
-export const TONES: Record<number | "other", { fill: string }> = {
-  1: { fill: "bg-chart-1/20" },
-  2: { fill: "bg-chart-2/20" },
-  3: { fill: "bg-chart-3/20" },
-  4: { fill: "bg-chart-4/20" },
-  5: { fill: "bg-chart-5/20" },
-  6: { fill: "bg-chart-6/20" },
-  other: { fill: "bg-chart-other/20" },
 };
 
 /**
@@ -153,40 +143,6 @@ export function InstrumentLogo({
           } ${loaded ? "opacity-100" : "opacity-0"}`}
         />
       )}
-    </span>
-  );
-}
-
-/**
- * A round icon badge, the logos' circle: a kind's or a sector's mark in the legends, the
- * donut's centre and the holdings' group headings. `tint` is its slice's 20% tint with the
- * icon in the body text; without one, neutral (a slice of several things, or Unknown). The
- * icon never takes the chart colour: amber and teal on their own tint fall under 3:1 in the
- * light theme. Decorative: the name beside it says what it is.
- */
-export function IconBadge({
-  icon: Icon,
-  tint,
-  size,
-  ...rest
-}: {
-  icon: LucideIcon;
-  tint?: string;
-  size: "xs" | "lg";
-} & { "data-group"?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      {...rest}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full ${SIZES[size].box} ${
-        tint ? `${tint} text-text` : "bg-border text-text-muted"
-      }`}
-    >
-      <Icon
-        aria-hidden="true"
-        strokeWidth={2}
-        className={size === "xs" ? "h-3 w-3" : "h-5 w-5"}
-      />
     </span>
   );
 }

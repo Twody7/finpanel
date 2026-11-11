@@ -146,3 +146,19 @@ export function decimalMark(locale: string) {
       .find((p) => p.type === "decimal")?.value ?? "."
   );
 }
+
+/** A percentage the API sends in percent units ("3.03"), formatted exactly from the string. */
+export const formatPct = (
+  pct: string,
+  locale: string,
+  opts: { decimals: number; signed?: boolean },
+) =>
+  new Intl.NumberFormat(locale, {
+    style: "percent",
+    minimumFractionDigits: opts.decimals,
+    maximumFractionDigits: opts.decimals,
+    signDisplay: opts.signed ? "exceptZero" : "auto",
+  })
+    // "3.03e-2" is the same decimal as 0.0303, without a float on the way.
+    .format(`${pct}e-2` as never)
+    .replace("-", "−");

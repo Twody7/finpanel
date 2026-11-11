@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
 import type { HistoryPoint, Item, NetWorth } from "./api";
@@ -249,44 +250,146 @@ test("Liquid names things quick to sell when an item counts as liquid", async ()
   expect(
     await (
       await cellOf("Liquid")
-    ).findByText("Cash, investments and things you can sell quickly"),
+    ).findByText("Cash, investments and liquid assets"),
   ).toBeInTheDocument();
 });
 
-test("the split links each part to where it is managed", async () => {
+test("the split names each part with its badge, % and amount, and links nowhere", async () => {
   serve();
   renderPage();
   const split = within(await screen.findByRole("region", { name: "Split" }));
-  expect(split.getByRole("link", { name: "Cash" })).toHaveAttribute(
-    "href",
-    "/admin/accounts",
-  );
-  expect(split.getByRole("link", { name: "Investments" })).toHaveAttribute(
-    "href",
-    "/investments",
-  );
-  // Things owned are on this page: no link.
-  expect(split.getByText("Things you own")).toBeInTheDocument();
-  expect(
-    split.queryByRole("link", { name: "Things you own" }),
-  ).not.toBeInTheDocument();
-  const rows = split.getAllByRole("listitem").map((li) => li.textContent);
-  expect(rows).toEqual([
-    "Cash€45,210.00",
-    "Investments€53,555.43",
-    "Things you own€350,000.00",
+  await split.findByText("Assets");
+  // The donut is a chart, like Investments': it links nowhere.
+  expect(split.queryAllByRole("link")).toEqual([]);
+  const rows = split.getAllByRole("listitem");
+  expect(rows.map((li) => li.textContent)).toEqual([
+    "Cash10%€45,210.00",
+    "Investments12%€53,555.43",
+    "Assets78%€350,000.00",
     "Debts−€36,420.00",
   ]);
+  const icon = (li: HTMLElement) =>
+    [...li.querySelector("svg")!.classList].find((c) =>
+      c.startsWith("lucide-"),
+    );
+  expect(rows.map(icon)).toEqual([
+    "lucide-landmark",
+    "lucide-trending-up",
+    "lucide-house",
+    "lucide-hand-coins",
+  ]);
+  // The parts' badges take their slices' tints; Debts, no slice, is neutral.
+  expect(rows[0]!.querySelector("svg")!.parentElement).toHaveClass(
+    "bg-chart-2/20",
+  );
+  expect(rows[1]!.querySelector("svg")!.parentElement).toHaveClass(
+    "bg-chart-5/20",
+  );
+  expect(rows[2]!.querySelector("svg")!.parentElement).toHaveClass(
+    "bg-chart-6/20",
+  );
+  expect(rows[3]!.querySelector("svg")!.parentElement).toHaveClass("bg-border");
+  // No slice carries a title of its own: the legend says it all.
+  expect(
+    screen.getByRole("region", { name: "Split" }).querySelectorAll("svg title"),
+  ).toHaveLength(0);
 });
 
-test("Investments is plain text in the split while its page is off", async () => {
-  serve({ pages: ["home", "expenses", "plan", "networth"] });
+test("hovering a part dims the others and shows its badge in the centre", async () => {
+  serve();
+  renderPage();
+  const region = await screen.findByRole("region", { name: "Split" });
+  const split = within(region);
+  await split.findByText("Assets");
+  const centre = split.getByTestId("donut-centre");
+  expect(centre).toHaveClass("opacity-0");
+  const user = userEvent.setup();
+  await user.hover(split.getAllByRole("listitem")[2]!);
+  expect(centre).toHaveClass("opacity-100");
+  expect(centre.querySelector("svg.lucide-house")).not.toBeNull();
+  // The ring: the drawing beside the centre.
+  const paths = [...centre.previousElementSibling!.querySelectorAll("path")];
+  expect(paths.map((p) => p.classList.contains("opacity-35"))).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  // Debts is no slice: hovering it changes nothing.
+  await user.unhover(split.getAllByRole("listitem")[2]!);
+  await user.hover(split.getAllByRole("listitem")[3]!);
+  expect(centre).toHaveClass("opacity-0");
+});
+
+test("a part at zero or below is listed after the slices, with Debts under a rule", async () => {
+  serve({
+    netWorth: netWorthFixture({ cash: "-500.0000", owned: "0.0000" }),
+    items: [itemFixture({ value: "0.0000" })],
+  });
   renderPage();
   const split = within(await screen.findByRole("region", { name: "Split" }));
-  expect(await split.findByText("Investments")).toBeInTheDocument();
-  expect(
-    split.queryByRole("link", { name: "Investments" }),
-  ).not.toBeInTheDocument();
+  await split.findByText("Assets");
+  const rows = split.getAllByRole("listitem");
+  expect(rows.map((li) => li.textContent)).toEqual([
+    "Investments100%€53,555.43",
+    "Cash−€500.00",
+    "Assets€0.00",
+    "Debts−€36,420.00",
+  ]);
+  // One slice: no ring, the legend alone.
+  expect(split.queryByTestId("donut-centre")).toBeNull();
+  expect(rows[3]).toHaveClass("border-t");
+  expect(rows[1]).not.toHaveClass("border-t");
+  // No slice in the ring, so no slice's tint: neutral badges, as Debts'.
+  const badge = (li: HTMLElement) => li.querySelector("svg")!.parentElement;
+  expect(badge(rows[1]!)).toHaveClass("bg-border");
+  expect(badge(rows[2]!)).toHaveClass("bg-border");
+  expect(badge(rows[1]!)).not.toHaveClass("bg-chart-2/20");
+});
+
+test("with no slice at all, Debts alone keeps the legend's two figure columns", async () => {
+  serve({
+    netWorth: netWorthFixture({
+      cash: "0.0000",
+      investments: "0.0000",
+      owned: "0.0000",
+    }),
+    items: [
+      itemFixture({
+        id: "item-loan",
+        name: "Bank loan",
+        kind: "loan",
+        side: "owed",
+        value: "36420.0000",
+      }),
+    ],
+  });
+  renderPage();
+  const split = within(await screen.findByRole("region", { name: "Split" }));
+  await split.findByText("Debts");
+  const legend = split.getByRole("list");
+  expect(legend).toHaveClass("grid-cols-[auto_auto_minmax(0,1fr)_auto_auto]");
+  const rows = split.getAllByRole("listitem");
+  expect(rows.map((li) => li.textContent)).toEqual(["Debts−€36,420.00"]);
+  // Swatch spacer, badge, name, an empty % and the amount: the template's five columns.
+  expect(rows[0]!.children).toHaveLength(5);
+  expect(split.queryByTestId("donut-centre")).toBeNull();
+});
+
+test("under Hide amounts the split's amounts are hidden, its % shown", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    serve();
+    renderPage();
+    const split = within(await screen.findByRole("region", { name: "Split" }));
+    await split.findByText("Assets");
+    const rows = split.getAllByRole("listitem");
+    const row = within(rows[0]!);
+    expect(row.getByText("€45,210.00")).toHaveClass("blur-[0.4em]");
+    expect(row.getByText("hidden")).toHaveClass("sr-only");
+    expect(row.getByText("10%")).not.toHaveClass("blur-[0.4em]");
+  } finally {
+    localStorage.removeItem("finpanel.hideAmounts");
+  }
 });
 
 test("a part with nothing in it has no row; debts show while a debt exists", async () => {
@@ -360,7 +463,7 @@ test("the things owned and owed come after the split, their ⓘ from the figures
   });
   renderPage();
   const items = await screen.findByRole("region", {
-    name: "Things you own and owe",
+    name: "Assets and debts",
   });
   const split = await screen.findByRole("region", { name: "Split" });
   // In the page's order: the split, then the things owned and owed.
@@ -379,8 +482,8 @@ test("an empty household still offers to add things owned and owed", async () =>
   serve({ netWorth: emptyNetWorth(), history: [], items: [] });
   renderPage();
   const items = within(
-    await screen.findByRole("region", { name: "Things you own and owe" }),
+    await screen.findByRole("region", { name: "Assets and debts" }),
   );
-  expect(await items.findByText("Nothing added yet")).toBeInTheDocument();
+  expect(await items.findByText("No assets or debts yet")).toBeInTheDocument();
   expect(items.getByRole("button", { name: "Add" })).toBeInTheDocument();
 });
