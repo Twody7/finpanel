@@ -3356,7 +3356,7 @@
       "totalNote": "Everything you own, minus debts",
       "liquid": "Liquid",
       "liquidNote": "Cash and investments",
-      "liquidNoteItems": "Cash, investments and things you can sell quickly",
+      "liquidNoteItems": "Cash, investments and liquid assets",
       "nothing": "Nothing counted yet"
     },
     "change": {
@@ -3394,10 +3394,10 @@
       "debts": "Debts"
     },
     "items": {
-      "title": "Things you own and owe",
+      "title": "Assets and debts",
       "add": "Add",
-      "groupOwned": "You own",
-      "groupOwed": "You owe",
+      "groupOwned": "Assets",
+      "groupOwed": "Debts",
       "col": {
         "name": "Name",
         "kind": "Kind",
@@ -3412,10 +3412,10 @@
       "updateAmountOf": "Update amount of {{name}}",
       "more": "More for {{name}}",
       "edit": "Edit",
-      "history": "History of values",
+      "history": "Value history",
       "delete": "Delete",
-      "emptyTitle": "Nothing added yet",
-      "emptyBody": "A home, a car, a loan: what no bank tracks.",
+      "emptyTitle": "No assets or debts yet",
+      "emptyBody": "Add what no bank tracks: a home, a car, a loan.",
       "loadError": "Couldn't load them. {{error}}",
       "retry": "Try again",
       "added": "{{name}} added",
@@ -3431,11 +3431,11 @@
       "other_debt": "Other"
     },
     "form": {
-      "addTitle": "Add",
+      "addTitle": "Add asset or debt",
       "editTitle": "Edit {{name}}",
       "type": "Type",
-      "owned": "You own",
-      "owed": "You owe",
+      "owned": "Asset",
+      "owed": "Debt",
       "kind": "Kind",
       "name": "Name",
       "ownedSince": "Owned since",
@@ -3471,7 +3471,7 @@
     },
     "delete": {
       "title": "Delete {{name}}?",
-      "body": "It and its values leave every month, closed ones included.",
+      "body": "Removes it and its values from every month, closed ones too.",
       "confirm": "Delete"
     }
   }

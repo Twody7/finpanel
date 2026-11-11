@@ -27,7 +27,7 @@ async function openUpdate(
   button = `Update value of ${name}`,
 ) {
   const card = within(
-    await screen.findByRole("region", { name: "Things you own and owe" }),
+    await screen.findByRole("region", { name: "Assets and debts" }),
   );
   const line = within(
     (await card.findByText(name, { selector: "li *" })).closest("li")!,

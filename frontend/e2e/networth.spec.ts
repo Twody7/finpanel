@@ -68,7 +68,7 @@ function figure(page: Page, label: "Total" | "Liquid") {
 }
 
 const itemsCard = (page: Page) =>
-  page.getByRole("region", { name: "Things you own and owe" });
+  page.getByRole("region", { name: "Assets and debts" });
 const flatLine = (page: Page) =>
   itemsCard(page).getByRole("listitem").filter({ hasText: FLAT });
 
@@ -89,8 +89,8 @@ test("opens Net worth from the nav and adds a property: Total rises, Liquid stay
   before = await figures(page);
 
   await itemsCard(page).getByRole("button", { name: "Add" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add" });
-  await expect(dialog.getByRole("radio", { name: "You own" })).toHaveAttribute(
+  const dialog = page.getByRole("dialog", { name: "Add asset or debt" });
+  await expect(dialog.getByRole("radio", { name: "Asset" })).toHaveAttribute(
     "aria-checked",
     "true",
   );

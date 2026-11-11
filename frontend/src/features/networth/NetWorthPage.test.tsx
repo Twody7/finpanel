@@ -250,7 +250,7 @@ test("Liquid names things quick to sell when an item counts as liquid", async ()
   expect(
     await (
       await cellOf("Liquid")
-    ).findByText("Cash, investments and things you can sell quickly"),
+    ).findByText("Cash, investments and liquid assets"),
   ).toBeInTheDocument();
 });
 
@@ -429,7 +429,7 @@ test("the things owned and owed come after the split, their ⓘ from the figures
   });
   renderPage();
   const items = await screen.findByRole("region", {
-    name: "Things you own and owe",
+    name: "Assets and debts",
   });
   const split = await screen.findByRole("region", { name: "Split" });
   // In the page's order: the split, then the things owned and owed.
@@ -448,8 +448,8 @@ test("an empty household still offers to add things owned and owed", async () =>
   serve({ netWorth: emptyNetWorth(), history: [], items: [] });
   renderPage();
   const items = within(
-    await screen.findByRole("region", { name: "Things you own and owe" }),
+    await screen.findByRole("region", { name: "Assets and debts" }),
   );
-  expect(await items.findByText("Nothing added yet")).toBeInTheDocument();
+  expect(await items.findByText("No assets or debts yet")).toBeInTheDocument();
   expect(items.getByRole("button", { name: "Add" })).toBeInTheDocument();
 });

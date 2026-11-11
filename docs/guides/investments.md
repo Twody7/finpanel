@@ -86,11 +86,11 @@ The **Net worth** page adds up what the household has, in your household's curre
 
 Each figure shows how it changed since the last month end and since 31 December, as an amount and as a percentage of where it stood then (no percentage when it stood at zero or below). Hide amounts blurs the amounts and leaves the percentages. Home leads with the Total, with Liquid beneath it.
 
-**Things you own and owe** holds what no bank tracks: a home, a car, a loan, a mortgage.
+**Assets and debts** holds what no bank tracks: a home, a car, a loan, a mortgage.
 
-- **Add**: choose **You own** or **You owe**, the kind, a name, the date you bought or borrowed it, what it was worth (or what you owed) on that date, and its currency. Switch on **Counts as liquid** for something you could sell quickly.
+- **Add**: choose **Asset** or **Debt**, the kind, a name, the date you bought or borrowed it, what it was worth (or what you owed) on that date, and its currency. Switch on **Counts as liquid** for something you could sell quickly.
 - **Update value** (**Update amount** for a debt) records a newer figure, dated today unless you pick an earlier day. finpanel never values anything for you: a figure stays as you entered it until you update it.
-- Under **⋯**: **Edit** renames it, or changes its kind or whether it counts as liquid. **History of values** lists every figure, to correct or delete one. **Delete** removes it and its values from every month, closed ones included.
+- Under **⋯**: **Edit** renames it, or changes its kind or whether it counts as liquid. **Value history** lists every figure, to correct or delete one. **Delete** removes it and its values from every month, closed ones too.
 
 **History** charts Total and Liquid at each month end, then today. It starts at the first month end with an account balance or an investments value in finpanel. A month you've closed in the Monthly plan uses the balances and the investments value kept at its close. The things you own and owe always use their figure on that day, so adding a car you forgot, or correcting a value, changes the months it belongs to.
 

@@ -57,10 +57,10 @@ type Open =
   | null;
 
 /**
- * Things the household owns and owes that no bank or broker tracks, in two groups, "You own"
- * then "You owe", each by kind then name. A line shows its value in its own currency (a
- * debt's negative) and when it was last valued, with Update value (or amount) and a menu for
- * Edit, History of values and Delete.
+ * Assets and debts that no bank or broker tracks, in two groups, Assets then Debts, each by
+ * kind then name. A line shows its value in its own currency (a debt's negative) and when it
+ * was last valued, with Update value (or amount) and a menu for Edit, Value history and
+ * Delete.
  */
 export function ItemsCard({
   leftOut,
