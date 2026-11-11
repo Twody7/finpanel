@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import base64
+import os
 import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import docker
 import httpx
 import pyotp
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import text
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from testcontainers.postgres import PostgresContainer
 
@@ -32,15 +34,131 @@ BOOTSTRAP_TOKEN = "test-setup-token"
 TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # noqa: S105 - a test fixture's secret
 
 
+# Parallel runs (pytest-xdist): at most this many workers, whatever the machine has.
+MAX_WORKERS = 5
+# The migrated database each worker's own is copied from.
+TEMPLATE_DB = "finpanel_template"
+# What the controller hands each worker: its database's URL and the shared server's container.
+SHARED_PG = "finpanel_pg"
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> None:
+    """The whole suite (`pytest` with no paths, as `make test` and CI run it) is spread over
+    pytest-xdist workers, one per CPU up to `MAX_WORKERS`. A run of chosen paths stays in one
+    process, as does any run that says how to distribute (`-n 0`, `-n 4`, `--dist ...`) or
+    turns xdist off (`-p no:xdist`). Set here rather than in `addopts`, where `-n` would break
+    `-p no:xdist`.
+
+    One Postgres serves the whole run: the controller starts it and migrates `TEMPLATE_DB` once
+    (`pytest_configure_node`), and each worker gets a database of its own copied from it, so
+    nothing in the database is shared between workers."""
+    # This hook also runs inside every xdist worker, which carries no `-n` of its own: without
+    # this, each worker would start a pool of its own, and so on.
+    if hasattr(config, "workerinput"):
+        return
+    if not config.pluginmanager.hasplugin("xdist"):
+        return
+    if config.option.numprocesses is not None or config.option.dist != "no":
+        return
+    if config.args_source is not pytest.Config.ArgsSource.TESTPATHS:
+        return
+    config.option.numprocesses = min(MAX_WORKERS, os.cpu_count() or 1)
+    config.option.dist = "worksteal"
+
+
+def _new_postgres() -> PostgresContainer:
+    # A throwaway server: durability is of no use to it.
+    return PostgresContainer("postgres:16-alpine", driver="asyncpg").with_command(
+        "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    )
+
+
+def _admin_sql(url: str, *statements: str) -> None:
+    """Runs `statements` on the server's `postgres` database, outside any transaction (as
+    CREATE and DROP DATABASE must)."""
+    admin = make_url(url).set(drivername="postgresql+psycopg", database="postgres")
+    engine = create_engine(admin, isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as conn:
+            for statement in statements:
+                conn.execute(text(statement))
+    finally:
+        engine.dispose()
+
+
+def _with_database(url: str, database: str) -> str:
+    return make_url(url).set(database=database).render_as_string(hide_password=False)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: Any) -> None:
+    """xdist's controller, before starting a worker: the shared server (started and its
+    template migrated on the first call), and a fresh database for this worker."""
+    config = node.config
+    shared: PostgresContainer | None = config.stash.get(_SHARED_KEY, None)
+    if shared is None:
+        shared = _new_postgres()
+        shared.start()
+        config.stash[_SHARED_KEY] = shared
+        base = shared.get_connection_url()
+        _admin_sql(base, f'CREATE DATABASE "{TEMPLATE_DB}"')
+        run_migrations(_with_database(base, TEMPLATE_DB))
+    base = shared.get_connection_url()
+    name = f"finpanel_{node.gateway.id}"
+    # A worker xdist restarts keeps its id: its database starts afresh.
+    _admin_sql(
+        base,
+        f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)',
+        f'CREATE DATABASE "{name}" TEMPLATE "{TEMPLATE_DB}"',
+    )
+    node.workerinput[SHARED_PG] = {
+        "url": _with_database(base, name),
+        "container_id": shared.get_wrapped_container().id,
+    }
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    shared = config.stash.get(_SHARED_KEY, None)
+    if shared is not None:
+        shared.stop()
+
+
+_SHARED_KEY = pytest.StashKey[PostgresContainer]()
+
+
+class _SharedContainer:
+    """A worker's stand-in for the controller's container: what the tests ask of one."""
+
+    def __init__(self, container_id: str) -> None:
+        self.container_id = container_id
+
+    def get_wrapped_container(self) -> Any:
+        return docker.from_env().containers.get(self.container_id)
+
+
+def _shared(config: pytest.Config) -> dict[str, str] | None:
+    workerinput = getattr(config, "workerinput", None)
+    return None if workerinput is None else workerinput.get(SHARED_PG)
+
+
 @pytest.fixture(scope="session")
-def pg_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer("postgres:16-alpine", driver="asyncpg") as pg:
+def pg_container(request: pytest.FixtureRequest) -> Iterator[Any]:
+    """The test server: the controller's, under xdist; else one of this session's own."""
+    shared = _shared(request.config)
+    if shared is not None:
+        yield _SharedContainer(shared["container_id"])
+        return
+    with _new_postgres() as pg:
         yield pg
 
 
 @pytest.fixture(scope="session")
-def pg_url(pg_container: PostgresContainer) -> str:
-    url = pg_container.get_connection_url()
+def pg_url(request: pytest.FixtureRequest, pg_container: Any) -> str:
+    shared = _shared(request.config)
+    if shared is not None:
+        return shared["url"]  # copied from the migrated template
+    url: str = pg_container.get_connection_url()
     run_migrations(url)
     return url
 
