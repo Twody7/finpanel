@@ -339,6 +339,40 @@ test("a part at zero or below is listed after the slices, with Debts under a rul
   expect(split.queryByTestId("donut-centre")).toBeNull();
   expect(rows[3]).toHaveClass("border-t");
   expect(rows[1]).not.toHaveClass("border-t");
+  // No slice in the ring, so no slice's tint: neutral badges, as Debts'.
+  const badge = (li: HTMLElement) => li.querySelector("svg")!.parentElement;
+  expect(badge(rows[1]!)).toHaveClass("bg-border");
+  expect(badge(rows[2]!)).toHaveClass("bg-border");
+  expect(badge(rows[1]!)).not.toHaveClass("bg-chart-2/20");
+});
+
+test("with no slice at all, Debts alone keeps the legend's two figure columns", async () => {
+  serve({
+    netWorth: netWorthFixture({
+      cash: "0.0000",
+      investments: "0.0000",
+      owned: "0.0000",
+    }),
+    items: [
+      itemFixture({
+        id: "item-loan",
+        name: "Bank loan",
+        kind: "loan",
+        side: "owed",
+        value: "36420.0000",
+      }),
+    ],
+  });
+  renderPage();
+  const split = within(await screen.findByRole("region", { name: "Split" }));
+  await split.findByText("Debts");
+  const legend = split.getByRole("list");
+  expect(legend).toHaveClass("grid-cols-[auto_auto_minmax(0,1fr)_auto_auto]");
+  const rows = split.getAllByRole("listitem");
+  expect(rows.map((li) => li.textContent)).toEqual(["Debts−€36,420.00"]);
+  // Swatch spacer, badge, name, an empty % and the amount: the template's five columns.
+  expect(rows[0]!.children).toHaveLength(5);
+  expect(split.queryByTestId("donut-centre")).toBeNull();
 });
 
 test("under Hide amounts the split's amounts are hidden, its % shown", async () => {

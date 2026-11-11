@@ -34,7 +34,8 @@ const LOOK: Record<PartKey, { fill: string; icon: LucideIcon }> = {
  * part, hover or tap to pick one out, and links nowhere. A part is listed when it holds
  * anything (an asset at €0.00 still lists Assets); only what is above zero is a slice, and
  * with fewer than two slices the legend stands alone. A part at zero or below, and Debts
- * (which can't be a slice), follow the slices, Debts under a rule.
+ * (which can't be a slice), follow the slices with neutral badges, Debts under a rule. The
+ * legend goes beside the donut from 30rem of the card: two figure columns need the room.
  */
 export function SplitCard({
   netWorth,
@@ -107,13 +108,8 @@ export function SplitCard({
               {rest.map((key) => (
                 <Row
                   key={key}
-                  mark={
-                    <IconBadge
-                      icon={LOOK[key].icon}
-                      tint={CHART_TINT[LOOK[key].fill]}
-                      size="xs"
-                    />
-                  }
+                  // No slice in the ring, so no slice's tint: neutral, as Debts'.
+                  mark={<IconBadge icon={LOOK[key].icon} size="xs" />}
                   name={nameOf(key)}
                   amount={money(values[key])}
                 />
@@ -153,7 +149,8 @@ function Row({
     <li
       className={
         rule
-          ? // The rule's 1px and its 4px above the content keep the row's own 28px.
+          ? // 32px less the rule's 1px and its 4px above leaves 27px of content, a row's 28px
+            // near enough.
             "-mx-1.5 col-span-full mt-1 grid h-8 grid-cols-subgrid items-center gap-x-2 border-t border-border px-1.5 pt-1 text-sm"
           : `${LEGEND_ROW} col-span-full`
       }
@@ -169,7 +166,7 @@ function Row({
   );
 }
 
-/** The card's outline while the figures load: a donut and four rows, beside it from 22rem. */
+/** The card's outline while the figures load: a donut and four rows, beside it from 30rem. */
 export function SplitCardSkeleton({ className = "" }: { className?: string }) {
   return (
     <Card
@@ -177,9 +174,9 @@ export function SplitCardSkeleton({ className = "" }: { className?: string }) {
       className={`[container:split/inline-size] ${className}`}
     >
       <Skeleton className="h-5 w-16" />
-      <div className="mt-4 flex flex-col items-center gap-4 [@container_split_(min-width:22rem)]:flex-row [@container_split_(min-width:22rem)]:items-start [@container_split_(min-width:22rem)]:gap-5">
+      <div className="mt-4 flex flex-col items-center gap-4 [@container_split_(min-width:30rem)]:flex-row [@container_split_(min-width:30rem)]:items-start [@container_split_(min-width:30rem)]:gap-5">
         <Skeleton className="size-40 shrink-0 rounded-full" />
-        <div className="flex w-full max-w-[22rem] flex-col gap-3 [@container_split_(min-width:22rem)]:min-w-[12rem]">
+        <div className="flex w-full max-w-[22rem] flex-col gap-3 [@container_split_(min-width:30rem)]:min-w-[12rem]">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-4" />
           ))}

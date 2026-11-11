@@ -27,17 +27,32 @@ export type DonutSlice = {
  */
 export const DonutLayout = createContext({ count: 1, tabbed: false });
 
+type Beside = { plot: string; legend: string };
+
 /**
- * Legends beside their donuts once every donut has room (72rem of the card with three, 46rem
- * with two, 22rem with one), by the card's own width: the card is
- * `[container:split/inline-size]`. Literal strings, so Tailwind finds every class.
+ * A donut alone in its card, by its rows' figures: with one, the legend goes beside it from
+ * 22rem of the card; with two (a % and an amount) it needs 30rem, or the names are cut to
+ * nothing beside the donut.
  */
-const BESIDE: Record<number, { plot: string; legend: string }> = {
+const BESIDE_ALONE: Record<1 | 2, Beside> = {
   1: {
     plot: "[@container_split_(min-width:22rem)]:flex-row [@container_split_(min-width:22rem)]:items-start [@container_split_(min-width:22rem)]:gap-5",
     legend:
       "[@container_split_(min-width:22rem)]:w-fit [@container_split_(min-width:22rem)]:min-w-[12rem] [@container_split_(min-width:22rem)]:self-start",
   },
+  2: {
+    plot: "[@container_split_(min-width:30rem)]:flex-row [@container_split_(min-width:30rem)]:items-start [@container_split_(min-width:30rem)]:gap-5",
+    legend:
+      "[@container_split_(min-width:30rem)]:w-fit [@container_split_(min-width:30rem)]:min-w-[12rem] [@container_split_(min-width:30rem)]:self-start",
+  },
+};
+
+/**
+ * Legends beside their donuts once every donut has room (72rem of the card with three, 46rem
+ * with two; one alone, `BESIDE_ALONE`), by the card's own width: the card is
+ * `[container:split/inline-size]`. Literal strings, so Tailwind finds every class.
+ */
+const BESIDE: Record<2 | 3, Beside> = {
   2: {
     plot: "[@container_split_(min-width:46rem)]:flex-row [@container_split_(min-width:46rem)]:items-start [@container_split_(min-width:46rem)]:justify-center [@container_split_(min-width:46rem)]:gap-5",
     legend:
@@ -135,7 +150,8 @@ export function Donut<S extends DonutSlice>({
   const dim = (i: number) =>
     active !== null && active !== i ? "opacity-35" : "";
   const mark = marked !== null ? slices[marked] : undefined;
-  const beside = BESIDE[count]!;
+  const beside =
+    count === 2 || count === 3 ? BESIDE[count] : BESIDE_ALONE[columns];
 
   return (
     <div
