@@ -135,10 +135,14 @@ test("Menu entries are a grid, row by row in menu order, each with its sidebar i
   const menu = await screen.findByRole("region", { name: "Menu entries" });
   const list = within(menu).getByRole("list");
   // Row-major: the tab order follows the eye across the two columns.
-  expect(list).toHaveClass("grid", "[@container(min-width:34rem)]:grid-cols-2");
+  expect(list).toHaveClass("grid", "[@container(min-width:28rem)]:grid-cols-2");
   expect(list).not.toHaveClass("divide-y");
   expect(menu).toHaveClass("[container-type:inline-size]");
   const rows = within(list).getAllByRole("listitem");
+  // Top-aligned: Dashboard's two lines never push its row-mate's label down. The padding
+  // centres a one-line row in its 44px as before.
+  for (const row of rows)
+    expect(row).toHaveClass("items-start", "min-h-11", "py-2.5");
   expect(rows.map((r) => r.textContent)).toEqual([
     "DashboardAlways visible",
     "Expenses",

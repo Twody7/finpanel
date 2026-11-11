@@ -82,10 +82,12 @@ export function GeneralTab() {
             description={t("admin.general.menuDescription")}
           />
           {/* Each switch saves on its own, so there is no Save button in this card. Row by
-              row, so the tab order follows the eye across the columns. */}
-          <ul className="grid gap-x-6 [@container(min-width:34rem)]:grid-cols-2">
+              row, so the tab order follows the eye across the columns. Top-aligned, so
+              Dashboard's second line never pushes its row-mate's label down; py-2.5 centres a
+              one-line row (24px) in its 44px all the same. */}
+          <ul className="grid gap-x-6 [@container(min-width:28rem)]:grid-cols-2">
             {MENU_PAGES.map((p) => (
-              <li key={p.key} className="flex min-h-11 items-center py-2">
+              <li key={p.key} className="flex min-h-11 items-start py-2.5">
                 {
                   // Home is where "/" lands whatever the menu says, so turning it off would
                   // leave the sidebar contradicting the routes. Shown as permanently on, like
