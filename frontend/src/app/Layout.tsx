@@ -11,24 +11,18 @@ import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
-  CalendarCheck,
   Eye,
   EyeOff,
-  Gem,
-  LayoutDashboard,
   LogOut,
   Menu,
   PanelLeftClose,
   Pin,
-  PiggyBank,
-  ReceiptText,
   Settings,
-  TrendingUp,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { useChildren } from "@/features/children/api";
-import { DEFAULT_PAGES, PAGES, type PageKey } from "./navigation";
+import { DEFAULT_PAGES, PAGES, PAGE_ICONS, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
 import { useBackdropDismiss } from "@/shared/ui/backdropDismiss";
@@ -44,15 +38,6 @@ import { NotificationsPanel } from "@/features/notifications/NotificationsPanel"
 import { useNotifications } from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { GuidePanelHost } from "./guide";
-
-const ICONS: Record<PageKey, LucideIcon> = {
-  home: LayoutDashboard,
-  expenses: ReceiptText,
-  plan: CalendarCheck,
-  investments: TrendingUp,
-  networth: Gem,
-  children: PiggyBank,
-};
 
 const PIN_KEY = "sidebarPinned";
 // Hover intent: open only after the pointer rests on the rail, close a moment after it
@@ -425,7 +410,12 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <div className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
           {visiblePages.map((p) =>
-            navLink(p.key, p.path, pageLabel(p.key, p.labelKey), ICONS[p.key]),
+            navLink(
+              p.key,
+              p.path,
+              pageLabel(p.key, p.labelKey),
+              PAGE_ICONS[p.key],
+            ),
           )}
           <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
             {desktop && (

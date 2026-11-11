@@ -1,3 +1,13 @@
+import {
+  CalendarCheck,
+  Gem,
+  LayoutDashboard,
+  PiggyBank,
+  ReceiptText,
+  TrendingUp,
+  type LucideIcon,
+} from "lucide-react";
+
 export const PAGES = [
   { key: "home", path: "/", labelKey: "nav.home" },
   { key: "expenses", path: "/expenses/{-$tab}", labelKey: "nav.expenses" },
@@ -18,3 +28,13 @@ export const DEFAULT_PAGES: PageKey[] = [
   "investments",
   "networth",
 ];
+
+/** Each page's icon: the sidebar's, and the one beside its switch in Admin's Menu entries. */
+export const PAGE_ICONS: Record<PageKey, LucideIcon> = {
+  home: LayoutDashboard,
+  expenses: ReceiptText,
+  plan: CalendarCheck,
+  investments: TrendingUp,
+  networth: Gem,
+  children: PiggyBank,
+};

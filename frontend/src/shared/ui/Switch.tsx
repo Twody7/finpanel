@@ -1,4 +1,5 @@
 import { useId } from "react";
+import type { LucideIcon } from "lucide-react";
 
 type Props = {
   checked: boolean;
@@ -14,6 +15,8 @@ type Props = {
   description?: string;
   /** The id of text elsewhere that describes it (a card's description, beside a hidden label). */
   describedBy?: string;
+  /** Drawn between the control and the label (part of the label, so it toggles too). */
+  icon?: LucideIcon;
 };
 
 export function Switch({
@@ -25,6 +28,7 @@ export function Switch({
   hideLabel,
   description,
   describedBy,
+  icon: Icon,
 }: Props) {
   const labelId = useId();
   const descId = `${labelId}-desc`;
@@ -58,11 +62,18 @@ export function Switch({
     </button>
   );
   if (hideLabel) return control;
+  const icon = Icon && (
+    <Icon
+      aria-hidden="true"
+      className={`h-4 w-4 shrink-0 text-text-muted${described ? " mt-0.5" : ""}`}
+    />
+  );
   if (described) {
     // Spans, not paragraphs: a label holds only phrasing content.
     return (
       <label className="flex cursor-pointer items-start gap-3 text-sm">
         {control}
+        {icon}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span id={labelId} className="font-medium text-text">
             {label}
@@ -77,6 +88,7 @@ export function Switch({
   return (
     <label className="flex cursor-pointer items-center gap-3 text-sm">
       {control}
+      {icon}
       <span id={labelId}>{label}</span>
     </label>
   );

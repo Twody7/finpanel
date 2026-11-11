@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Wallet } from "lucide-react";
 import { Switch } from "./Switch";
 
 test("renders the label as visible text and still names the control", () => {
@@ -59,4 +60,33 @@ test("a held switch stays focusable but ignores presses, and says it is unavaila
   await user.keyboard(" ");
   expect(control).toHaveFocus();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+test("an icon sits between the control and the label, hidden from assistive tech", () => {
+  const { container } = render(
+    <Switch label="Expenses" icon={Wallet} checked onChange={() => {}} />,
+  );
+  const label = container.querySelector("label")!;
+  const [control, icon, text] = Array.from(label.children);
+  expect(control).toBe(screen.getByRole("switch", { name: "Expenses" }));
+  expect(icon).toHaveClass("lucide-wallet", "h-4", "w-4", "text-text-muted");
+  expect(icon).toHaveAttribute("aria-hidden", "true");
+  expect(text).toHaveTextContent("Expenses");
+});
+
+test("with a description, the icon lines up with the label's first line", () => {
+  const { container } = render(
+    <Switch
+      label="Dashboard"
+      description="Always visible"
+      icon={Wallet}
+      checked
+      onChange={() => {}}
+    />,
+  );
+  const icon = container.querySelector("svg.lucide-wallet");
+  expect(icon).toHaveClass("mt-0.5");
+  expect(
+    screen.getByRole("switch", { name: "Dashboard" }),
+  ).toHaveAccessibleDescription("Always visible");
 });
