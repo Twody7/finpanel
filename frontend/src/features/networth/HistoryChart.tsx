@@ -460,39 +460,42 @@ function Plot({
           )}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>{t("networth.history.caption")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("networth.history.colMonth")}</th>
-            <th scope="col">{t("networth.history.total")}</th>
-            <th scope="col">{t("networth.history.liquid")}</th>
-            <th scope="col">{t("networth.history.colState")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p, i) => (
-            <tr key={p.day}>
-              <th scope="row">{fullDay(p.day, vocab)}</th>
-              <td>
-                <Sensitive>{money(p.total)}</Sensitive>
-              </td>
-              <td>
-                <Sensitive>{money(p.liquid)}</Sensitive>
-              </td>
-              <td>
-                {t(
-                  i === last
-                    ? "networth.history.today"
-                    : p.closed
-                      ? "networth.history.closed"
-                      : "networth.history.open",
-                )}
-              </td>
+      {/* A table ignores sr-only's 1px width: wrapped, it can't widen a phone's page. */}
+      <div className="sr-only">
+        <table>
+          <caption>{t("networth.history.caption")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("networth.history.colMonth")}</th>
+              <th scope="col">{t("networth.history.total")}</th>
+              <th scope="col">{t("networth.history.liquid")}</th>
+              <th scope="col">{t("networth.history.colState")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {points.map((p, i) => (
+              <tr key={p.day}>
+                <th scope="row">{fullDay(p.day, vocab)}</th>
+                <td>
+                  <Sensitive>{money(p.total)}</Sensitive>
+                </td>
+                <td>
+                  <Sensitive>{money(p.liquid)}</Sensitive>
+                </td>
+                <td>
+                  {t(
+                    i === last
+                      ? "networth.history.today"
+                      : p.closed
+                        ? "networth.history.closed"
+                        : "networth.history.open",
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
