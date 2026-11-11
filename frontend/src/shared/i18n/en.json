@@ -3390,9 +3390,8 @@
       "title": "Split",
       "cash": "Cash",
       "investments": "Investments",
-      "owned": "Things you own",
-      "debts": "Debts",
-      "sliceTitle": "{{name}} · {{pct}}"
+      "owned": "Assets",
+      "debts": "Debts"
     },
     "items": {
       "title": "Things you own and owe",

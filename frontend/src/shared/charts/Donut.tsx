@@ -83,6 +83,7 @@ export function Donut<S extends DonutSlice>({
   markOf,
   figures,
   after,
+  figureColumns,
   locale,
 }: {
   slices: S[];
@@ -94,6 +95,8 @@ export function Donut<S extends DonutSlice>({
   /** A row's right-aligned figures: one or two cells, the same count on every row. */
   figures: (s: S) => ReactNode[];
   after?: ReactNode;
+  /** How many figures a row has, when there may be no slice to tell (only `after` rows). */
+  figureColumns?: 1 | 2;
   /** The household's locale, for the % drawn on the slices. */
   locale: string;
 }) {
@@ -103,7 +106,8 @@ export function Donut<S extends DonutSlice>({
   const [marked, setMarked] = useState<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const angles = arcAngles(slices.map((s) => s.value));
-  const columns = slices[0] ? figures(slices[0]).length : 1;
+  const columns =
+    figureColumns ?? (slices[0] && figures(slices[0]).length === 2 ? 2 : 1);
   const select = (i: number | null) => {
     setActive(i);
     if (i !== null) setMarked(i);
@@ -188,7 +192,7 @@ export function Donut<S extends DonutSlice>({
           donut the list is only as wide as its content (w-fit), so 1fr is the name's own
           width there. */}
       <ul
-        className={`grid w-full max-w-[22rem] ${LEGEND_COLUMNS[columns === 2 ? 2 : 1]} gap-x-2 self-center ${
+        className={`grid w-full max-w-[22rem] ${LEGEND_COLUMNS[columns]} gap-x-2 self-center ${
           tabbed ? LEGEND_ROOM : ""
         } ${beside.legend}`}
       >
