@@ -1,5 +1,6 @@
 import {
   CalendarCheck,
+  Gauge,
   Gem,
   LayoutDashboard,
   PiggyBank,
@@ -14,6 +15,8 @@ export const PAGES = [
   { key: "plan", path: "/plan", labelKey: "nav.plan" },
   { key: "investments", path: "/investments", labelKey: "nav.investments" },
   { key: "networth", path: "/net-worth", labelKey: "nav.networth" },
+  // Its tab is a utility's category id.
+  { key: "utilities", path: "/utilities/{-$tab}", labelKey: "nav.utilities" },
   // Its tab is a child's id. Only Admin → General's Children's savings switch turns it on.
   { key: "children", path: "/children/{-$tab}", labelKey: "nav.children" },
 ] as const;
@@ -27,6 +30,7 @@ export const DEFAULT_PAGES: PageKey[] = [
   "plan",
   "investments",
   "networth",
+  "utilities",
 ];
 
 /** Each page's icon: the sidebar's, and the one beside its switch in Admin's Menu entries. */
@@ -36,5 +40,6 @@ export const PAGE_ICONS: Record<PageKey, LucideIcon> = {
   plan: CalendarCheck,
   investments: TrendingUp,
   networth: Gem,
+  utilities: Gauge,
   children: PiggyBank,
 };

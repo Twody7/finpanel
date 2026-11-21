@@ -192,6 +192,20 @@ export const handlers = [
   http.get("/api/v1/networth/history", () => HttpResponse.json([])),
   http.get("/api/v1/networth/items", () => HttpResponse.json([])),
   http.get("/api/v1/networth/items/:id/values", () => HttpResponse.json([])),
+  // No utilities, and every typed reading saved, unless a test says otherwise.
+  http.get("/api/v1/utilities", () =>
+    HttpResponse.json({
+      currency: "EUR",
+      year: 2026,
+      years: [2026],
+      current_month: "2026-11",
+      utilities: [],
+    }),
+  ),
+  http.put(
+    "/api/v1/utilities/:id/months/:month",
+    () => new HttpResponse(null, { status: 204 }),
+  ),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

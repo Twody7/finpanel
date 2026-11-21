@@ -1,0 +1,411 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Gauge, Upload } from "lucide-react";
+import { AppLink } from "@/app/AppLink";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { useYear } from "@/features/expenses/api";
+import { yearOf } from "@/features/expenses/month";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useContentAtLeast } from "@/shared/contentWidth";
+import { Alert } from "@/shared/ui/Alert";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { CARD, CARD_PADDING } from "@/shared/ui/Card";
+import { EmptyState } from "@/shared/ui/EmptyState";
+import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
+import { useUtilities, type UtilityOut } from "./api";
+import { defaultMonth } from "./month";
+import type { UtilitiesSearch } from "./search";
+import { UtilityTable } from "./UtilityTable";
+import { YEAR_SWITCHER_BOX, YearSwitcher } from "./YearSwitcher";
+
+/** Wide: one column, months across. Split: summary and chart beside a months-down table. */
+type Tier = "wide" | "split" | "narrow";
+
+const ROUTE = "/utilities/{-$tab}";
+
+/**
+ * Utilities (UX §1–§3, §7): one tab per utility, the year in the header, and per tab the
+ * summary band, the chart and the "By month" table, laid out in one of three tiers by the
+ * page column's width. The year and the summary's month ride in the URL; the tab is the
+ * utility's category id.
+ */
+export function UtilitiesPage() {
+  const { t } = useTranslation();
+  useDocumentTitle(t("utilities.title"));
+  const navigate = useNavigate();
+  const { tab } = useParams({ strict: false }) as { tab?: string };
+  const search = useSearch({ strict: false }) as UtilitiesSearch;
+  const wideColumn = useContentAtLeast(80, "(min-width: 1440px)");
+  const splitColumn = useContentAtLeast(59, "(min-width: 1024px)");
+  const widthTier: Tier = wideColumn
+    ? "wide"
+    : splitColumn
+      ? "split"
+      : "narrow";
+
+  // The years the last answer named. Before any, every year up to this one is asked for
+  // as it is; after, a year outside them moves to the nearest.
+  const [years, setYears] = useState<number[]>();
+  const thisYear = new Date().getFullYear();
+  const wanted = Math.min(search.year ?? thisYear, years?.at(-1) ?? thisYear);
+  const year = years ? Math.max(wanted, years[0]!) : wanted;
+  const query = useUtilities(year);
+  const data = query.data;
+  useEffect(() => {
+    if (data) setYears(data.years);
+  }, [data]);
+  // Which months Expenses covers: a month it covers with nothing categorised says so.
+  const expensesYear = useYear(data?.year ?? year);
+  const covered = useMemo(
+    () =>
+      new Set(
+        (expensesYear.data?.months ?? [])
+          .filter((m) => m.source !== "empty")
+          .map((m) => m.month),
+      ),
+    [expensesYear.data],
+  );
+
+  const utilities = useMemo(() => data?.utilities ?? [], [data]);
+  // A removed utility's address, or a bare /utilities, shows the first one.
+  const selected = utilities.find((u) => u.category_id === tab) ?? utilities[0];
+  useEffect(() => {
+    if (selected && tab !== selected.category_id)
+      void navigate({
+        to: ROUTE,
+        params: { tab: selected.category_id },
+        search: (prev: UtilitiesSearch) => prev,
+        replace: true,
+      });
+  }, [selected, tab, navigate]);
+  // A year in the URL outside the years is written back as the one shown.
+  useEffect(() => {
+    if (years && search.year !== undefined && search.year !== year)
+      void navigate({
+        to: ROUTE,
+        params: (prev: { tab?: string }) => prev,
+        search: (prev: UtilitiesSearch) => ({ ...prev, year }),
+        replace: true,
+      });
+  }, [years, search.year, year, navigate]);
+
+  const goYear = (y: number) =>
+    void navigate({
+      to: ROUTE,
+      params: (prev: { tab?: string }) => prev,
+      search: (prev: UtilitiesSearch) => ({
+        ...prev,
+        year: y,
+        month: undefined,
+      }),
+    });
+  const onMonth = (m: string) =>
+    void navigate({
+      to: ROUTE,
+      params: (prev: { tab?: string }) => prev,
+      search: (prev: UtilitiesSearch) => ({
+        ...prev,
+        year: yearOf(m),
+        month: m,
+      }),
+      replace: true,
+    });
+  const [importOpen, setImportOpen] = useState(false);
+
+  const page = (header: ReactNode, body: ReactNode) => (
+    <section className={PAGE}>
+      {header}
+      {body}
+    </section>
+  );
+  const plainHeader = <PageHeader title={t("utilities.title")} />;
+
+  if (!data && query.isError)
+    return page(
+      plainHeader,
+      <Alert tone="danger" role="alert">
+        {errorMessage(query.error, t)}
+      </Alert>,
+    );
+  if (!data)
+    return page(
+      <PageHeader
+        title={t("utilities.title")}
+        // Holds the switcher's place, so the header doesn't move when it arrives.
+        actions={<div aria-hidden="true" className={YEAR_SWITCHER_BOX} />}
+      />,
+      <LoadingPanel tier={widthTier} />,
+    );
+  if (!selected)
+    return page(
+      plainHeader,
+      <EmptyState
+        icon={<Gauge />}
+        titleAs="h2"
+        title={t("utilities.empty.title")}
+        body={t("utilities.empty.body")}
+        action={
+          <AppLink to="/admin/categories" className={buttonClass("primary")}>
+            {t("utilities.empty.action")}
+          </AppLink>
+        }
+      />,
+    );
+
+  const busy = query.isPlaceholderData;
+  const month = pickMonth(
+    search.month,
+    selected,
+    data.year,
+    data.current_month,
+  );
+  const importButton = (
+    <Button
+      variant="secondary"
+      size="sm"
+      icon={<Upload aria-hidden="true" className="h-4 w-4" />}
+      onClick={() => setImportOpen(true)}
+    >
+      {t("utilities.table.import")}
+    </Button>
+  );
+  const table = (layout: "across" | "down") => (
+    <UtilityTable
+      key={`${selected.category_id}-${data.year}`}
+      utility={selected}
+      year={data.year}
+      currency={data.currency}
+      currentMonth={data.current_month}
+      month={month}
+      onMonth={onMonth}
+      layout={layout}
+      covered={covered}
+      actions={importButton}
+    />
+  );
+  const summary = (
+    <SummaryBandSlot
+      utility={selected}
+      year={data.year}
+      month={month}
+      onMonth={onMonth}
+    />
+  );
+  // Dimmed while the next year loads: the old one stays on screen meanwhile.
+  const chart = (
+    <div
+      className={`flex flex-1 flex-col transition-opacity duration-normal ${busy ? "opacity-60" : ""}`}
+    >
+      {/* Task 11 reads the year before's utility for its ticks. */}
+      <UsedChartSlot
+        utility={selected}
+        previousYear={undefined}
+        month={month}
+      />
+    </div>
+  );
+
+  let body: ReactNode;
+  if (selected.unit === null)
+    // A utility with no unit: only what it costs, in one column whatever the width.
+    body = (
+      <div className="flex flex-col gap-6">
+        <Alert
+          tone="info"
+          action={
+            <AppLink
+              to="/admin/categories"
+              search={{ category: selected.category_id }}
+              className="link"
+            >
+              {t("utilities.noUnit.link")}
+            </AppLink>
+          }
+        >
+          {t("utilities.noUnit.body", { name: selected.name })}
+        </Alert>
+        {table(widthTier === "wide" ? "across" : "down")}
+      </div>
+    );
+  else if (widthTier === "split")
+    body = (
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)] items-stretch gap-6">
+        <div className="flex min-w-0 flex-col gap-6">
+          {summary}
+          {chart}
+        </div>
+        {table("down")}
+      </div>
+    );
+  else
+    body = (
+      <div className="flex flex-col gap-6">
+        {summary}
+        {chart}
+        {table(widthTier === "wide" ? "across" : "down")}
+      </div>
+    );
+
+  return page(
+    <PageHeader
+      title={t("utilities.title")}
+      actions={
+        <YearSwitcher
+          year={year}
+          min={data.years[0] ?? year}
+          max={data.years.at(-1) ?? year}
+          onChange={goYear}
+        />
+      }
+    />,
+    // The strip and its panel are one block, as on Expenses.
+    <div className="flex flex-col gap-4">
+      <Tabs
+        label={t("utilities.tabs")}
+        tabs={utilities.map((u) => ({
+          key: u.category_id,
+          label: u.name,
+          icon: (
+            <span aria-hidden="true" className="emoji">
+              {u.emoji}
+            </span>
+          ),
+          truncate: true,
+        }))}
+        value={selected.category_id}
+        onChange={(id) =>
+          void navigate({
+            to: ROUTE,
+            params: { tab: id },
+            search: (prev: UtilitiesSearch) => prev,
+            replace: true,
+          })
+        }
+      />
+      <div
+        role="tabpanel"
+        id={tabPanelId(selected.category_id)}
+        aria-labelledby={tabId(selected.category_id)}
+        aria-busy={busy || undefined}
+      >
+        {body}
+      </div>
+      <ImportDialogSlot
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onDone={(importedYear, categoryId) => {
+          setImportOpen(false);
+          void navigate({
+            to: ROUTE,
+            params: { tab: categoryId },
+            search: (prev: UtilitiesSearch) => ({
+              ...prev,
+              year: importedYear,
+              month: undefined,
+            }),
+          });
+        }}
+      />
+    </div>,
+  );
+}
+
+/** The summary's month: the URL's when it is in the shown year and not to come, else §4's. */
+function pickMonth(
+  fromUrl: string | undefined,
+  utility: UtilityOut,
+  year: number,
+  currentMonth: string,
+) {
+  return fromUrl && yearOf(fromUrl) === year && fromUrl <= currentMonth
+    ? fromUrl
+    : defaultMonth(utility, year, currentMonth);
+}
+
+/* Task 11 fills these two slots with the summary band and the chart, and Task 12 the import
+   dialog; until then they render nothing. Their props are the contracts. */
+
+function SummaryBandSlot(_props: {
+  utility: UtilityOut;
+  year: number;
+  month: string;
+  onMonth: (month: string) => void;
+}) {
+  return null;
+}
+
+function UsedChartSlot(_props: {
+  utility: UtilityOut;
+  previousYear: UtilityOut | undefined;
+  month: string;
+}) {
+  return null;
+}
+
+function ImportDialogSlot(_props: {
+  open: boolean;
+  onClose: () => void;
+  onDone: (year: number, categoryId: string) => void;
+}) {
+  return null;
+}
+
+/** The first load, in the final tier's shape (UX §2.2). */
+function LoadingPanel({ tier }: { tier: Tier }) {
+  const band = (
+    <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-5`}>
+      <Skeleton className="h-10 w-52 sm:w-60" />
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-8 w-32" />
+            <Skeleton className="h-3 w-48" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+  const chart = (
+    <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}>
+      <Skeleton className="h-5 w-16" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+  const table = (rows: number) => (
+    <div className={`${CARD} flex flex-col gap-3 p-4 sm:p-5`}>
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="h-6 w-full" />
+      {Array.from({ length: rows }, (_, i) => (
+        <Skeleton key={i} className="h-8 w-full" />
+      ))}
+    </div>
+  );
+  return (
+    <div aria-busy="true" className="flex flex-col gap-4">
+      <div className="flex h-10 items-center gap-3 border-b border-border">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-5 w-24" />
+        ))}
+      </div>
+      {tier === "split" ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)] gap-6">
+          <div className="flex min-w-0 flex-col gap-6">
+            {band}
+            {chart}
+          </div>
+          {table(6)}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {band}
+          {chart}
+          {table(tier === "wide" ? 3 : 6)}
+        </div>
+      )}
+    </div>
+  );
+}

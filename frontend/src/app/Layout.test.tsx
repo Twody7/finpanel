@@ -304,6 +304,18 @@ test("the menu shows Net worth after Investments, on by default", async () => {
   expect(names.indexOf("Net worth")).toBe(names.indexOf("Investments") + 1);
 });
 
+test("the menu shows Utilities after Net worth, on by default", async () => {
+  showAt("/expenses");
+  const link = await screen.findByRole("link", { name: "Utilities" });
+  expect(link).toHaveAttribute("href", "/utilities");
+  expect(link.querySelector("svg")).toHaveClass("lucide-gauge");
+  const nav = link.closest("nav")!;
+  const names = within(nav)
+    .getAllByRole("link")
+    .map((l) => l.textContent);
+  expect(names.indexOf("Utilities")).toBe(names.indexOf("Net worth") + 1);
+});
+
 test("the menu leaves Net worth out once it is switched off", async () => {
   server.use(
     http.get("/api/v1/settings/schema", () =>

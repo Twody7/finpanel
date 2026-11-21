@@ -8,6 +8,7 @@
     "plan": "Monthly plan",
     "investments": "Investments",
     "networth": "Net worth",
+    "utilities": "Utilities",
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
@@ -3351,6 +3352,52 @@
     "removeTitle": "Remove {{username}}?",
     "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
     "removed": "{{username}} removed."
+  },
+  "utilities": {
+    "title": "Utilities",
+    "tabs": "Utilities",
+    "year": {
+      "label": "Year",
+      "previous": "Previous year",
+      "next": "Next year"
+    },
+    "table": {
+      "title": "By month",
+      "label": "By month, {{year}}",
+      "import": "Import",
+      "month": "Month",
+      "used": "Used",
+      "paid": "Paid",
+      "perUnit": "Per unit",
+      "perUnitSub": "{{currency}} per {{unit}}",
+      "total": "Total",
+      "average": "Average",
+      "soFar": "so far",
+      "compare": "Compare {{month}}"
+    },
+    "input": {
+      "label": "Used in {{month}}, {{unit}}",
+      "invalid": "Enter a number, 0 or more.",
+      "decimals": "Up to 4 decimals.",
+      "error": "{{month}}: {{message}}",
+      "saveFailed": "Couldn't save. {{error}}",
+      "saved": "{{month}} saved"
+    },
+    "paid": {
+      "link": "Paid in {{month}}: {{amount}}, open in Expenses",
+      "nothing": "Nothing categorised as {{name}} in {{month}} yet",
+      "fromSheet": "from your sheet",
+      "sheetLegend": "From your sheet: months Expenses doesn't have"
+    },
+    "empty": {
+      "title": "No utilities yet",
+      "body": "Utilities are expense categories marked Utility in Admin → Categories. Mark one to track what it uses and costs.",
+      "action": "Go to Categories"
+    },
+    "noUnit": {
+      "body": "Add a unit to {{name}} to track how much it uses. Until then, only what it costs shows.",
+      "link": "Add a unit"
+    }
   },
   "networth": {
     "title": "Net worth",
