@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
+from finpanel.modules.categories import service as categories
 from finpanel.modules.household.models import Household
 from finpanel.modules.utilities import router as utilities_router
 from finpanel.modules.utilities.models import UtilityMonth
@@ -244,14 +245,21 @@ async def test_same_utility_twice_refused(
     assert r.status_code == 409 and "Power" in r.json()["detail"]
 
 
-async def test_not_a_utility_or_archived_or_foreign_refused(
+async def test_income_non_utility_archived_and_unknown_categories_refused(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
     async with committed(app) as s:
         income = await _utility(s, household, "Feed-in", None, kind="income")
-    assert (await _commit(logged_in, [_sheet(income, {}, {1: "1"})])).status_code == 409
-    missing = uuid.uuid4()
-    assert (await _commit(logged_in, [_sheet(missing, {}, {1: "1"})])).status_code == 404
+        plain = await categories.create_category(
+            s, household.id, household.id, name="Food", emoji="x", kind="expense", is_utility=False
+        )
+        archived = await _utility(s, household, "Old power", "kWh")
+        await categories.archive_category(s, household.id, archived)
+    for cat in (income, plain.id, archived):
+        r = await _commit(logged_in, [_sheet(cat, {}, {1: "1"})])
+        assert r.status_code == 409, r.text
+    assert await _rows(app) == {}
+    assert (await _commit(logged_in, [_sheet(uuid.uuid4(), {}, {1: "1"})])).status_code == 404
 
 
 async def test_no_unit_refused_for_consumption_but_paid_only_ok(
