@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { currencySymbol } from "@/shared/format";
 import { Input } from "@/shared/ui/Input";
 import { Adornment } from "./Adornment";
 import {
@@ -9,17 +10,6 @@ import {
   takesMatchText,
 } from "./roleDraft";
 import { ShareField } from "./ShareField";
-
-function currencySymbol(currency: string, locale: string) {
-  const part = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    currencyDisplay: "narrowSymbol",
-  })
-    .formatToParts(0)
-    .find((p) => p.type === "currency");
-  return part?.value ?? currency;
-}
 
 /**
  * The fields an account's stored role takes in Admin → Monthly plan: a buffer for everyday; a
