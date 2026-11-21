@@ -487,7 +487,6 @@ function SortableRow({
             />
             {c.is_utility && (
               <UnitCell
-                key={c.unit ?? ""}
                 ref={unitRef}
                 name={c.name}
                 unit={c.unit ?? ""}
@@ -534,6 +533,12 @@ const UnitCell = forwardRef<
 >(function UnitCell({ name, unit, describedBy, onCommit }, ref) {
   const { t } = useTranslation();
   const [v, setV] = useState(unit);
+  const own = useRef<HTMLInputElement | null>(null);
+  // A unit that changes elsewhere shows here, but never under the cursor: the person's own
+  // save comes back equal to what they typed, so nothing is rewritten while they stay in it.
+  useEffect(() => {
+    if (document.activeElement !== own.current) setV(unit);
+  }, [unit]);
   const commit = () => {
     const trimmed = v.trim();
     setV(trimmed);
@@ -541,7 +546,11 @@ const UnitCell = forwardRef<
   };
   return (
     <input
-      ref={ref}
+      ref={(node) => {
+        own.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
       aria-label={t("categories.unitFor", { name })}
       aria-describedby={describedBy}
       placeholder={t("categories.unitPlaceholder")}

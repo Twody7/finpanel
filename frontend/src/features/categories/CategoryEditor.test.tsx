@@ -346,3 +346,22 @@ test("Income is disabled in Kind while Utility is on", () => {
   expect(opt("Rent")).toBeEnabled();
   expect(opt("Rent")).toHaveTextContent(/^Income$/);
 });
+
+test("the unit input keeps focus and its value after Enter saves it", async () => {
+  const { view, ui } = setupUnit(null);
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("Unit for Water");
+  await user.type(input, "kWh{enter}");
+  // The server's answer comes back with the saved unit.
+  view.rerender(ui(withUnit("kWh") as unknown as typeof cats));
+  const after = screen.getByLabelText("Unit for Water");
+  expect(after).toBe(input);
+  expect(after).toHaveFocus();
+  expect(after).toHaveValue("kWh");
+});
+
+test("a unit changed elsewhere shows in the input while it is not focused", () => {
+  const { view, ui } = setupUnit("m3");
+  view.rerender(ui(withUnit("L") as unknown as typeof cats));
+  expect(screen.getByLabelText("Unit for Water")).toHaveValue("L");
+});
