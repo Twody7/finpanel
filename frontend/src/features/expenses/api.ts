@@ -48,6 +48,8 @@ export type TxnParams = {
   year?: number;
   view: ExpensesView;
   categoryId?: string;
+  /** With a category: only entries counting in the month, so the list is what a total sums. */
+  countingOnly?: boolean;
   accountId?: string;
   ruleId?: string;
   q?: string;
@@ -91,6 +93,7 @@ export const useTransactions = (p: TxnParams) =>
               year: p.year,
               view: p.view,
               category_id: p.categoryId,
+              include_booked_elsewhere: p.countingOnly ? false : undefined,
               account_id: p.accountId,
               rule_id: p.ruleId,
               q: p.q || undefined,

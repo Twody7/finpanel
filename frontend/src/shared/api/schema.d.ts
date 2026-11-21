@@ -8159,6 +8159,7 @@ export interface operations {
         year?: number | null;
         view?: "triage" | "rule" | "all";
         category_id?: string | null;
+        include_booked_elsewhere?: boolean;
         account_id?: string | null;
         rule_id?: string | null;
         q?: string | null;

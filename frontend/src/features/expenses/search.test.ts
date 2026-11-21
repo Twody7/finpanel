@@ -24,3 +24,11 @@ test("a year in the URL is kept as a number; one out of bounds drops out", () =>
     undefined,
   );
 });
+
+test("a uuid category is kept; anything else drops out", () => {
+  const id = "0192f3a4-5b6c-7d8e-9f01-23456789abcd";
+  expect(validateExpensesSearch({ category: id }).category).toBe(id);
+  expect(validateExpensesSearch({ category: "food" }).category).toBe(undefined);
+  expect(validateExpensesSearch({ category: 7 }).category).toBe(undefined);
+  expect(validateExpensesSearch({}).category).toBe(undefined);
+});

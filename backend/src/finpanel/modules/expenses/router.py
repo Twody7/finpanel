@@ -43,6 +43,9 @@ async def list_(
     year: int | None = Query(None, ge=2000, le=2100),
     view: View = "all",
     category_id: uuid.UUID | None = None,
+    # With a month: false lists only what counts in it, leaving out entries booked in it that
+    # count elsewhere, so a count or total over the month is exactly the list.
+    include_booked_elsewhere: bool = True,
     account_id: uuid.UUID | None = None,
     rule_id: uuid.UUID | None = None,
     q: str | None = Query(None, max_length=100),
@@ -65,6 +68,7 @@ async def list_(
         limit=limit,
         order=order,
         year=year,
+        include_booked_elsewhere=include_booked_elsewhere,
     )
 
 

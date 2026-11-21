@@ -369,6 +369,15 @@ function MonthEntries({ month }: { month: string }) {
           onEntryFocused={() => setAdded(undefined)}
           view={view}
           {...order}
+          category={search.category}
+          // Kept in the URL, like the view, so a reload keeps the filter; none drops it.
+          onCategoryChange={(category) =>
+            void navigate({
+              to: ".",
+              replace: true,
+              search: (prev: ExpensesSearch) => ({ ...prev, category }),
+            })
+          }
           accounts={shown.map((a) => ({
             id: a.id,
             display_name: a.display_name,
