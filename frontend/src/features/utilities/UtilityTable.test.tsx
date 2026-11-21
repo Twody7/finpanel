@@ -4,7 +4,12 @@ import { setHideAmounts } from "@/shared/privacy";
 import { TestProviders } from "@/test/providers";
 import type { UtilityOut } from "./api";
 import { powerWithFigures, utilityFixture, yearMonths } from "./fixtures";
-import { UtilityTable } from "./UtilityTable";
+import {
+  ACROSS_MIN_PX,
+  UtilityTable,
+  WIDE_TIER_QUERY,
+  WIDE_TIER_REM,
+} from "./UtilityTable";
 
 const POWER = powerWithFigures();
 
@@ -279,4 +284,16 @@ test("a utility with no unit has the Paid row only", () => {
     .map((h) => h.textContent);
   expect(labels).toEqual(["Paid"]);
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+});
+
+test("months go across only where every month gets 84px", () => {
+  // 100 + 96 + 116 fixed, then twelve months of 84px.
+  expect(ACROSS_MIN_PX).toBe(1320);
+  // Plus the card's borders and PAGE's md padding: 1370px, rounded up to whole rem.
+  expect(WIDE_TIER_REM).toBe(86);
+  expect(WIDE_TIER_QUERY).toBe("(min-width: 1440px)");
+  show();
+  // Narrower than that, the wrapper scrolls rather than letting cells spill.
+  expect(table()).toHaveStyle({ minWidth: "1320px" });
+  expect(table().parentElement).toHaveClass("overflow-x-auto");
 });

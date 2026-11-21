@@ -25,6 +25,29 @@ export const ACROSS_COLUMNS = {
   average: "w-28 sm:w-[7.25rem]",
 } as const;
 
+/** The same fixed columns in px, from sm up (the wide tier is always past sm). Keep in step. */
+const ACROSS_FIXED_PX = { label: 100, total: 96, average: 116 } as const;
+/** A month's narrowest column: a 4-digit bill ("€1,094.25", 71px) plus `px-1.5` and 1px. */
+const MONTH_MIN_PX = 84;
+/** The across table never gets narrower: below it, its wrapper scrolls instead of cells spilling. */
+export const ACROSS_MIN_PX =
+  ACROSS_FIXED_PX.label +
+  ACROSS_FIXED_PX.total +
+  ACROSS_FIXED_PX.average +
+  12 * MONTH_MIN_PX;
+/** PAGE's side padding at md (px-6 twice; 2xl's wider padding only starts above this tier). */
+const PAGE_PADDING_PX = 48;
+const CARD_BORDERS_PX = 2;
+/**
+ * The page column (`<main>`, PAGE's padding included) from which months go across: every
+ * month gets MONTH_MIN_PX. Below it the split tier applies.
+ */
+export const WIDE_TIER_REM = Math.ceil(
+  (ACROSS_MIN_PX + CARD_BORDERS_PX + PAGE_PADDING_PX) / 16,
+);
+/** Where nothing measures `<main>`: the viewport that gives that column beside the 64px rail. */
+export const WIDE_TIER_QUERY = `(min-width: ${WIDE_TIER_REM * 16 + 64}px)`;
+
 const SELECTED_COLUMN = "bg-surface-subtle";
 const SELECTED_HEAD = "shadow-[inset_0_2px_0_rgb(var(--primary))]";
 const SELECTED_ROW =
@@ -276,11 +299,12 @@ function AcrossTable({
   ).filter((r) => r !== false);
   const sticky = `sticky left-0 z-[1] bg-surface ${INSET_START} pr-1.5 text-left`;
   return (
-    // A safety net only: at the wide tier's 80rem nothing scrolls.
+    // A safety net only: from the wide tier's WIDE_TIER_REM nothing scrolls.
     <div className="overflow-x-auto">
       <table
         aria-label={label}
-        className="w-full min-w-[72rem] table-fixed text-sm"
+        className="w-full table-fixed text-sm"
+        style={{ minWidth: ACROSS_MIN_PX }}
       >
         <colgroup>
           <col className={ACROSS_COLUMNS.label} />

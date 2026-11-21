@@ -18,7 +18,7 @@ import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useUtilities, type UtilityOut } from "./api";
 import { defaultMonth } from "./month";
 import type { UtilitiesSearch } from "./search";
-import { UtilityTable } from "./UtilityTable";
+import { UtilityTable, WIDE_TIER_QUERY, WIDE_TIER_REM } from "./UtilityTable";
 import { YEAR_SWITCHER_BOX, YearSwitcher } from "./YearSwitcher";
 
 /** Wide: one column, months across. Split: summary and chart beside a months-down table. */
@@ -38,7 +38,7 @@ export function UtilitiesPage() {
   const navigate = useNavigate();
   const { tab } = useParams({ strict: false }) as { tab?: string };
   const search = useSearch({ strict: false }) as UtilitiesSearch;
-  const wideColumn = useContentAtLeast(80, "(min-width: 1440px)");
+  const wideColumn = useContentAtLeast(WIDE_TIER_REM, WIDE_TIER_QUERY);
   const splitColumn = useContentAtLeast(59, "(min-width: 1024px)");
   const widthTier: Tier = wideColumn
     ? "wide"
