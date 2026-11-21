@@ -349,6 +349,10 @@
     "emptyBody": "Start from the default set and adjust it, or add your own.",
     "emptyBodyNoDefaults": "Add one with Add category, or restore an archived one.",
     "kindHint": "Expense: money in counts as a refund. Income: money out counts as a reversal.",
+    "unitFor": "Unit for {{name}}",
+    "unitPlaceholder": "Unit",
+    "unitHint": "Utility: track it on the Utilities page. Unit: what it's measured in, such as the one on its bills.",
+    "kindIncomeLocked": "Income (switch Utility off first)",
     "details": {
       "button": "Details for {{name}}",
       "count_one": "1 transaction · last on {{date}}",

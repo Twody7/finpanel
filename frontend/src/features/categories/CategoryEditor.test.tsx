@@ -242,3 +242,107 @@ test("the kind says what money against it counts as, as visible text and on each
   for (const select of screen.getAllByRole("combobox", { name: "Kind" }))
     expect(select).toHaveAccessibleDescription(hint);
 });
+
+const withUnit = (unit: string | null) => [
+  { ...cats[1]!, unit },
+  {
+    id: "4",
+    name: "Salary",
+    emoji: "💼",
+    kind: "income",
+    is_utility: false,
+    unit: null,
+    sort_order: 3,
+    archived_at: null,
+    in_use: false,
+  },
+];
+
+function setupUnit(unit: string | null) {
+  const handlers = {
+    onUpdate: vi.fn(),
+    onReorder: vi.fn(),
+    onArchive: vi.fn(),
+    onRestore: vi.fn(),
+    onCreate: vi.fn(),
+  };
+  const ui = (list: typeof cats) => (
+    <TestProviders>
+      <CategoryEditor categories={list} {...handlers} />
+    </TestProviders>
+  );
+  const view = render(ui(withUnit(unit) as unknown as typeof cats));
+  return { ...handlers, view, ui };
+}
+
+test("shows the unit input only while Utility is on", () => {
+  setup();
+  expect(screen.getByLabelText("Unit for Water")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Unit for Rent")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Unit for Water")).toHaveAttribute(
+    "maxlength",
+    "16",
+  );
+});
+
+test("saves a trimmed unit on blur and on Enter, only when changed", async () => {
+  const { onUpdate } = setupUnit(null);
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("Unit for Water");
+  await user.click(input);
+  await user.tab();
+  expect(onUpdate).not.toHaveBeenCalled();
+  await user.type(input, " kWh {enter}");
+  expect(onUpdate).toHaveBeenCalledWith("2", { unit: "kWh" });
+  onUpdate.mockClear();
+  await user.type(input, "x");
+  await user.tab();
+  expect(onUpdate).toHaveBeenCalledWith("2", { unit: "kWhx" });
+});
+
+test("clearing the unit sends an empty string", async () => {
+  const { onUpdate } = setupUnit("m3");
+  const user = userEvent.setup();
+  const input = screen.getByLabelText("Unit for Water");
+  expect(input).toHaveValue("m3");
+  await user.clear(input);
+  await user.tab();
+  expect(onUpdate).toHaveBeenCalledWith("2", { unit: "" });
+});
+
+test("turning Utility on focuses an empty unit input, not a kept one", () => {
+  const { view, ui } = setupUnit(null);
+  const off = (unit: string | null) =>
+    [{ ...withUnit(unit)[0]!, is_utility: false }] as unknown as typeof cats;
+  const on = (unit: string | null) =>
+    [{ ...withUnit(unit)[0]!, is_utility: true }] as unknown as typeof cats;
+  view.rerender(ui(off(null)));
+  expect(screen.queryByLabelText("Unit for Water")).not.toBeInTheDocument();
+  view.rerender(ui(on(null)));
+  expect(screen.getByLabelText("Unit for Water")).toHaveFocus();
+  (document.activeElement as HTMLElement).blur();
+  view.rerender(ui(off("kWh")));
+  view.rerender(ui(on("kWh")));
+  expect(screen.getByLabelText("Unit for Water")).not.toHaveFocus();
+});
+
+test("an income row has no Utility switch", () => {
+  setupUnit(null);
+  const row = screen.getByDisplayValue("Salary").closest("tr")!;
+  expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
+  expect(within(row).queryByLabelText(/^Unit for/)).not.toBeInTheDocument();
+});
+
+test("Income is disabled in Kind while Utility is on", () => {
+  setup();
+  const opt = (name: string) =>
+    within(
+      within(screen.getByDisplayValue(name).closest("tr")!).getByLabelText(
+        "Kind",
+      ),
+    ).getByRole("option", { name: /^Income/ });
+  expect(opt("Water")).toBeDisabled();
+  expect(opt("Water")).toHaveTextContent("Income (switch Utility off first)");
+  expect(opt("Rent")).toBeEnabled();
+  expect(opt("Rent")).toHaveTextContent(/^Income$/);
+});

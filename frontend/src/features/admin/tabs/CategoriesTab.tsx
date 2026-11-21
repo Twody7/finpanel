@@ -13,7 +13,8 @@ import {
   useCategoryMutations,
 } from "@/features/categories/useCategories";
 
-export function CategoriesTab() {
+/** `linkedId`: a category the URL names (`?category=`): selected, scrolled to, its unit focused. */
+export function CategoriesTab({ linkedId }: { linkedId?: string }) {
   const { t } = useTranslation();
   // Archived ones included: the editor lists them in its own section with a Restore button.
   const categories = useCategories(true);
@@ -24,7 +25,7 @@ export function CategoriesTab() {
   // page column decides (65rem: what the old 1280px viewport rule left beside the pinned
   // sidebar), so a docked guide panel narrowing it brings the dialogs back.
   const wide = useContentAtLeast(65, "(min-width: 1280px)");
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState<string | undefined>(linkedId);
   const [dialogId, setDialogId] = useState<string>();
   const all = categories.data ?? [];
   const active = all.filter((c) => c.archived_at === null);
@@ -77,6 +78,9 @@ export function CategoriesTab() {
         remove.mutate(id, { onSuccess, onError });
       }}
       onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
+      focusUnitId={
+        linkedId && active.some((c) => c.id === linkedId) ? linkedId : undefined
+      }
       selectedId={wide ? selected?.id : undefined}
       onSelect={wide ? setPicked : undefined}
       onDetails={wide ? undefined : setDialogId}

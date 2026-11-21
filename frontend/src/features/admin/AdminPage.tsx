@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useRef } from "react";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   CalendarCheck,
@@ -81,6 +81,9 @@ const ITEM_IDLE =
 export function AdminPage() {
   const { t } = useTranslation();
   const { tab } = useParams({ strict: false }) as { tab?: string };
+  const { category: linkedCategory } = useSearch({ strict: false }) as {
+    category?: string;
+  };
   const active: TabKey = isTabKey(tab) ? tab : "general";
   useDocumentTitle(`${t("admin.title")} · ${t(`admin.tabs.${active}`)}`);
   const groupId = useId();
@@ -183,7 +186,9 @@ export function AdminPage() {
           )}
           {active === "backups" && <BackupsTab />}
           {active === "integrations" && <IntegrationsTab />}
-          {active === "categories" && <CategoriesTab />}
+          {active === "categories" && (
+            <CategoriesTab linkedId={linkedCategory} />
+          )}
           {active === "jobs" && <JobsTab />}
           {active === "audit" && <AuditTab />}
         </section>
