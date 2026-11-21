@@ -12,9 +12,10 @@ environment variable, and e2e/shots) makes its codes from it. Enable Banking's g
 captured on that household, before any bank is connected. `bank` then brings everything else.
 
 Everything goes through the API where there is one: the account, the household, categories,
-the manual account, plan roles, rules (applied), hand-sorted entries, the month close and the
-plan's Confirm. Only what a real bank would bring is written straight to the database: the
-"Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
+the manual account, plan roles, rules (applied), hand-sorted entries, the Electricity and Water
+utilities (typed readings, and last year's sheet), the month close and the plan's Confirm.
+Only what a real bank would bring is written straight to the database:
+the "Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
 
 Google Drive is shown connected without ever asking Google: its settings are written straight
 to the database after the demo's one backup has run (so the worker found Drive off and sent
@@ -612,6 +613,59 @@ def bank(*, confirm: bool) -> None:
                     "outcome": {"kind": "category", "category_id": cats[category]},
                 },
             )
+
+    log("hand-sorted entries done")
+
+    # Electricity and Water as utilities: a typed reading for each month the bank covers (before
+    # this one), and last year's earlier months from a sheet, so every Paid source shows.
+    units = {"Electricity": "kWh", "Water": "m\u00b3"}
+    for name, unit in units.items():
+        api.patch(f"/categories/{cats[name]}", {"is_utility": True, "unit": unit})
+    first = months_back(today, MONTHS - 1)
+    ranges = {"Electricity": (180, 320), "Water": (6, 11)}
+    readings = 0
+    for name, (lo, hi) in ranges.items():
+        for back in range(MONTHS - 1, 0, -1):
+            month = months_back(today, back)
+            winter = 1 + Decimal(abs(month.month - 7)) / 12  # the cold months read higher
+            value = (Decimal(random.randint(lo * 10, hi * 10)) / 10 * winter).quantize(
+                Decimal("0.1")
+            )
+            api.put(f"/utilities/{cats[name]}/months/{month:%Y-%m}", {"consumption": str(value)})
+            readings += 1
+    sheet_year = today.year - 1
+    sheets = []
+    for name, (lo, hi) in ranges.items():
+        consumption: dict[str, str] = {}
+        paid: dict[str, str] = {}
+        for m in range(1, 13):
+            if date(sheet_year, m, 1) >= first:
+                continue
+            winter = 1 + Decimal(abs(m - 7)) / 12
+            consumption[str(m)] = str(
+                (Decimal(random.randint(lo * 10, hi * 10)) / 10 * winter).quantize(Decimal("0.1"))
+            )
+            paid[str(m)] = str(abs(amount("20", "85")))
+        if consumption:
+            sheets.append(
+                {
+                    "sheet": name,
+                    "category_id": cats[name],
+                    "consumption": consumption,
+                    "paid": paid,
+                }
+            )
+    if sheets:
+        api.post(
+            "/utilities/import/commit",
+            {
+                "file_name": f"utilities-{sheet_year}.xlsx",
+                "year": sheet_year,
+                "sheets": sheets,
+                "dry_run": False,
+            },
+        )
+    log(f"utilities: {readings} readings typed, {sheet_year}'s earlier months from a sheet")
 
     api.post(f"/plan/{last_month:%Y-%m}/close")
     log(f"{last_month:%B %Y} closed")
