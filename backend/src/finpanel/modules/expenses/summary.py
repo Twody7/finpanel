@@ -9,12 +9,13 @@ from __future__ import annotations
 import uuid
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import transaction_service as tx
@@ -95,40 +96,95 @@ async def month_summary(
     )
 
 
+MonthSource = Literal["imported", "live", "empty"]
+
+
+@dataclass(frozen=True)
+class MonthMoney:
+    source: MonthSource
+    totals: dict[uuid.UUID, Decimal]  # category id -> signed total (expenses negative)
+
+
+def _months(start: date, end: date) -> list[date]:
+    out: list[date] = []
+    y, m = start.year, start.month
+    while date(y, m, 1) <= end:
+        out.append(date(y, m, 1))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+async def category_months(
+    session: AsyncSession, household_id: uuid.UUID, start: date, end: date
+) -> dict[date, MonthMoney]:
+    """One entry per first-of-month in [start, end]: the month's source and category totals.
+
+    Imported when a spreadsheet import covers the month (its totals only); else live when the
+    month has a category total or any booked entry; else empty. Expenses' year view and the
+    utilities page both read money here, so they cannot disagree.
+    """
+    currency = (await household_service.require_household(session)).base_currency
+    imported: dict[date, dict[uuid.UUID, Decimal]] = defaultdict(dict)
+    for t in await imported_totals(session, household_id, start, end):
+        imported[t.month][t.category_id] = imported[t.month].get(t.category_id, ZERO) + t.total
+    live: dict[date, dict[uuid.UUID, Decimal]] = defaultdict(dict)
+    for t in await tx.category_totals(session, household_id, start, end, currency):
+        live[t.month][t.category_id] = t.total
+    booked = await tx.booked_counts_by_month(session, household_id, start, end)
+    out: dict[date, MonthMoney] = {}
+    for first in _months(start, end):
+        if first in imported:
+            out[first] = MonthMoney("imported", imported[first])
+        elif first in live or booked.get(first, 0) > 0:
+            # Live as soon as anything is booked, not only once something is categorised: a
+            # month of unsorted entries (or only transfers) still has spending to show hatched.
+            out[first] = MonthMoney("live", live.get(first, {}))
+        else:
+            out[first] = MonthMoney("empty", {})
+    return out
+
+
+async def first_month_for(
+    session: AsyncSession, household_id: uuid.UUID, category_ids: Collection[uuid.UUID]
+) -> date | None:
+    """The earliest month with an imported total or a categorised booked entry in these."""
+    if not category_ids:
+        return None
+    imported = (
+        await session.execute(
+            select(func.min(ImportedMonthTotal.month)).where(
+                ImportedMonthTotal.household_id == household_id,
+                ImportedMonthTotal.category_id.in_(list(category_ids)),
+            )
+        )
+    ).scalar_one()
+    live = await tx.first_reporting_month(session, household_id, category_ids)
+    found = [m for m in (imported, live) if m is not None]
+    return min(found) if found else None
+
+
 async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -> YearOut:
     currency = (await household_service.require_household(session)).base_currency
-    start, end = date(year, 1, 1), date(year, 12, 31)
     kinds = await _kinds(session)
-    imported: dict[date, list[tx.CategoryTotal]] = defaultdict(list)
-    for t in await imported_totals(session, household_id, start, end):
-        imported[t.month].append(t)
-    live: dict[date, list[tx.CategoryTotal]] = defaultdict(list)
-    for t in await tx.category_totals(session, household_id, start, end, currency):
-        live[t.month].append(t)
+    money = await category_months(session, household_id, date(year, 1, 1), date(year, 12, 31))
     sorted_counts = await tx.sorted_counts_by_month(session, household_id, year)
     transaction_counts = await tx.transaction_counts_by_month(session, household_id, year)
     months: list[YearMonthOut] = []
     for m in range(1, 13):
         first = date(year, m, 1)
-        source: Literal["live", "imported", "empty"]
+        found = money[first]
         unsorted_out = ZERO
-        if first in imported:
-            source, totals = "imported", imported[first]
-        else:
-            # Live as soon as anything is booked, not only once something is categorised: a
-            # month of unsorted entries (or only transfers) still has spending to show hatched.
+        if found.source == "live":
             last = date(year, m, monthrange(year, m)[1])
             stats = await tx.month_stats(session, household_id, first, last, currency)
-            if first in live or stats.booked > 0:
-                source, totals = "live", live[first]
-                unsorted_out = stats.unsorted_out_total
-            else:
-                source, totals = "empty", []
-        spent, income, net, cats = _figures(totals, kinds)
+            unsorted_out = stats.unsorted_out_total
+        spent, income, net, cats = _figures(
+            (tx.CategoryTotal(first, k, v) for k, v in found.totals.items()), kinds
+        )
         months.append(
             YearMonthOut(
                 month=first.strftime("%Y-%m"),
-                source=source,
+                source=found.source,
                 spent=spent,
                 income=income,
                 net=net,
