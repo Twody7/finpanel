@@ -2337,6 +2337,23 @@ export interface paths {
     patch: operations["update_value_api_v1_networth_items__item_id__values__value_id__patch"];
     trace?: never;
   };
+  "/utilities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Utilities Year */
+    get: operations["utilities_year_api_v1_utilities_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5749,6 +5766,77 @@ export interface components {
       must_change_password: boolean;
       /** Setup Completed */
       setup_completed: boolean;
+    };
+    /** UtilitiesOut */
+    UtilitiesOut: {
+      /** Currency */
+      currency: string;
+      /** Year */
+      year: number;
+      /** Years */
+      years: number[];
+      /** Current Month */
+      current_month: string;
+      /** Utilities */
+      utilities: components["schemas"]["UtilityOut"][];
+    };
+    /** UtilityChangeOut */
+    UtilityChangeOut: {
+      /** Base */
+      base: string | null;
+      /** Pct */
+      pct: number | null;
+    };
+    /** UtilityChangesOut */
+    UtilityChangesOut: {
+      last_month: components["schemas"]["UtilityChangeOut"];
+      last_year: components["schemas"]["UtilityChangeOut"];
+      average: components["schemas"]["UtilityChangeOut"];
+      /** Average Months */
+      average_months: number;
+    };
+    /** UtilityMonthOut */
+    UtilityMonthOut: {
+      /** Month */
+      month: string;
+      /** Consumption */
+      consumption: string | null;
+      /** Consumption Source */
+      consumption_source: ("typed" | "import") | null;
+      /** Paid */
+      paid: string | null;
+      /** Paid Source */
+      paid_source: ("expenses_imported" | "expenses_live" | "sheet") | null;
+      /** Per Unit */
+      per_unit: string | null;
+      consumption_changes: components["schemas"]["UtilityChangesOut"] | null;
+      per_unit_changes: components["schemas"]["UtilityChangesOut"] | null;
+    };
+    /** UtilityOut */
+    UtilityOut: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Name */
+      name: string;
+      /** Emoji */
+      emoji: string;
+      /** Unit */
+      unit: string | null;
+      /** Months */
+      months: components["schemas"]["UtilityMonthOut"][];
+      /** Total Consumption */
+      total_consumption: string | null;
+      /** Average Consumption */
+      average_consumption: string | null;
+      /** Total Paid */
+      total_paid: string | null;
+      /** Average Paid */
+      average_paid: string | null;
+      /** Average Per Unit */
+      average_per_unit: string | null;
     };
     /** ValidationError */
     ValidationError: {
@@ -10259,6 +10347,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValueOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  utilities_year_api_v1_utilities_get: {
+    parameters: {
+      query?: {
+        year?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UtilitiesOut"];
         };
       };
       /** @description Validation Error */
