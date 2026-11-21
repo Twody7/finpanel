@@ -1,0 +1,518 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { year as expensesYear } from "@/features/expenses/fixtures";
+import { TestProviders } from "@/test/providers";
+import { http, HttpResponse, server } from "@/test/server";
+import type { UtilitiesOut } from "../api";
+import {
+  utilitiesFixture,
+  utilityFixture,
+  WATER_ID,
+  yearMonths,
+} from "../fixtures";
+import { validateUtilitiesSearch } from "../search";
+import { UtilitiesPage } from "../UtilitiesPage";
+import { ImportDialog } from "./ImportDialog";
+import type { Preview } from "./importState";
+
+// Invented utilities, sheets and figures only.
+const POWER = utilityFixture();
+const WATER = utilityFixture({
+  category_id: WATER_ID,
+  name: "Water",
+  emoji: "💧",
+  unit: "m³",
+});
+
+type Line = Preview["sheets"][number]["lines"][number];
+const line = (label: string, o: Partial<Line> = {}): Line => ({
+  label,
+  values: {},
+  texts: { "0": label },
+  formula_cells: [],
+  unreadable_cells: [],
+  suggested_category_id: null,
+  ...o,
+});
+const headers = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    index: i,
+    text: String.fromCharCode(65 + i),
+  }));
+
+/** Power's sheet: B is January, C February, D an Average column. */
+const powerSheet = (name = "Power") => ({
+  name,
+  orientation: "columns" as const,
+  headers: headers(4),
+  warnings: [],
+  lines: [
+    line("Month", {
+      texts: { "0": "Month", "1": "Jan", "2": "Feb", "3": "Average" },
+    }),
+    line("kWh", {
+      values: { "1": "300.0000", "2": "260.0000", "3": "280.0000" },
+    }),
+    line("Bill", { values: { "1": "61.2000", "2": "55.0000" } }),
+  ],
+});
+
+const PREVIEW: Preview = {
+  kind: "xlsx",
+  delimiter: null,
+  decimal_separator: ".",
+  sheets: [powerSheet(), powerSheet("Notes")],
+  suggested: { Power: POWER.category_id, Notes: null },
+};
+const ONE_SHEET: Preview = {
+  ...PREVIEW,
+  sheets: [powerSheet()],
+  suggested: { Power: POWER.category_id },
+};
+
+/**
+ * jsdom's FormData/File are not the ones undici serialises: a jsdom File goes out as an
+ * empty part. The component is right; the test swaps in Node's own classes.
+ */
+async function installNodeMultipart() {
+  const { Blob: NodeBlob, File: NodeFile } = (await import(
+    /* @vite-ignore */ "node:" + "buffer"
+  )) as { Blob: typeof Blob; File: typeof File };
+  const NodeFormData = (
+    await new Response(new URLSearchParams("a=b")).formData()
+  ).constructor as typeof FormData;
+  vi.stubGlobal("FormData", NodeFormData);
+  vi.stubGlobal("File", NodeFile);
+  vi.stubGlobal("Blob", NodeBlob);
+  return NodeFile;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 24, 10, 0) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+type Change = {
+  category_id: string;
+  month: string;
+  field: "consumption" | "paid";
+  old: string | null;
+  new: string;
+  replaces_typed: boolean;
+};
+
+/** The API: utilities, the preview, and the commit (dry run and real) with its bodies kept. */
+function serve({
+  preview = PREVIEW,
+  changes = [] as Change[],
+  utilities = {
+    2026: utilitiesFixture({ utilities: [POWER, WATER] }),
+  } as Record<number, UtilitiesOut>,
+} = {}) {
+  const commits: Record<string, unknown>[] = [];
+  const uploads: FormData[] = [];
+  server.use(
+    http.get("/api/v1/utilities", ({ request }) => {
+      const y = Number(new URL(request.url).searchParams.get("year"));
+      return HttpResponse.json(utilities[y] ?? utilities[2026]);
+    }),
+    http.post("/api/v1/utilities/import/preview", async ({ request }) => {
+      uploads.push(await request.formData());
+      return HttpResponse.json(preview);
+    }),
+    http.post("/api/v1/utilities/import/commit", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      commits.push(body);
+      return HttpResponse.json(
+        { year: body.year, written: changes.length, changes },
+        { status: body.dry_run ? 200 : 201 },
+      );
+    }),
+  );
+  return { commits, uploads };
+}
+
+function renderDialog() {
+  const onClose = vi.fn();
+  const onDone = vi.fn();
+  render(
+    <TestProviders>
+      <ImportDialog onClose={onClose} onDone={onDone} />
+    </TestProviders>,
+  );
+  return { onClose, onDone, user: userEvent.setup() };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function upload(user: User, name = "2026.xlsx") {
+  const NodeFile = await installNodeMultipart();
+  await user.upload(
+    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
+    new NodeFile(["x"], name),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled(),
+  );
+}
+
+/** Power's sheet with kWh as Used, Bill as Paid, B–C as Jan–Feb and D skipped. */
+async function choosePowerSheet(user: User) {
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Use row kWh as" }),
+    "used",
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Use row Bill as" }),
+    "paid",
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  await user.click(screen.getByRole("button", { name: "Fill C–D as Feb–Mar" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column D" }),
+    "skip",
+  );
+}
+
+test("year offers this year and last only", async () => {
+  serve();
+  renderDialog();
+  const dialog = screen.getByRole("dialog", { name: "Import a spreadsheet" });
+  // The file is the first thing to do: focus starts there.
+  expect(screen.getByLabelText("Spreadsheet (.xlsx or .csv)")).toHaveFocus();
+  const year = within(dialog).getByRole("radiogroup", {
+    name: "Year it holds",
+  });
+  expect(
+    within(year)
+      .getAllByRole("radio")
+      .map((r) => r.textContent),
+  ).toEqual(["2026", "2025"]);
+  expect(within(year).getByRole("radio", { name: "2026" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  expect(within(dialog).getByText("One year per file.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Next" })).toBeDisabled();
+  expect(
+    within(dialog).getByRole("list", { name: "Import progress" }),
+  ).toHaveTextContent(/Upload.*Sheets.*Review/);
+});
+
+test("a sheet named like a utility is pre-chosen", async () => {
+  const { uploads } = serve();
+  const { user } = renderDialog();
+  await upload(user);
+  expect((uploads[0]?.get("file") as File).name).toBe("2026.xlsx");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  const [power, notes] = screen.getAllByRole("combobox", { name: "Utility" });
+  expect(power).toHaveValue(POWER.category_id);
+  expect(notes).toHaveValue("");
+  expect(
+    within(power!)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["⚡ Power", "💧 Water", "Skip this sheet"]);
+  expect(
+    within(notes!)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Choose…", "⚡ Power", "💧 Water", "Skip this sheet"]);
+  expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
+  // Every row starts at "—".
+  expect(
+    screen.getAllByRole("combobox", { name: "Use row kWh as" })[0],
+  ).toHaveValue("none");
+});
+
+test("Next disabled while a danger alert stands or a month column is unset", async () => {
+  serve({ preview: ONE_SHEET });
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  const next = screen.getByRole("button", { name: "Next" });
+  // No row chosen yet.
+  expect(
+    screen.getByText(
+      "Choose the row that holds Used, Paid or both, or Skip this sheet.",
+    ),
+  ).toBeInTheDocument();
+  expect(next).toBeDisabled();
+
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Use row kWh as" }),
+    "used",
+  );
+  expect(screen.getByText("kWh is now Used")).toHaveAttribute("role", "status");
+  expect(
+    screen.getByText("Choose a month for 3 columns, or Skip them."),
+  ).toBeInTheDocument();
+  expect(next).toBeDisabled();
+
+  // B–D as Oct–Dec: Nov and Dec are still to come.
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "10",
+  );
+  await user.click(screen.getByRole("button", { name: "Fill C–D as Nov–Dec" }));
+  expect(
+    screen.getByText(
+      "November and December are still to come. Skip those columns.",
+    ),
+  ).toBeInTheDocument();
+  expect(next).toBeDisabled();
+
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column C" }),
+    "skip",
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column D" }),
+    "skip",
+  );
+  expect(screen.queryByText(/still to come/)).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Used: kWh · Paid: none · 1 month"),
+  ).toBeInTheDocument();
+  expect(next).toBeEnabled();
+});
+
+test("Review lists only new or changed values, warns about typed readings it replaces, marks months in Expenses", async () => {
+  const { commits } = serve({
+    preview: ONE_SHEET,
+    changes: [
+      {
+        category_id: POWER.category_id,
+        month: "2026-01",
+        field: "consumption",
+        old: "288.0000",
+        new: "300.0000",
+        replaces_typed: true,
+      },
+      {
+        category_id: POWER.category_id,
+        month: "2026-01",
+        field: "paid",
+        old: null,
+        new: "61.2000",
+        replaces_typed: false,
+      },
+      {
+        category_id: POWER.category_id,
+        month: "2026-02",
+        field: "consumption",
+        old: "250.0000",
+        new: "260.0000",
+        replaces_typed: false,
+      },
+    ],
+  });
+  server.use(
+    http.get("/api/v1/expenses/year", () => {
+      const y = expensesYear();
+      y.months[0] = { ...y.months[0]!, source: "live" };
+      return HttpResponse.json(y);
+    }),
+  );
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+
+  const review = await screen.findByRole("table", { name: "⚡ Power" });
+  // The dry run sent only cells with values, and wrote nothing.
+  expect(commits[0]).toEqual({
+    file_name: "2026.xlsx",
+    year: 2026,
+    dry_run: true,
+    sheets: [
+      {
+        sheet: "Power",
+        category_id: POWER.category_id,
+        consumption: { "1": "300.0000", "2": "260.0000" },
+        paid: { "1": "61.2000", "2": "55.0000" },
+      },
+    ],
+  });
+  const rows = within(review).getAllByRole("row").slice(1);
+  expect(rows.map((r) => within(r).getByRole("rowheader").textContent)).toEqual(
+    ["Jan 2026", "Feb 2026"],
+  );
+  expect(rows[0]).toHaveTextContent("300 kWh");
+  expect(within(rows[0]!).getByText("Typed")).toBeInTheDocument();
+  expect(rows[0]).toHaveTextContent("replaces your 288");
+  expect(rows[0]).toHaveTextContent("€61.20");
+  expect(within(rows[0]!).getByText("In Expenses")).toBeInTheDocument();
+  expect(rows[1]).toHaveTextContent("260 kWh");
+  expect(rows[1]).toHaveTextContent("replaces 250");
+  expect(within(rows[1]!).queryByText("Typed")).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Replaces 1 reading you typed: Power Jan"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Jan are in Expenses: its amounts show, the sheet's are kept aside.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+});
+
+test('"Nothing new in this file" disables Import', async () => {
+  serve({ preview: ONE_SHEET, changes: [] });
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByText("Nothing new in this file"),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+test('Esc after a file is read asks "Leave the import?"', async () => {
+  serve();
+  const { user, onClose } = renderDialog();
+  const escape = () => {
+    const cancel = new Event("cancel", { cancelable: true });
+    screen
+      .getByRole("dialog", { name: "Import a spreadsheet" })
+      .dispatchEvent(cancel);
+    return cancel;
+  };
+  await upload(user);
+  expect(escape().defaultPrevented).toBe(true);
+  const leave = await screen.findByRole("dialog", {
+    name: "Leave the import?",
+  });
+  expect(within(leave).getByText("What you chose here is lost.")).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(within(leave).getByRole("button", { name: "Leave" }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("Esc before a file is read closes at once", async () => {
+  serve();
+  const { onClose } = renderDialog();
+  screen
+    .getByRole("dialog", { name: "Import a spreadsheet" })
+    .dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(onClose).toHaveBeenCalled();
+  expect(
+    screen.queryByRole("dialog", { name: "Leave the import?" }),
+  ).not.toBeInTheDocument();
+});
+
+test("Import closes, toasts, and moves the page to the imported year and utility", async () => {
+  const at = (y: number) =>
+    utilitiesFixture({
+      year: y,
+      years: [2025, 2026],
+      utilities: [
+        utilityFixture({ months: yearMonths(y) }),
+        { ...WATER, months: yearMonths(y) },
+      ],
+    });
+  const { commits } = serve({
+    preview: ONE_SHEET,
+    utilities: { 2025: at(2025), 2026: at(2026) },
+    changes: [
+      {
+        category_id: POWER.category_id,
+        month: "2025-01",
+        field: "consumption",
+        old: null,
+        new: "300.0000",
+        replaces_typed: false,
+      },
+      {
+        category_id: POWER.category_id,
+        month: "2025-02",
+        field: "paid",
+        old: null,
+        new: "55.0000",
+        replaces_typed: false,
+      },
+    ],
+  });
+  // Before the import the household has nothing in 2025: only 2026 is listed.
+  const imported = () => commits.some((c) => c.dry_run === false);
+  server.use(
+    http.get("/api/v1/utilities", ({ request }) => {
+      const y = Number(new URL(request.url).searchParams.get("year"));
+      return HttpResponse.json({
+        ...at(y),
+        years: imported() ? [2025, 2026] : [2026],
+      });
+    }),
+  );
+  const rootRoute = createRootRoute({
+    component: () => (
+      <TestProviders>
+        <UtilitiesPage />
+      </TestProviders>
+    ),
+  });
+  const page = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/utilities/{-$tab}",
+    validateSearch: validateUtilitiesSearch,
+  });
+  const history = createMemoryHistory({
+    initialEntries: [`/utilities/${WATER_ID}?year=2026`],
+  });
+  render(
+    <RouterProvider
+      router={createRouter({
+        routeTree: rootRoute.addChildren([page]),
+        history,
+      })}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Import" }));
+  await user.click(screen.getByRole("radio", { name: "2025" }));
+  await upload(user, "2025.xlsx");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("table", { name: "⚡ Power" });
+  const dialog = screen.getByRole("dialog", { name: "Import a spreadsheet" });
+  await user.click(within(dialog).getByRole("button", { name: "Import" }));
+
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Import a spreadsheet" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(commits.at(-1)).toMatchObject({ year: 2025, dry_run: false });
+  expect(
+    await screen.findByText("Imported 2 months for 1 utility from 2025.xlsx"),
+  ).toBeInTheDocument();
+  // Water wasn't imported: the page moves to Power, in 2025.
+  await waitFor(() => {
+    expect(history.location.pathname).toBe(`/utilities/${POWER.category_id}`);
+    expect(history.location.search).toContain("year=2025");
+  });
+  expect(
+    await screen.findByRole("table", { name: "By month, 2025" }),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Import" })).toHaveFocus(),
+  );
+});

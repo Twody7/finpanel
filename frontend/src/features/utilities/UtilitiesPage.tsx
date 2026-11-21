@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Gauge, Upload } from "lucide-react";
@@ -16,6 +16,7 @@ import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useUtilities, type UtilityOut } from "./api";
+import { ImportDialog } from "./import/ImportDialog";
 import { defaultMonth } from "./month";
 import { SummaryBand } from "./SummaryBand";
 import { UsedChart } from "./UsedChart";
@@ -126,6 +127,26 @@ export function UtilitiesPage() {
       replace: true,
     });
   const [importOpen, setImportOpen] = useState(false);
+  // Focus goes back to Import when the dialog closes. After an import the table remounts on
+  // the imported utility and year (it is keyed by both): focus waits for that table's button.
+  const importRef = useRef<HTMLButtonElement>(null);
+  const [refocusImport, setRefocusImport] = useState<{
+    year: number;
+    tab: string;
+  } | null>(null);
+  const shownTab = selected?.category_id;
+  const settled = !query.isPlaceholderData;
+  useEffect(() => {
+    if (
+      refocusImport &&
+      data?.year === refocusImport.year &&
+      shownTab === refocusImport.tab &&
+      settled
+    ) {
+      importRef.current?.focus();
+      setRefocusImport(null);
+    }
+  }, [refocusImport, data?.year, shownTab, settled]);
 
   const page = (header: ReactNode, body: ReactNode) => (
     <section className={PAGE}>
@@ -176,6 +197,7 @@ export function UtilitiesPage() {
   );
   const importButton = (
     <Button
+      ref={importRef}
       variant="secondary"
       size="sm"
       icon={<Upload aria-hidden="true" className="h-4 w-4" />}
@@ -311,22 +333,38 @@ export function UtilitiesPage() {
       >
         {body}
       </div>
-      <ImportDialogSlot
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onDone={(importedYear, categoryId) => {
-          setImportOpen(false);
-          void navigate({
-            to: ROUTE,
-            params: { tab: categoryId },
-            search: (prev: UtilitiesSearch) => ({
-              ...prev,
-              year: importedYear,
-              month: undefined,
-            }),
-          });
-        }}
-      />
+      {importOpen && (
+        <ImportDialog
+          onClose={() => {
+            setImportOpen(false);
+            setRefocusImport({ year: data.year, tab: selected.category_id });
+          }}
+          onDone={(importedYear, categoryIds) => {
+            setImportOpen(false);
+            // The tab stays when it was imported; else the first utility imported.
+            const tab = categoryIds.includes(selected.category_id)
+              ? selected.category_id
+              : (categoryIds[0] ?? selected.category_id);
+            setRefocusImport({ year: importedYear, tab });
+            // Last year may be new to the household: it is a year to show from now on,
+            // before the next answer lists it (else the page would move back to this one).
+            setYears((ys) =>
+              ys && !ys.includes(importedYear)
+                ? [...ys, importedYear].sort((a, b) => a - b)
+                : ys,
+            );
+            void navigate({
+              to: ROUTE,
+              params: { tab },
+              search: (prev: UtilitiesSearch) => ({
+                ...prev,
+                year: importedYear,
+                month: undefined,
+              }),
+            });
+          }}
+        />
+      )}
     </div>,
   );
 }
@@ -341,17 +379,6 @@ function pickMonth(
   return fromUrl && yearOf(fromUrl) === year && fromUrl <= currentMonth
     ? fromUrl
     : defaultMonth(utility, year, currentMonth);
-}
-
-/* Task 12 fills this slot with the import dialog; until then it renders nothing. Its props
-   are the contract. */
-
-function ImportDialogSlot(_props: {
-  open: boolean;
-  onClose: () => void;
-  onDone: (year: number, categoryId: string) => void;
-}) {
-  return null;
 }
 
 /** The first load, in the final tier's shape (UX §2.2). */

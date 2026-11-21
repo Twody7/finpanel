@@ -8,16 +8,20 @@ import { useId, useRef, type KeyboardEvent } from "react";
  */
 export function Segmented<T extends string>({
   label,
+  hint,
   options,
   value,
   onChange,
 }: {
   label: string;
+  /** A muted line under the options, read with the group. */
+  hint?: string;
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
   const labelId = useId();
+  const hintId = useId();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKeyDown = (e: KeyboardEvent, i: number) => {
     const n = options.length;
@@ -44,6 +48,7 @@ export function Segmented<T extends string>({
       <div
         role="radiogroup"
         aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
         className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
       >
         {options.map((o, i) => {
@@ -67,6 +72,11 @@ export function Segmented<T extends string>({
           );
         })}
       </div>
+      {hint && (
+        <p id={hintId} className="text-sm text-text-muted">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
