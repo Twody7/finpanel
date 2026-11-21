@@ -64,6 +64,12 @@ server {
             proxy_pass http://api:8000;
         }
 
+        # The utilities workbook import takes the same upload as the Expenses one (exact match).
+        location = /api/v1/utilities/import/preview {
+            client_max_body_size 6m;
+            proxy_pass http://api:8000;
+        }
+
         # A broker import's preview takes the export itself, held to 5 MiB a file by the API
         # (investments/importers/statement.py MAX_FILE_BYTES): XTB's report is one file, DEGIRO's
         # export two (Portfolio.csv and Transactions.csv). Room for the multipart framing, so a

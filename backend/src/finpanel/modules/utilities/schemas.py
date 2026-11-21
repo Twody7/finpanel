@@ -4,7 +4,9 @@ import uuid
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
+
+from finpanel.modules.expenses.schemas import ImportSheetOut
 
 
 class UtilityChangeOut(BaseModel):
@@ -69,3 +71,41 @@ class ReadingIn(BaseModel):
         if v != v.quantize(Decimal("0.0001")):
             raise ValueError("at most 4 decimals")
         return v
+
+
+class UtilityImportPreviewOut(BaseModel):
+    kind: Literal["xlsx", "csv"]
+    delimiter: str | None
+    decimal_separator: str
+    sheets: list[ImportSheetOut]  # lines' suggested_category_id is always None
+    # sheet name -> the utility whose name equals the sheet's, or None
+    suggested: dict[str, uuid.UUID | None]
+
+
+class UtilitySheetIn(BaseModel):
+    sheet: str = Field(min_length=1, max_length=100)
+    category_id: uuid.UUID
+    consumption: dict[int, Decimal] = {}  # month 1..12 -> value
+    paid: dict[int, Decimal] = {}
+
+
+class UtilityImportIn(BaseModel):
+    file_name: str = Field(min_length=1, max_length=255)
+    year: int
+    sheets: list[UtilitySheetIn] = Field(min_length=1, max_length=20)
+    dry_run: bool = False
+
+
+class UtilityImportChangeOut(BaseModel):
+    category_id: uuid.UUID
+    month: str  # "YYYY-MM"
+    field: Literal["consumption", "paid"]
+    old: Decimal | None
+    new: Decimal
+    replaces_typed: bool
+
+
+class UtilityImportOut(BaseModel):
+    year: int
+    written: int  # values written (or, on a dry run, that would be)
+    changes: list[UtilityImportChangeOut]  # values that differ from what is stored

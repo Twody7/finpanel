@@ -67,12 +67,12 @@ def _limits() -> tuple[int, int]:
 def test_every_other_route_keeps_the_1m_body_limit() -> None:
     server, _ = _limits()
     assert server == 1024 * 1024
-    # Exactly seven limits: the server's, the spreadsheet preview's, the two broker import
-    # previews' and its commit's, and one each for the two restore routes. A raise anywhere
-    # else (say in location /api/) would lift every route nested under it.
+    # Exactly eight limits: the server's, the spreadsheet preview's, the utilities preview's,
+    # the two broker import previews' and its commit's, and one each for the two restore
+    # routes. A raise anywhere else (say in location /api/) would lift every route nested under it.
     conf = TEMPLATE.read_text()
     assert re.findall(r"client_max_body_size (\S+);", conf) == [
-        "1m", "6m", "6m", "11m", "2m", "210m", "210m",
+        "1m", "6m", "6m", "6m", "11m", "2m", "210m", "210m",
     ]  # fmt: skip
 
 
@@ -234,3 +234,13 @@ def test_no_proxy_limit_can_block_a_restore() -> None:
     restore."""
     conf = TEMPLATE.read_text()
     assert "limit_conn" not in conf
+
+
+def test_the_utilities_preview_takes_what_the_importer_accepts_and_no_more_than_8m() -> None:
+    """The same upload as the Expenses preview, on its own exact location."""
+    conf = TEMPLATE.read_text()
+    body = _nested(conf, "location = /api/v1/utilities/import/preview")
+    limit = re.search(r"client_max_body_size (\S+);", body)
+    assert limit is not None
+    assert importer.MAX_FILE_BYTES + HEADROOM <= _bytes(limit.group(1)) <= CEILING
+    assert "proxy_pass http://api:8000;" in body

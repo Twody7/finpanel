@@ -24,3 +24,21 @@ async def test_put_requires_csrf(logged_in: httpx.AsyncClient) -> None:
         json={"consumption": "1"},
     )
     assert r.status_code == 403
+
+
+async def test_import_routes_need_a_session(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/api/v1/utilities/import/preview", files={"file": ("a.csv", b"a", "text/csv")}
+    )
+    assert r.status_code == 401
+    r = await client.post("/api/v1/utilities/import/commit", json={})
+    assert r.status_code == 401
+
+
+async def test_import_routes_need_csrf(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.post(
+        "/api/v1/utilities/import/preview", files={"file": ("a.csv", b"a", "text/csv")}
+    )
+    assert r.status_code == 403
+    r = await logged_in.post("/api/v1/utilities/import/commit", json={})
+    assert r.status_code == 403
