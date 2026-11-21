@@ -75,6 +75,10 @@ Keep what you put aside for your children apart from your own. Turn it on in Adm
 
 Two figures, side by side: **Liquid**, your cash, your investments and anything you've marked as quick to sell, and **Total**, Liquid plus everything else you own, minus your debts. Each shows how it changed since the last month end and since 31 December, and a chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Assets and debts**, then **Update value** when it changes. Amounts in another currency are converted at the European Central Bank's rate; one with no rate is left out and named. See [Net worth](docs/guides/investments.md#net-worth).
 
+### Utilities
+
+Mark an expense category as a utility in Admin → Categories, give it a unit (kWh, m³, litres, anything), and type in each month's consumption from the bill. What you paid comes from Expenses, so the page shows the price per unit, and how both changed against last month, the same month last year and the average. Bring in this year's and last year's workbooks with Import. See the [utilities guide](docs/guides/utilities.md).
+
 ### Home
 
 Your net worth, your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
@@ -190,7 +194,7 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments (with children's savings, a one-time import from XTB or DEGIRO, and Kraken synced with a read-only key), Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, utilities, investments (with children's savings, a one-time import from XTB or DEGIRO, and Kraken synced with a read-only key), Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 
 ## Trademarks
 
