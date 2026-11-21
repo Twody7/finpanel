@@ -17,3 +17,15 @@ export function defaultMonth(
     (Number(currentMonth.slice(0, 4)) === year ? currentMonth : `${year}-12`)
   );
 }
+
+/**
+ * Whether a month's Paid is still coming in: the running month, while Expenses' live entries
+ * (or nothing yet) make it, never an import or the sheet. Its Paid and Per unit read "so far".
+ */
+export const paidSoFar = (
+  m: UtilityOut["months"][number],
+  currentMonth: string,
+) =>
+  m.month === currentMonth &&
+  m.paid_source !== "sheet" &&
+  m.paid_source !== "expenses_imported";

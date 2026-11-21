@@ -3375,6 +3375,36 @@
       "soFar": "so far",
       "compare": "Compare {{month}}"
     },
+    "summary": {
+      "title": "Summary",
+      "used": "Used",
+      "perUnit": "Per unit",
+      "soFar": "Per unit · so far",
+      "per": "per {{unit}}",
+      "typeIt": "Type it in By month",
+      "needsBoth": "Needs Used and Paid"
+    },
+    "compare": {
+      "prev": "vs {{month}}",
+      "lastYear": "vs {{month}}",
+      "avg": "vs average",
+      "avgOf_one": "vs avg of {{count}} month",
+      "avgOf_other": "vs avg of {{count}} months",
+      "srUp": "Up {{pct}} on {{base}}",
+      "srDown": "Down {{pct}} on {{base}}",
+      "srSame": "Same as {{base}}",
+      "srNone": "Nothing to compare with {{base}}",
+      "srHidden": "Change on {{base}} hidden",
+      "srAvg_one": "the average of {{count}} month",
+      "srAvg_other": "the average of {{count}} months"
+    },
+    "chart": {
+      "title": "Used",
+      "caption": "Used each month, {{year}} and {{previous}}",
+      "captionOne": "Used each month, {{year}}",
+      "empty": "Readings you type show here",
+      "value": "{{value}} {{unit}}"
+    },
     "input": {
       "label": "Used in {{month}}, {{unit}}",
       "invalid": "Enter a number, 0 or more.",

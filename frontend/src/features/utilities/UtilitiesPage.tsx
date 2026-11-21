@@ -17,6 +17,8 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useUtilities, type UtilityOut } from "./api";
 import { defaultMonth } from "./month";
+import { SummaryBand } from "./SummaryBand";
+import { UsedChart } from "./UsedChart";
 import type { UtilitiesSearch } from "./search";
 import { UtilityTable, WIDE_TIER_QUERY, WIDE_TIER_REM } from "./UtilityTable";
 import { YEAR_SWITCHER_BOX, YearSwitcher } from "./YearSwitcher";
@@ -68,6 +70,16 @@ export function UtilitiesPage() {
       ),
     [expensesYear.data],
   );
+
+  // The year before the one shown, for the chart's ticks (the same cache, no new endpoint).
+  // Never a year before the first there is; and only an answer for exactly that year counts,
+  // so a placeholder from another year never draws the wrong ticks.
+  const shownYear = data?.year ?? year;
+  const lastYear = useUtilities(shownYear - 1, {
+    enabled: !!data && shownYear - 1 >= (data.years[0] ?? shownYear),
+  });
+  const lastYearData =
+    lastYear.data?.year === shownYear - 1 ? lastYear.data : undefined;
 
   const utilities = useMemo(() => data?.utilities ?? [], [data]);
   // A removed utility's address, or a bare /utilities, shows the first one.
@@ -187,11 +199,13 @@ export function UtilitiesPage() {
     />
   );
   const summary = (
-    <SummaryBandSlot
+    <SummaryBand
       utility={selected}
-      year={data.year}
       month={month}
       onMonth={onMonth}
+      currency={data.currency}
+      currentMonth={data.current_month}
+      firstYear={data.years[0] ?? data.year}
     />
   );
   // Dimmed while the next year loads: the old one stays on screen meanwhile.
@@ -199,11 +213,15 @@ export function UtilitiesPage() {
     <div
       className={`flex flex-1 flex-col transition-opacity duration-normal ${busy ? "opacity-60" : ""}`}
     >
-      {/* Task 11 reads the year before's utility for its ticks. */}
-      <UsedChartSlot
+      <UsedChart
         utility={selected}
-        previousYear={undefined}
+        previousYear={lastYearData?.utilities.find(
+          (u) => u.category_id === selected.category_id,
+        )}
+        year={data.year}
         month={month}
+        currentMonth={data.current_month}
+        aligned={widthTier === "wide"}
       />
     </div>
   );
@@ -325,25 +343,8 @@ function pickMonth(
     : defaultMonth(utility, year, currentMonth);
 }
 
-/* Task 11 fills these two slots with the summary band and the chart, and Task 12 the import
-   dialog; until then they render nothing. Their props are the contracts. */
-
-function SummaryBandSlot(_props: {
-  utility: UtilityOut;
-  year: number;
-  month: string;
-  onMonth: (month: string) => void;
-}) {
-  return null;
-}
-
-function UsedChartSlot(_props: {
-  utility: UtilityOut;
-  previousYear: UtilityOut | undefined;
-  month: string;
-}) {
-  return null;
-}
+/* Task 12 fills this slot with the import dialog; until then it renders nothing. Its props
+   are the contract. */
 
 function ImportDialogSlot(_props: {
   open: boolean;
@@ -372,7 +373,8 @@ function LoadingPanel({ tier }: { tier: Tier }) {
   const chart = (
     <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}>
       <Skeleton className="h-5 w-16" />
-      <Skeleton className="h-64 w-full" />
+      {/* The plot's frame: 24px above, 200px (240px from 1800px), 32px of month names. */}
+      <Skeleton className="h-64 w-full 3xl:h-[296px]" />
     </div>
   );
   const table = (rows: number) => (

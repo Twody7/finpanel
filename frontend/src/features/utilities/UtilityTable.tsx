@@ -10,6 +10,7 @@ import { FieldError } from "@/shared/ui/field";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { UtilityMonthOut, UtilityOut } from "./api";
 import { MonthButton } from "./MonthButton";
+import { paidSoFar } from "./month";
 import { DASH, PaidCell } from "./PaidCell";
 import { formatQuantity } from "./quantity";
 import { UsedInput } from "./UsedInput";
@@ -26,7 +27,7 @@ export const ACROSS_COLUMNS = {
 } as const;
 
 /** The same fixed columns in px, from sm up (the wide tier is always past sm). Keep in step. */
-const ACROSS_FIXED_PX = { label: 100, total: 96, average: 116 } as const;
+export const ACROSS_FIXED_PX = { label: 100, total: 96, average: 116 } as const;
 /** A month's narrowest column: a 4-digit bill ("€1,094.25", 71px) plus `px-1.5` and 1px. */
 const MONTH_MIN_PX = 84;
 /** The across table never gets narrower: below it, its wrapper scrolls instead of cells spilling. */
@@ -121,10 +122,7 @@ export function UtilityTable(props: Props) {
   const cells: Cells = {
     future: (m) => m.month > props.currentMonth,
     // The running month's Paid keeps coming in from Expenses: it reads "so far".
-    soFar: (m) =>
-      m.month === props.currentMonth &&
-      m.paid_source !== "sheet" &&
-      m.paid_source !== "expenses_imported",
+    soFar: (m) => paidSoFar(m, props.currentMonth),
     short: (m) => monthName(m.month, vocab, "short"),
     head: (m) => {
       const short = monthName(m.month, vocab, "short");

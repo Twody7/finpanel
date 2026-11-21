@@ -325,3 +325,64 @@ test("a month Expenses covers says nothing was categorised", async () => {
     }),
   ).toHaveTextContent("—");
 });
+
+test("the chart's ticks come from the year before, and no year before the first is asked", async () => {
+  const lastYear = utilitiesFixture({
+    year: 2025,
+    utilities: [
+      utilityFixture({
+        months: yearMonths(2025, { "03": { consumption: "288.0000" } }),
+      }),
+    ],
+  });
+  const asked = serve({
+    2025: lastYear,
+    2026: utilitiesFixture({ utilities: [POWER] }),
+  });
+  const { user } = showAt("/utilities");
+  expect(
+    await screen.findByRole("table", {
+      name: "Used each month, 2026 and 2025",
+    }),
+  ).toBeInTheDocument();
+  expect(document.querySelector('[data-tick="2026-03"]')).not.toBeNull();
+  expect(screen.getByRole("region", { name: "Summary" })).toHaveTextContent(
+    "312 kWh",
+  );
+
+  await user.click(screen.getByRole("button", { name: "Previous year" }));
+  expect(
+    await screen.findByRole("table", { name: "By month, 2025" }),
+  ).toBeInTheDocument();
+  // 2025 is the first year: nothing before it to draw.
+  expect(asked).not.toContain(2024);
+  expect(document.querySelectorAll("[data-tick]")).toHaveLength(0);
+});
+
+test("the band's switcher steps from January into December of the year before", async () => {
+  serve({
+    2025: utilitiesFixture({
+      year: 2025,
+      utilities: [utilityFixture({ months: yearMonths(2025) })],
+    }),
+    2026: utilitiesFixture({ utilities: [POWER] }),
+  });
+  const { history, user } = showAt("/utilities?year=2026&month=2026-01");
+  const band = await screen.findByRole("region", { name: "Summary" });
+  expect(within(band).getByText("January 2026")).toBeInTheDocument();
+  await user.click(
+    within(band).getByRole("button", { name: "Previous month" }),
+  );
+  await waitFor(() => {
+    expect(history.location.search).toContain("year=2025");
+    expect(history.location.search).toContain("month=2025-12");
+  });
+  expect(
+    await screen.findByRole("button", { name: "Compare December 2025" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(within(band).getByText("December 2025")).toBeInTheDocument();
+  // And back on into the shown year's months.
+  expect(
+    within(band).getByRole("button", { name: "Next month" }),
+  ).toBeEnabled();
+});

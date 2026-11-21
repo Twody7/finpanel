@@ -12,6 +12,7 @@ export type UtilitiesOut = S["UtilitiesOut"];
 export type UtilityOut = S["UtilityOut"];
 export type UtilityMonthOut = S["UtilityMonthOut"];
 export type UtilityChangesOut = S["UtilityChangesOut"];
+export type UtilityChangeOut = S["UtilityChangeOut"];
 
 export const utilitiesKeys = {
   all: ["utilities"] as const,
@@ -21,13 +22,15 @@ export const utilitiesKeys = {
 /**
  * A year of every utility: readings, Paid, Per unit and their comparisons. Stepping years
  * keeps the shown year until the next one arrives, so the page never flashes skeletons.
+ * `enabled: false` asks nothing (a year before the first there is).
  */
-export const useUtilities = (year: number) =>
+export const useUtilities = (year: number, opts: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: utilitiesKeys.year(year),
     queryFn: async () =>
       unwrap(await api.GET("/utilities", { params: { query: { year } } })),
     placeholderData: keepPreviousData,
+    enabled: opts.enabled ?? true,
   });
 
 export type ReadingVars = {
