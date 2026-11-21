@@ -227,6 +227,12 @@ def amount(lo: str, hi: str) -> Decimal:
     return Decimal(random.randint(min(a, b), max(a, b))) / 100
 
 
+def consumption_for(bill: Decimal, tariff: Decimal) -> Decimal:
+    """What a bill buys at a steady tariff, give or take 3% (so a price per unit is plausible)."""
+    noise = Decimal(random.randint(-30, 30)) / 1000
+    return (bill / tariff * (1 + noise)).quantize(Decimal("0.1"))
+
+
 def bank_rows(today: date) -> list[Row]:
     """MONTHS months of the household's bank entries, up to today. Seeded: the same day gives
     the same entries."""
@@ -616,36 +622,36 @@ def bank(*, confirm: bool) -> None:
 
     log("hand-sorted entries done")
 
-    # Electricity and Water as utilities: a typed reading for each month the bank covers (before
-    # this one), and last year's earlier months from a sheet, so every Paid source shows.
+    # Electricity and Water as utilities. Paid shows from Expenses (expenses_live, the months the
+    # bank covers) and from a sheet (last year's earlier months); no Expenses spreadsheet import
+    # is seeded, as it would replace those months' bank entries. A typed reading for each past
+    # bank month follows its bill at a steady invented tariff, so the price per unit barely moves.
     units = {"Electricity": "kWh", "Water": "m\u00b3"}
     for name, unit in units.items():
         api.patch(f"/categories/{cats[name]}", {"is_utility": True, "unit": unit})
     first = months_back(today, MONTHS - 1)
-    ranges = {"Electricity": (180, 320), "Water": (6, 11)}
+    bills = {"Electricity": POWER_BILLS, "Water": WATER_BILLS}
+    tariffs = {"Electricity": Decimal("0.28"), "Water": Decimal("3.4")}  # per kWh, per m3
     readings = 0
-    for name, (lo, hi) in ranges.items():
+    for name, table in bills.items():
         for back in range(MONTHS - 1, 0, -1):
             month = months_back(today, back)
-            winter = 1 + Decimal(abs(month.month - 7)) / 12  # the cold months read higher
-            value = (Decimal(random.randint(lo * 10, hi * 10)) / 10 * winter).quantize(
-                Decimal("0.1")
-            )
+            value = consumption_for(abs(Decimal(table[back])), tariffs[name])
             api.put(f"/utilities/{cats[name]}/months/{month:%Y-%m}", {"consumption": str(value)})
             readings += 1
     sheet_year = today.year - 1
     sheets = []
-    for name, (lo, hi) in ranges.items():
+    for name, table in bills.items():
+        amounts = [abs(Decimal(v)) for v in table]
         consumption: dict[str, str] = {}
         paid: dict[str, str] = {}
         for m in range(1, 13):
             if date(sheet_year, m, 1) >= first:
                 continue
-            winter = 1 + Decimal(abs(m - 7)) / 12
-            consumption[str(m)] = str(
-                (Decimal(random.randint(lo * 10, hi * 10)) / 10 * winter).quantize(Decimal("0.1"))
-            )
-            paid[str(m)] = str(abs(amount("20", "85")))
+            bill = amount(str(min(amounts)), str(max(amounts)))
+            paid[str(m)] = str(bill)
+            # Last year's tariff was about 5% lower.
+            consumption[str(m)] = str(consumption_for(bill, tariffs[name] * Decimal("0.95")))
         if consumption:
             sheets.append(
                 {
