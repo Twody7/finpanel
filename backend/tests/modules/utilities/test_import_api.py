@@ -183,6 +183,10 @@ async def test_replacing_typed_reading_flagged(
         (2026, {13: "1"}, 422),
         (2026, {1: "-1"}, 422),
         (2026, {1: "1e14"}, 422),
+        # Under 1e14 as sent, 1e14 once rounded to four places: refused, never a 500.
+        (2026, {1: "99999999999999.99995"}, 422),
+        # The largest value Numeric(18,4) holds is written.
+        (2026, {1: "99999999999999.9999"}, 201),
     ],
 )
 async def test_refusals(
@@ -197,6 +201,17 @@ async def test_refusals(
         cat = await _utility(s, household, "Power", "kWh")
     r = await _commit(logged_in, [_sheet(cat, consumption, {})], year=year)
     assert r.status_code == expected, r.text
+    if expected == 422:
+        assert await _rows(app) == {}
+
+
+async def test_paid_rounding_past_the_column_refused(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        cat = await _utility(s, household, "Power", "kWh")
+    r = await _commit(logged_in, [_sheet(cat, {}, {1: "-99999999999999.99995"})])
+    assert r.status_code == 422, r.text
     assert await _rows(app) == {}
 
 

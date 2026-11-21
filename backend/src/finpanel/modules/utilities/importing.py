@@ -79,7 +79,11 @@ def _checked(
             raise Unprocessable("A value is too large")
         if value < 0 and not negative_ok:
             raise Unprocessable("Consumption cannot be negative")
-        out[month] = value.quantize(QUANTUM, rounding=ROUND_HALF_UP)
+        rounded = value.quantize(QUANTUM, rounding=ROUND_HALF_UP)
+        # Checked again once rounded: 99999999999999.99995 rounds up to 1e14.
+        if abs(rounded) >= _MAX:
+            raise Unprocessable("A value is too large")
+        out[month] = rounded
     return out
 
 
@@ -102,7 +106,6 @@ async def commit(
         prepared.append((sheet, consumption, paid))
     if not any(c or p for _, c, p in prepared):
         raise Unprocessable("Nothing to import")
-    cats = {}
     for sheet, consumption, _ in prepared:
         cat = await categories.get_for_household(session, household_id, sheet.category_id)
         if cat.id in seen:
@@ -114,7 +117,6 @@ async def commit(
             raise Conflict(f"'{cat.name}' is not a utility")
         if consumption and not cat.unit:
             raise Conflict(f"Add a unit to {cat.name} first")
-        cats[cat.id] = cat
     currency = (await household_service.require_household(session)).base_currency
     stored = {
         (r.category_id, r.month): r

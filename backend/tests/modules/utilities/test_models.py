@@ -106,5 +106,5 @@ async def test_category_with_rows_cannot_be_deleted(household: Household, db: As
     cat = await _category(household, db)
     db.add(_row(household, cat))
     await db.flush()
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict, match="utility readings; archive it instead"):
         await categories.delete_category(db, household.id, cat.id)

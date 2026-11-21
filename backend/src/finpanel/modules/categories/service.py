@@ -196,7 +196,8 @@ async def delete_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.
     cat = await _get(session, id_)
     if id_ in await used_ids(session):
         raise Conflict(
-            f"'{cat.name}' is used by transactions, rules or imported totals; archive it instead"
+            f"'{cat.name}' is used by transactions, rules, imported totals or utility readings; "
+            "archive it instead"
         )
     await session.delete(cat)
     await audit(
