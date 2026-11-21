@@ -4,7 +4,7 @@ import uuid
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class UtilityChangeOut(BaseModel):
@@ -49,3 +49,23 @@ class UtilitiesOut(BaseModel):
     years: list[int]
     current_month: str
     utilities: list[UtilityOut]
+
+
+_LIMIT = Decimal(10) ** 14
+
+
+class ReadingIn(BaseModel):
+    """One month's consumption; null clears it."""
+
+    consumption: Decimal | None
+
+    @field_validator("consumption")
+    @classmethod
+    def _bounds(cls, v: Decimal | None) -> Decimal | None:
+        if v is None:
+            return v
+        if not v.is_finite() or v < 0 or v >= _LIMIT:
+            raise ValueError("consumption must be from 0 to below 1e14")
+        if v != v.quantize(Decimal("0.0001")):
+            raise ValueError("at most 4 decimals")
+        return v

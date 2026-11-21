@@ -129,6 +129,16 @@ async def _get(session: AsyncSession, id_: uuid.UUID) -> Category:
     return cat
 
 
+async def get_for_household(
+    session: AsyncSession, household_id: uuid.UUID, id_: uuid.UUID
+) -> Category:
+    """The household's own category, archived or not; anyone else's is a NotFound."""
+    cat = await session.get(Category, id_)
+    if cat is None or cat.household_id != household_id:
+        raise NotFound("Category not found")
+    return cat
+
+
 async def update_category(
     session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID, **fields: object
 ) -> Category:

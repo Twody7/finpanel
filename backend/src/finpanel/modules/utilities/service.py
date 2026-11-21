@@ -6,13 +6,16 @@ import uuid
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.errors import Conflict
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import summary
 from finpanel.modules.household import service as household_service
 from finpanel.modules.utilities import figures
+from finpanel.modules.utilities.errors import Unprocessable
 from finpanel.modules.utilities.figures import ZERO, Changes, add_months
 from finpanel.modules.utilities.models import UtilityMonth
 from finpanel.modules.utilities.schemas import (
@@ -65,7 +68,9 @@ async def year(
         for r in (
             await session.execute(
                 select(UtilityMonth).where(
-                    UtilityMonth.household_id == household_id, UtilityMonth.category_id.in_(ids)
+                    UtilityMonth.household_id == household_id,
+                    UtilityMonth.category_id.in_(ids),
+                    UtilityMonth.month.between(first, date(year, 12, 31)),
                 )
             )
         ).scalars():
@@ -137,8 +142,11 @@ async def year(
             months.append(m)
         cons_values = [m.consumption for m in months if m.consumption is not None]
         paid_values = [m.paid for m in months if m.paid is not None]
-        both = [m for m in months if m.paid is not None and m.consumption is not None]
-        both = [m for m in both if m.paid and m.consumption and m.paid > 0 and m.consumption > 0]
+        both = [
+            m
+            for m in months
+            if m.paid is not None and m.consumption is not None and m.paid > 0 and m.consumption > 0
+        ]
         total_c, avg_c = _total_and_average(cons_values)
         total_p, avg_p = _total_and_average(paid_values)
         avg_pu = figures.per_unit(
@@ -166,3 +174,50 @@ async def year(
         current_month=_key(current),
         utilities=out,
     )
+
+
+async def set_reading(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    category_id: uuid.UUID,
+    month: date,
+    consumption: Decimal | None,
+    *,
+    today: date,
+) -> None:
+    """Type (or, with None, clear) one month's consumption of one utility."""
+    cat = await categories.get_for_household(session, household_id, category_id)
+    if cat.archived_at is not None:
+        raise Conflict("This category is archived")
+    if cat.kind != "expense" or not cat.is_utility:
+        raise Conflict("This category is not a utility")
+    if not cat.unit:
+        raise Conflict("Give this utility a unit first")
+    if month > date(today.year, today.month, 1):
+        raise Unprocessable("A month that has not started has no consumption yet")
+    key = (UtilityMonth.household_id == household_id, UtilityMonth.category_id == category_id)
+    if consumption is not None:
+        stmt = insert(UtilityMonth).values(
+            household_id=household_id,
+            category_id=category_id,
+            month=month,
+            consumption=consumption,
+            consumption_source="typed",
+        )
+        await session.execute(
+            stmt.on_conflict_do_update(
+                constraint="utility_month_uq",
+                set_={"consumption": consumption, "consumption_source": "typed"},
+            )
+        )
+        return
+    row = (
+        await session.execute(select(UtilityMonth).where(*key, UtilityMonth.month == month))
+    ).scalar_one_or_none()
+    if row is None:
+        return
+    if row.sheet_paid is None:
+        await session.execute(delete(UtilityMonth).where(UtilityMonth.id == row.id))
+    else:
+        row.consumption = None
+        row.consumption_source = None
