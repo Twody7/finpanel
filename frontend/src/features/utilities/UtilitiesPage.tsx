@@ -21,7 +21,8 @@ import { defaultMonth } from "./month";
 import { SummaryBand } from "./SummaryBand";
 import { UsedChart } from "./UsedChart";
 import type { UtilitiesSearch } from "./search";
-import { UtilityTable, WIDE_TIER_QUERY, WIDE_TIER_REM } from "./UtilityTable";
+import { UtilityTable } from "./UtilityTable";
+import { WIDE_TIER_QUERY, WIDE_TIER_REM } from "./across";
 import { YEAR_SWITCHER_BOX, YearSwitcher } from "./YearSwitcher";
 
 /** Wide: one column, months across. Split: summary and chart beside a months-down table. */

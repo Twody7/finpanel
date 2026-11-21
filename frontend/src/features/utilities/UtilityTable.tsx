@@ -14,47 +14,25 @@ import { paidSoFar } from "./month";
 import { DASH, PaidCell } from "./PaidCell";
 import { formatQuantity } from "./quantity";
 import { UsedInput } from "./UsedInput";
-
-/**
- * The months-across table's fixed columns (UX §3.1), the card's inset included: the label
- * column is 5rem past the inset, Total 6rem, Average 6rem plus the inset. The wide tier's
- * chart copies them (§5.3), so each month's bar sits over its column.
- */
-export const ACROSS_COLUMNS = {
-  label: "w-24 sm:w-[6.25rem]",
-  total: "w-24",
-  average: "w-28 sm:w-[7.25rem]",
-} as const;
-
-/** The same fixed columns in px, from sm up (the wide tier is always past sm). Keep in step. */
-export const ACROSS_FIXED_PX = { label: 100, total: 96, average: 116 } as const;
-/** A month's narrowest column: a 4-digit bill ("€1,094.25", 71px) plus `px-1.5` and 1px. */
-const MONTH_MIN_PX = 84;
-/** The across table never gets narrower: below it, its wrapper scrolls instead of cells spilling. */
-export const ACROSS_MIN_PX =
-  ACROSS_FIXED_PX.label +
-  ACROSS_FIXED_PX.total +
-  ACROSS_FIXED_PX.average +
-  12 * MONTH_MIN_PX;
-/** PAGE's side padding at md (px-6 twice; 2xl's wider padding only starts above this tier). */
-const PAGE_PADDING_PX = 48;
-const CARD_BORDERS_PX = 2;
-/**
- * The page column (`<main>`, PAGE's padding included) from which months go across: every
- * month gets MONTH_MIN_PX. Below it the split tier applies.
- */
-export const WIDE_TIER_REM = Math.ceil(
-  (ACROSS_MIN_PX + CARD_BORDERS_PX + PAGE_PADDING_PX) / 16,
-);
-/** Where nothing measures `<main>`: the viewport that gives that column beside the 64px rail. */
-export const WIDE_TIER_QUERY = `(min-width: ${WIDE_TIER_REM * 16 + 64}px)`;
+import {
+  ACROSS_TABLE,
+  ACROSS_TABLE_STYLE,
+  ACROSS_TOTALS_RULE,
+  ACROSS_WRAPPER,
+  AcrossColgroup,
+} from "./across";
 
 const SELECTED_COLUMN = "bg-surface-subtle";
 const SELECTED_HEAD = "shadow-[inset_0_2px_0_rgb(var(--primary))]";
 const SELECTED_ROW =
   "bg-surface-subtle shadow-[inset_3px_0_0_rgb(var(--primary))]";
-const CELL =
-  "px-1.5 py-2 text-right align-middle tabular-nums whitespace-nowrap";
+const CELL_BASE = "px-1.5 py-2 align-middle tabular-nums whitespace-nowrap";
+const CELL = `${CELL_BASE} text-right`;
+/**
+ * A month column across: its header, input and figures share the column's centre line, the
+ * one its bar in the chart above is drawn on (UX §5.3).
+ */
+const MONTH_CELL = `${CELL_BASE} text-center`;
 const INSET_START = "pl-4 sm:pl-5";
 const INSET_END = "pr-4 sm:pr-5";
 
@@ -297,21 +275,14 @@ function AcrossTable({
   ).filter((r) => r !== false);
   const sticky = `sticky left-0 z-[1] bg-surface ${INSET_START} pr-1.5 text-left`;
   return (
-    // A safety net only: from the wide tier's WIDE_TIER_REM nothing scrolls.
-    <div className="overflow-x-auto">
+    // The chart above copies this grid (`across.tsx`), so each bar sits over its month.
+    <div className={ACROSS_WRAPPER}>
       <table
         aria-label={label}
-        className="w-full table-fixed text-sm"
-        style={{ minWidth: ACROSS_MIN_PX }}
+        className={`${ACROSS_TABLE} text-sm`}
+        style={ACROSS_TABLE_STYLE}
       >
-        <colgroup>
-          <col className={ACROSS_COLUMNS.label} />
-          {utility.months.map((m) => (
-            <col key={m.month} />
-          ))}
-          <col className={ACROSS_COLUMNS.total} />
-          <col className={ACROSS_COLUMNS.average} />
-        </colgroup>
+        <AcrossColgroup />
         <thead>
           <tr>
             <td className={sticky} />
@@ -323,7 +294,7 @@ function AcrossTable({
                   key={m.month}
                   scope="col"
                   aria-current={selected ? "date" : undefined}
-                  className={`px-1.5 pb-2 pt-2 text-right align-top text-xs font-medium whitespace-nowrap ${
+                  className={`px-1.5 pb-2 pt-2 text-center align-top text-xs font-medium whitespace-nowrap ${
                     future ? "text-text-muted/60" : "text-text-muted"
                   } ${selected ? `${SELECTED_COLUMN} ${SELECTED_HEAD}` : ""}`}
                 >
@@ -340,7 +311,7 @@ function AcrossTable({
             })}
             <th
               scope="col"
-              className="border-l border-border px-1.5 pb-2 pt-2 text-right align-top text-xs font-medium text-text-muted"
+              className={`${ACROSS_TOTALS_RULE} border-border px-1.5 pb-2 pt-2 text-right align-top text-xs font-medium text-text-muted`}
             >
               {t("utilities.table.total")}
             </th>
@@ -361,12 +332,14 @@ function AcrossTable({
               {utility.months.map((m) => (
                 <td
                   key={m.month}
-                  className={`${CELL} ${hasUnit && m.month === month ? SELECTED_COLUMN : ""}`}
+                  className={`${MONTH_CELL} ${hasUnit && m.month === month ? SELECTED_COLUMN : ""}`}
                 >
                   {cells.future(m) ? null : cell(m)}
                 </td>
               ))}
-              <td className={`${CELL} border-l border-border font-medium`}>
+              <td
+                className={`${CELL} ${ACROSS_TOTALS_RULE} border-border font-medium`}
+              >
                 {cells.totals[key][0]}
               </td>
               <td className={`${CELL} ${INSET_END} font-medium`}>

@@ -107,12 +107,55 @@ test("no legend when last year has no readings", () => {
   expect(container.querySelectorAll("[data-tick]")).toHaveLength(0);
 });
 
-test("the wide tier puts the legend in the right-hand column", () => {
-  show({ aligned: true });
-  expect(screen.getByTestId("used-legend")).toHaveAttribute(
-    "data-place",
-    "column",
-  );
+test("the wide tier lays the chart on the months-across table's own grid", () => {
+  const { container } = show({ aligned: true });
+  const legend = screen.getByTestId("used-legend");
+  expect(legend).toHaveAttribute("data-place", "column");
+  // The same table-fixed grid and colgroup as the table under it: the label column, twelve
+  // months, Total and Average, so the browser gives both the same columns.
+  const grid = legend.closest("table")!;
+  expect(grid).toHaveClass("w-full", "table-fixed");
+  expect(grid.style.minWidth).toBe("82.5rem");
+  expect(grid.querySelectorAll("col")).toHaveLength(15);
+  const [axis, plot, totals] = Array.from(grid.querySelectorAll("td"));
+  expect(axis).toHaveTextContent("kWh");
+  // The plot spans the twelve month columns and holds every slot.
+  expect(plot).toHaveAttribute("colspan", "12");
+  expect(plot!.querySelectorAll("[data-slot]")).toHaveLength(12);
+  // The legend spans Total and Average, behind the same (unseen) rule.
+  expect(totals).toHaveAttribute("colspan", "2");
+  expect(totals).toHaveClass("border-l", "border-transparent");
+  expect(totals).toContainElement(legend);
+  // No width is written in px beside the grid's rem.
+  const widths = Array.from(
+    container.querySelectorAll<HTMLElement>("[style]"),
+  ).filter((el) => el.style.width !== "");
+  expect(widths).toEqual([]);
+});
+
+test("the other tiers keep the legend in the header and no grid", () => {
+  show();
+  const legend = screen.getByTestId("used-legend");
+  expect(legend).toHaveAttribute("data-place", "header");
+  expect(legend.closest("table")).toBeNull();
+});
+
+test("this year's key is a square and last year's a 2px line, in the legend and the tooltip", async () => {
+  const { container, user } = show();
+  const keys = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll("[data-swatch]")).map((k) => [
+      k.getAttribute("data-swatch"),
+      k.className,
+    ]);
+  const legend = keys(screen.getByTestId("used-legend"));
+  expect(legend).toEqual([
+    ["bar", expect.stringContaining("h-2.5 w-2.5")],
+    ["tick", expect.stringContaining("h-0.5 w-3")],
+  ]);
+  // Square: no rounding on the bar's key.
+  expect(legend[0]![1]).not.toMatch(/rounded/);
+  await user.hover(slot(container, "2026-03"));
+  expect(keys(screen.getByTestId("used-tip"))).toEqual(legend);
 });
 
 test("tooltip names both years with the unit and no money", async () => {

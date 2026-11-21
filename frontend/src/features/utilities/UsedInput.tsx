@@ -140,7 +140,8 @@ export function UsedInput({
 
   return (
     <div
-      className={`relative ml-auto ${layout === "down" ? "max-w-20" : "max-w-[4.5rem]"}`}
+      // Right-aligned down a column; across, centred under its month's bar (UX §5.3).
+      className={`relative ${layout === "down" ? "ml-auto max-w-20" : "mx-auto max-w-[4.5rem]"}`}
     >
       <input
         ref={ref}

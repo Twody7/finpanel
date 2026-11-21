@@ -18,7 +18,13 @@ import { useMediaQuery } from "@/shared/useMediaQuery";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import type { UtilityOut } from "./api";
 import { formatQuantity } from "./quantity";
-import { ACROSS_FIXED_PX } from "./UtilityTable";
+import {
+  ACROSS_TABLE,
+  ACROSS_TABLE_STYLE,
+  ACROSS_TOTALS_RULE,
+  ACROSS_WRAPPER,
+  AcrossColgroup,
+} from "./across";
 
 const FALLBACK_W = 720; // until the plot has been measured (and in jsdom)
 const TOP = 24;
@@ -33,8 +39,6 @@ const INITIALS_SLOT = 32;
 /** Past this distance from the right edge, the tooltip sits left of the pointer. */
 const TIP_ROOM = 160;
 const RADIUS = 4;
-/** The wide tier's last two table columns (Total, Average): the legend's place. */
-const TOTALS_PX = ACROSS_FIXED_PX.total + ACROSS_FIXED_PX.average;
 
 type Props = {
   utility: UtilityOut;
@@ -46,8 +50,9 @@ type Props = {
   /** The running month: later ones are still to come. */
   currentMonth: string;
   /**
-   * The wide tier: the chart copies the months-across table's columns (UX §5.3), so each bar
-   * sits over its month, the y axis takes the label column and the legend the totals'.
+   * The wide tier: the chart is laid out on the months-across table's own grid (`across.tsx`,
+   * UX §5.3), so each bar sits over its month, the y axis takes the label column and the
+   * legend the totals'.
    */
   aligned: boolean;
 };
@@ -127,14 +132,28 @@ function Legend({ year, place }: { year: number; place: "header" | "column" }) {
       }`}
     >
       <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-sm bg-chart-1" />
+        <Swatch of="bar" />
         {year}
       </span>
       <span className="flex items-center gap-1.5">
-        <span className="h-0.5 w-3 bg-text-muted" />
+        <Swatch of="tick" />
         {year - 1}
       </span>
     </div>
+  );
+}
+
+/** The legend's and the tooltip's key: a square for the bars, a 2px line for the ticks. */
+function Swatch({ of }: { of: "bar" | "tick" }) {
+  return (
+    <span
+      data-swatch={of}
+      className={
+        of === "bar"
+          ? "h-2.5 w-2.5 shrink-0 bg-chart-1"
+          : "h-0.5 w-3 shrink-0 bg-text-muted"
+      }
+    />
   );
 }
 
@@ -217,225 +236,251 @@ function Plot({
     setActive({ index, x: e.clientX - r.left, y: e.clientY - r.top });
   };
 
-  return (
-    <>
-      <div aria-hidden="true" className={`flex ${aligned ? "" : "gap-3"}`}>
-        {/* The y axis: 0, half and the top of the scale, the unit above them. */}
+  // The y axis: 0, half and the top of the scale, the unit above them.
+  const axis = (
+    <div
+      className={`relative mt-6 text-right text-xs tabular-nums text-text-muted ${
+        aligned ? "" : "w-14 shrink-0"
+      }`}
+      style={{ height: plotH }}
+    >
+      <span
+        className={`absolute bottom-full mb-2 truncate ${aligned ? "left-4 right-3 sm:left-5" : "inset-x-0"}`}
+        title={unit}
+      >
+        {unit}
+      </span>
+      {[
+        { v: max, top: 0 },
+        { v: half, top: plotH / 2 },
+        { v: "0", top: plotH },
+      ].map((l) => (
+        <span
+          key={l.top}
+          className={`absolute -translate-y-1/2 whitespace-nowrap ${aligned ? "right-3" : "right-0"}`}
+          style={{ top: l.top }}
+        >
+          {formatQuantity(l.v, locale)}
+        </span>
+      ))}
+    </div>
+  );
+  const area = (
+    <div ref={setBox} className="relative min-w-0 flex-1">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        width={W}
+        height={H}
+        aria-hidden="true"
+        className="block max-w-full overflow-visible"
+      >
+        {/* Each month's whole slot answers the pointer and tints on hover; the summary's
+            month stays tinted. Everything drawn over it lets the pointer through. */}
+        {current.map((_, i) => {
+          const m = monthOf(i);
+          return (
+            <rect
+              key={m}
+              data-slot={m}
+              x={i * slot + 1}
+              y={TOP - 8}
+              width={Math.max(slot - 2, 0)}
+              height={BASE - TOP + 8}
+              rx={RADIUS}
+              fill="transparent"
+              className={`transition-colors ${
+                m === month
+                  ? "fill-surface-subtle"
+                  : "hover:fill-surface-subtle"
+              }`}
+              onPointerMove={point(i)}
+              onPointerDown={point(i)}
+              onPointerLeave={(e) => {
+                // A tap's tooltip stays until a tap elsewhere.
+                if (e.pointerType !== "touch") setActive(null);
+              }}
+            />
+          );
+        })}
+        {[max, half].map((v) => (
+          <line
+            key={v}
+            pointerEvents="none"
+            x1={0}
+            x2={W}
+            y1={yOf(v)}
+            y2={yOf(v)}
+            strokeWidth={1}
+            strokeDasharray="2 3"
+            className="stroke-border"
+          />
+        ))}
+        <line
+          pointerEvents="none"
+          x1={0}
+          x2={W}
+          y1={BASE}
+          y2={BASE}
+          strokeWidth={1}
+          className="stroke-border-strong"
+        />
+        {current.map((v, i) => {
+          if (v === null) return null;
+          const x = i * slot + (slot - barW) / 2;
+          const m = monthOf(i);
+          if (sign(v) === 0)
+            return (
+              <g key={m} data-bar={m} data-zero="true" pointerEvents="none">
+                <rect
+                  x={x}
+                  y={BASE - 2}
+                  width={barW}
+                  height={2}
+                  className="fill-chart-1"
+                />
+              </g>
+            );
+          const h = Math.max(heightOf(v), 2);
+          const foot = Math.min(RADIUS, h);
+          return (
+            <g key={m} data-bar={m} data-zero="false" pointerEvents="none">
+              {/* Rounded at the data end; the second rect squares the base. */}
+              <rect
+                x={x}
+                y={BASE - h}
+                width={barW}
+                height={h}
+                rx={Math.min(RADIUS, barW / 2)}
+                className="fill-chart-1 motion-safe:transition-[height,y] motion-safe:duration-normal"
+              />
+              <rect
+                x={x}
+                y={BASE - foot}
+                width={barW}
+                height={foot}
+                className="fill-chart-1"
+              />
+            </g>
+          );
+        })}
+        {/* Last year's ticks, over the bars, so each shows whether its bar is higher. */}
+        {before.map((v, i) => {
+          if (v === null) return null;
+          const m = monthOf(i);
+          return (
+            <rect
+              key={m}
+              data-tick={m}
+              pointerEvents="none"
+              x={i * slot + (slot - barW) / 2 - TICK_OVERHANG}
+              y={Math.min(yOf(v) - 1, BASE - 2)}
+              width={barW + 2 * TICK_OVERHANG}
+              height={2}
+              className="fill-text-muted motion-safe:transition-[y] motion-safe:duration-normal"
+            />
+          );
+        })}
+        {current.map((_, i) => {
+          const m = monthOf(i);
+          const chosen = m === month;
+          const future = m > currentMonth;
+          return (
+            <text
+              key={m}
+              pointerEvents="none"
+              x={i * slot + slot / 2}
+              y={BASE + 18}
+              textAnchor="middle"
+              fontSize={12}
+              fontWeight={chosen ? 500 : undefined}
+              className={
+                chosen
+                  ? "fill-text"
+                  : future
+                    ? "fill-text-muted/60"
+                    : "fill-text-muted"
+              }
+            >
+              {initials
+                ? narrow.format(new Date(Date.UTC(year, i, 1)))
+                : monthName(m, vocab, "short")}
+            </text>
+          );
+        })}
+      </svg>
+      {active && (
         <div
-          className={`relative mt-6 shrink-0 text-right text-xs tabular-nums text-text-muted ${
-            aligned ? "" : "w-14"
-          }`}
+          data-testid="used-tip"
+          className="pointer-events-none absolute z-20 w-max rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs shadow-md"
           style={{
-            height: plotH,
-            ...(aligned ? { width: ACROSS_FIXED_PX.label } : {}),
+            top: Math.min(Math.max(active.y - 40, 0), BASE - 64),
+            ...(active.x > W - TIP_ROOM
+              ? { right: W - active.x + 12 }
+              : { left: active.x + 12 }),
           }}
         >
-          <span
-            className={`absolute bottom-full mb-2 truncate ${aligned ? "left-4 right-3 sm:left-5" : "inset-x-0"}`}
-            title={unit}
-          >
-            {unit}
-          </span>
-          {[
-            { v: max, top: 0 },
-            { v: half, top: plotH / 2 },
-            { v: "0", top: plotH },
-          ].map((l) => (
-            <span
-              key={l.top}
-              className={`absolute -translate-y-1/2 whitespace-nowrap ${aligned ? "right-3" : "right-0"}`}
-              style={{ top: l.top }}
-            >
-              {formatQuantity(l.v, locale)}
-            </span>
-          ))}
-        </div>
-        <div ref={setBox} className="relative min-w-0 flex-1">
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            width={W}
-            height={H}
-            aria-hidden="true"
-            className="block max-w-full overflow-visible"
-          >
-            {/* Each month's whole slot answers the pointer and tints on hover; the summary's
-                month stays tinted. Everything drawn over it lets the pointer through. */}
-            {current.map((_, i) => {
-              const m = monthOf(i);
-              return (
-                <rect
-                  key={m}
-                  data-slot={m}
-                  x={i * slot + 1}
-                  y={TOP - 8}
-                  width={Math.max(slot - 2, 0)}
-                  height={BASE - TOP + 8}
-                  rx={RADIUS}
-                  fill="transparent"
-                  className={`transition-colors ${
-                    m === month
-                      ? "fill-surface-subtle"
-                      : "hover:fill-surface-subtle"
-                  }`}
-                  onPointerMove={point(i)}
-                  onPointerDown={point(i)}
-                  onPointerLeave={(e) => {
-                    // A tap's tooltip stays until a tap elsewhere.
-                    if (e.pointerType !== "touch") setActive(null);
-                  }}
-                />
-              );
-            })}
-            {[max, half].map((v) => (
-              <line
-                key={v}
-                pointerEvents="none"
-                x1={0}
-                x2={W}
-                y1={yOf(v)}
-                y2={yOf(v)}
-                strokeWidth={1}
-                strokeDasharray="2 3"
-                className="stroke-border"
-              />
-            ))}
-            <line
-              pointerEvents="none"
-              x1={0}
-              x2={W}
-              y1={BASE}
-              y2={BASE}
-              strokeWidth={1}
-              className="stroke-border-strong"
-            />
-            {current.map((v, i) => {
-              if (v === null) return null;
-              const x = i * slot + (slot - barW) / 2;
-              const m = monthOf(i);
-              if (sign(v) === 0)
-                return (
-                  <g key={m} data-bar={m} data-zero="true" pointerEvents="none">
-                    <rect
-                      x={x}
-                      y={BASE - 2}
-                      width={barW}
-                      height={2}
-                      className="fill-chart-1"
-                    />
-                  </g>
-                );
-              const h = Math.max(heightOf(v), 2);
-              const foot = Math.min(RADIUS, h);
-              return (
-                <g key={m} data-bar={m} data-zero="false" pointerEvents="none">
-                  {/* Rounded at the data end; the second rect squares the base. */}
-                  <rect
-                    x={x}
-                    y={BASE - h}
-                    width={barW}
-                    height={h}
-                    rx={Math.min(RADIUS, barW / 2)}
-                    className="fill-chart-1 motion-safe:transition-[height,y] motion-safe:duration-normal"
-                  />
-                  <rect
-                    x={x}
-                    y={BASE - foot}
-                    width={barW}
-                    height={foot}
-                    className="fill-chart-1"
-                  />
-                </g>
-              );
-            })}
-            {/* Last year's ticks, over the bars, so each shows whether its bar is higher. */}
-            {before.map((v, i) => {
-              if (v === null) return null;
-              const m = monthOf(i);
-              return (
-                <rect
-                  key={m}
-                  data-tick={m}
-                  pointerEvents="none"
-                  x={i * slot + (slot - barW) / 2 - TICK_OVERHANG}
-                  y={Math.min(yOf(v) - 1, BASE - 2)}
-                  width={barW + 2 * TICK_OVERHANG}
-                  height={2}
-                  className="fill-text-muted motion-safe:transition-[y] motion-safe:duration-normal"
-                />
-              );
-            })}
-            {current.map((_, i) => {
-              const m = monthOf(i);
-              const chosen = m === month;
-              const future = m > currentMonth;
-              return (
-                <text
-                  key={m}
-                  pointerEvents="none"
-                  x={i * slot + slot / 2}
-                  y={BASE + 18}
-                  textAnchor="middle"
-                  fontSize={12}
-                  fontWeight={chosen ? 500 : undefined}
-                  className={
-                    chosen
-                      ? "fill-text"
-                      : future
-                        ? "fill-text-muted/60"
-                        : "fill-text-muted"
-                  }
-                >
-                  {initials
-                    ? narrow.format(new Date(Date.UTC(year, i, 1)))
-                    : monthName(m, vocab, "short")}
-                </text>
-              );
-            })}
-          </svg>
-          {active && (
-            <div
-              data-testid="used-tip"
-              className="pointer-events-none absolute z-20 w-max rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs shadow-md"
-              style={{
-                top: Math.min(Math.max(active.y - 40, 0), BASE - 64),
-                ...(active.x > W - TIP_ROOM
-                  ? { right: W - active.x + 12 }
-                  : { left: active.x + 12 }),
-              }}
-            >
-              <div className="font-medium text-text">
-                {monthName(monthOf(active.index), vocab)}
-              </div>
-              <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums">
-                {[
-                  { y: year, v: current[active.index] ?? null, key: "bar" },
-                  { y: year - 1, v: before[active.index] ?? null, key: "tick" },
-                ].map((row) => (
-                  <div key={row.key} className="contents">
-                    <dt className="flex items-center gap-1.5 text-text-muted">
-                      <span
-                        className={`h-0.5 w-3 rounded-full ${row.key === "bar" ? "bg-chart-1" : "bg-text-muted"}`}
-                      />
-                      {row.y}
-                    </dt>
-                    <dd className="text-right font-medium text-text">
-                      {quantity(row.v)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-        </div>
-        {aligned && (
-          <div
-            className="mt-6 shrink-0 pl-3 pr-4 sm:pr-5"
-            style={{ width: TOTALS_PX }}
-          >
-            {legend}
+          <div className="font-medium text-text">
+            {monthName(monthOf(active.index), vocab)}
           </div>
-        )}
-      </div>
+          <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums">
+            {[
+              {
+                y: year,
+                v: current[active.index] ?? null,
+                key: "bar" as const,
+              },
+              {
+                y: year - 1,
+                v: before[active.index] ?? null,
+                key: "tick" as const,
+              },
+            ].map((row) => (
+              <div key={row.key} className="contents">
+                <dt className="flex items-center gap-1.5 text-text-muted">
+                  <Swatch of={row.key} />
+                  {row.y}
+                </dt>
+                <dd className="text-right font-medium text-text">
+                  {quantity(row.v)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {aligned ? (
+        // The months-across table's grid: the axis in its label column, the plot over its
+        // twelve months, the legend over Total and Average (with the same rule, unseen).
+        <div aria-hidden="true" className={ACROSS_WRAPPER}>
+          <table className={ACROSS_TABLE} style={ACROSS_TABLE_STYLE}>
+            <AcrossColgroup />
+            <tbody>
+              <tr>
+                <td className="p-0 align-top">{axis}</td>
+                <td colSpan={12} className="p-0 align-top">
+                  {area}
+                </td>
+                <td
+                  colSpan={2}
+                  className={`${ACROSS_TOTALS_RULE} border-transparent p-0 align-top`}
+                >
+                  <div className="mt-6 pl-3 pr-4 sm:pr-5">{legend}</div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div aria-hidden="true" className="flex gap-3">
+          {axis}
+          {area}
+        </div>
+      )}
       {/* A table ignores sr-only's 1px width: wrapped, it can't widen a phone's page. */}
       <div className="sr-only">
         <table>

@@ -4,12 +4,8 @@ import { setHideAmounts } from "@/shared/privacy";
 import { TestProviders } from "@/test/providers";
 import type { UtilityOut } from "./api";
 import { powerWithFigures, utilityFixture, yearMonths } from "./fixtures";
-import {
-  ACROSS_MIN_PX,
-  UtilityTable,
-  WIDE_TIER_QUERY,
-  WIDE_TIER_REM,
-} from "./UtilityTable";
+import { ACROSS_MIN_REM, WIDE_TIER_QUERY, WIDE_TIER_REM } from "./across";
+import { UtilityTable } from "./UtilityTable";
 
 const POWER = powerWithFigures();
 
@@ -96,6 +92,15 @@ test("across: months, Total, Average; Used/Paid/Per unit rows with the unit on a
   const perUnitCells = within(rowOf("Per unit")).getAllByRole("cell");
   expect(perUnitCells.at(-2)).toHaveTextContent("");
   expect(perUnitCells.at(-1)).toHaveTextContent("€0.1055");
+});
+
+test("across: a month's header and cells are centred, under its bar; totals right-aligned", () => {
+  show();
+  const march = within(table()).getByRole("columnheader", { name: /Mar/ });
+  expect(march).toHaveClass("text-center");
+  const usedCells = within(rowOf("Used")).getAllByRole("cell");
+  expect(usedCells[2]).toHaveClass("text-center");
+  expect(usedCells.at(-1)).toHaveClass("text-right");
 });
 
 test("across: a row with nothing shows a muted dash in Total and Average", () => {
@@ -287,13 +292,13 @@ test("a utility with no unit has the Paid row only", () => {
 });
 
 test("months go across only where every month gets 84px", () => {
-  // 100 + 96 + 116 fixed, then twelve months of 84px.
-  expect(ACROSS_MIN_PX).toBe(1320);
-  // Plus the card's borders and PAGE's md padding: 1370px, rounded up to whole rem.
+  // 6.25 + 6 + 7.25rem fixed, then twelve months of 5.25rem (84px).
+  expect(ACROSS_MIN_REM).toBe(82.5);
+  // Plus the card's borders and PAGE's md padding: 85.625rem, rounded up to whole rem.
   expect(WIDE_TIER_REM).toBe(86);
   expect(WIDE_TIER_QUERY).toBe("(min-width: 1440px)");
   show();
   // Narrower than that, the wrapper scrolls rather than letting cells spill.
-  expect(table()).toHaveStyle({ minWidth: "1320px" });
+  expect(table().style.minWidth).toBe("82.5rem");
   expect(table().parentElement).toHaveClass("overflow-x-auto");
 });
