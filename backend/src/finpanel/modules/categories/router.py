@@ -22,6 +22,7 @@ def _out(c: Category, used: set[uuid.UUID] | None = None) -> CategoryOut:
         emoji=c.emoji,
         kind=c.kind,
         is_utility=c.is_utility,
+        unit=c.unit,
         sort_order=c.sort_order,
         archived_at=c.archived_at,
         in_use=used is not None and c.id in used,
@@ -77,9 +78,10 @@ async def patch(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> CategoryOut:
-    cat = await service.update_category(
-        db, user.id, category_id, **body.model_dump(exclude_none=True)
-    )
+    fields = body.model_dump(exclude_none=True)
+    if "unit" in body.model_fields_set:
+        fields["unit"] = body.unit
+    cat = await service.update_category(db, user.id, category_id, **fields)
     await db.commit()
     return _out(cat)
 

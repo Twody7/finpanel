@@ -3081,6 +3081,8 @@ export interface components {
        * @default false
        */
       is_utility: boolean;
+      /** Unit */
+      unit?: string | null;
     };
     /** CategoryOut */
     CategoryOut: {
@@ -3097,6 +3099,8 @@ export interface components {
       kind: string;
       /** Is Utility */
       is_utility: boolean;
+      /** Unit */
+      unit: string | null;
       /** Sort Order */
       sort_order: number;
       /** Archived At */
@@ -3117,6 +3121,8 @@ export interface components {
       kind?: ("expense" | "income") | null;
       /** Is Utility */
       is_utility?: boolean | null;
+      /** Unit */
+      unit?: string | null;
     };
     /** ChangeOut */
     ChangeOut: {

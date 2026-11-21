@@ -137,3 +137,101 @@ async def test_an_unused_category_can_be_deleted_and_a_used_one_cannot(
     assert r.status_code == 204
     names = [c["name"] for c in (await logged_in.get("/api/v1/categories")).json()]
     assert "Unused" not in names and "Used" in names
+
+
+async def _make(
+    c: httpx.AsyncClient, h: dict[str, str], name: str = "Power", **extra: object
+) -> dict[str, object]:
+    body = {"name": name, "emoji": "⚡", "kind": "expense", "is_utility": True, **extra}
+    r = await c.post("/api/v1/categories", headers=h, json=body)
+    assert r.status_code == 201, r.text
+    out: dict[str, object] = r.json()
+    return out
+
+
+async def _patch(c: httpx.AsyncClient, h: dict[str, str], id_: object, **body: object):  # type: ignore[no-untyped-def]
+    return await c.patch(f"/api/v1/categories/{id_}", headers=h, json=body)
+
+
+async def test_unit_round_trips_and_trims(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h)
+    assert cat["unit"] is None
+    r = await _patch(logged_in, h, cat["id"], unit="  kWh ")
+    assert r.status_code == 200 and r.json()["unit"] == "kWh"
+    listed = (await logged_in.get("/api/v1/categories")).json()
+    assert next(c for c in listed if c["id"] == cat["id"])["unit"] == "kWh"
+
+
+async def test_unit_on_create_is_trimmed(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    assert (await _make(logged_in, h, unit=" m³ "))["unit"] == "m³"
+
+
+async def test_unit_empty_clears(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h, unit="kWh")
+    for blank in ("", "   "):
+        await _patch(logged_in, h, cat["id"], unit="kWh")
+        r = await _patch(logged_in, h, cat["id"], unit=blank)
+        assert r.json()["unit"] is None
+    await _patch(logged_in, h, cat["id"], unit="kWh")
+    assert (await _patch(logged_in, h, cat["id"], unit=None)).json()["unit"] is None
+
+
+async def test_unit_absent_leaves_it(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h, unit="kWh")
+    r = await _patch(logged_in, h, cat["id"], name="Mains")
+    assert r.json()["unit"] == "kWh" and r.json()["name"] == "Mains"
+
+
+async def test_unit_too_long_or_control_char_refused(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h)
+    for bad in ("x" * 17, "k\nWh"):
+        assert (await _patch(logged_in, h, cat["id"], unit=bad)).status_code == 422
+    r = await logged_in.post(
+        "/api/v1/categories",
+        headers=h,
+        json={"name": "Z", "emoji": "⚡", "unit": "k\tWh"},
+    )
+    assert r.status_code == 422
+
+
+async def test_unit_kept_when_utility_switched_off(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h, unit="kWh")
+    r = await _patch(logged_in, h, cat["id"], is_utility=False)
+    assert r.json()["is_utility"] is False and r.json()["unit"] == "kWh"
+
+
+async def test_income_category_cannot_be_utility(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.post(
+        "/api/v1/categories",
+        headers=h,
+        json={"name": "Pay", "emoji": "💼", "kind": "income", "is_utility": True},
+    )
+    assert r.status_code == 409
+    inc = await logged_in.post(
+        "/api/v1/categories", headers=h, json={"name": "Pay", "emoji": "💼", "kind": "income"}
+    )
+    assert inc.status_code == 201
+    r = await _patch(logged_in, h, inc.json()["id"], is_utility=True)
+    assert r.status_code == 409
+
+
+async def test_kind_change_to_income_refused_while_utility(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h)
+    assert (await _patch(logged_in, h, cat["id"], kind="income")).status_code == 409
+    both = await _patch(logged_in, h, cat["id"], kind="income", is_utility=False)
+    assert both.status_code == 200 and both.json()["kind"] == "income"
+
+
+async def test_unit_accepts_any_text(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    cat = await _make(logged_in, h)
+    for u in ("m³", "bags", "L"):
+        assert (await _patch(logged_in, h, cat["id"], unit=u)).json()["unit"] == u
