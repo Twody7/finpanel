@@ -12,7 +12,7 @@ import type { UtilityMonthOut, UtilityOut } from "./api";
 import { MonthButton } from "./MonthButton";
 import { paidSoFar } from "./month";
 import { DASH, PaidCell } from "./PaidCell";
-import { formatQuantity } from "./quantity";
+import { formatQuantityAt, readingDecimals } from "./quantity";
 import { UsedInput } from "./UsedInput";
 import {
   ACROSS_TABLE,
@@ -92,8 +92,10 @@ export function UtilityTable(props: Props) {
       )}
     </Sensitive>
   );
-  const quantity = (v: string | null) =>
-    v === null ? DASH : formatQuantity(v, locale);
+  // Total and Average at the year's readings' precision (none typed past it).
+  const decimals = readingDecimals(utility.months.map((m) => m.consumption));
+  const figure = (v: string | null) =>
+    v === null ? DASH : formatQuantityAt(v, locale, decimals);
   const amount = (v: string | null, perUnit = false) =>
     v === null ? DASH : money(v, perUnit);
 
@@ -149,8 +151,8 @@ export function UtilityTable(props: Props) {
     perUnit: (m) => amount(m.per_unit, true),
     totals: {
       used: [
-        quantity(utility.total_consumption),
-        quantity(utility.average_consumption),
+        figure(utility.total_consumption),
+        figure(utility.average_consumption),
       ],
       paid: [amount(utility.total_paid), amount(utility.average_paid)],
       perUnit: [null, amount(utility.average_per_unit, true)],

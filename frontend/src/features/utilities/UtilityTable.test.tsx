@@ -85,13 +85,56 @@ test("across: months, Total, Average; Used/Paid/Per unit rows with the unit on a
   // Totals and averages close each row.
   const usedCells = within(rowOf("Used")).getAllByRole("cell");
   expect(usedCells.at(-2)).toHaveTextContent("2,136.5");
-  expect(usedCells.at(-1)).toHaveTextContent("712.1667");
+  // At the readings' precision (one decimal), rounded: never 712.1667.
+  expect(usedCells.at(-1)).toHaveTextContent(/^712\.2$/);
   const paidCells = within(rowOf("Paid")).getAllByRole("cell");
   expect(paidCells.at(-2)).toHaveTextContent("€266.00");
   expect(paidCells.at(-1)).toHaveTextContent("€66.50");
   const perUnitCells = within(rowOf("Per unit")).getAllByRole("cell");
   expect(perUnitCells.at(-2)).toHaveTextContent("");
   expect(perUnitCells.at(-1)).toHaveTextContent("€0.1055");
+});
+
+test("Total and Average consumption at the year's readings' precision, rounded", () => {
+  const months = (readings: Record<string, string>) =>
+    yearMonths(
+      2026,
+      Object.fromEntries(
+        Object.entries(readings).map(([mm, v]) => [
+          mm,
+          { consumption: v, consumption_source: "typed" as const },
+        ]),
+      ),
+    );
+  // Tenths: the average shows one decimal, rounded up, the total keeps its one.
+  show({
+    layout: "down",
+    utility: utilityFixture({
+      months: months({ "01": "240.5000", "02": "251.4000", "03": "246.0000" }),
+      total_consumption: "737.9000",
+      average_consumption: "245.9909",
+    }),
+  });
+  const foot = (label: string) =>
+    within(rowOf(label)).getAllByRole("cell")[0]!.textContent;
+  expect(foot("Total")).toBe("737.9");
+  expect(foot("Average")).toBe("246.0");
+});
+
+test("whole readings give whole totals", () => {
+  show({
+    utility: utilityFixture({
+      months: yearMonths(2026, {
+        "01": { consumption: "312.0000", consumption_source: "typed" },
+        "02": { consumption: "288.0000", consumption_source: "typed" },
+      }),
+      total_consumption: "600.0000",
+      average_consumption: "256.3250",
+    }),
+  });
+  const usedCells = within(rowOf("Used")).getAllByRole("cell");
+  expect(usedCells.at(-2)).toHaveTextContent(/^600$/);
+  expect(usedCells.at(-1)).toHaveTextContent(/^256$/);
 });
 
 test("across: a month's header and cells are centred, under its bar; totals right-aligned", () => {

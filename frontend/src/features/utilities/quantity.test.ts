@@ -1,4 +1,10 @@
-import { formatQuantity, parseQuantity, sameQuantity } from "./quantity";
+import {
+  formatQuantity,
+  formatQuantityAt,
+  parseQuantity,
+  readingDecimals,
+  sameQuantity,
+} from "./quantity";
 
 test("parses comma decimals", () => {
   expect(parseQuantity("12,5", ",")).toEqual({ ok: true, value: "12.5" });
@@ -74,4 +80,20 @@ test("sameQuantity compares decimals as written, not as floats", () => {
   expect(sameQuantity("0", null)).toBe(false);
   expect(sameQuantity("0.1", "0.1000")).toBe(true);
   expect(sameQuantity("0.1", "0.1001")).toBe(false);
+});
+
+test("readingDecimals: the most decimals a reading carries, trailing zeros not counted", () => {
+  expect(readingDecimals([])).toBe(0);
+  expect(readingDecimals([null, "312.0000", "288"])).toBe(0);
+  expect(readingDecimals(["240.5000", null, "251.25"])).toBe(2);
+  expect(readingDecimals(["0.0001"])).toBe(4);
+  expect(readingDecimals(["1.123456"])).toBe(4);
+});
+
+test("formatQuantityAt rounds to the given decimals and keeps them", () => {
+  expect(formatQuantityAt("245.9909", "en-GB", 1)).toBe("246.0");
+  expect(formatQuantityAt("245.9909", "en-GB", 0)).toBe("246");
+  expect(formatQuantityAt("2705.9", "en-GB", 1)).toBe("2,705.9");
+  expect(formatQuantityAt("256.325", "en-GB", 2)).toBe("256.33");
+  expect(formatQuantityAt("1412.5", "pt-PT", 1)).toBe("1412,5");
 });

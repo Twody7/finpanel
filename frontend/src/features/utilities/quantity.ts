@@ -40,6 +40,28 @@ export function parseQuantity(text: string, sep: "," | "."): QuantityParse {
 export const formatQuantity = (value: string, locale: string) =>
   formatUnits(value, locale, { maxDecimals: DECIMALS });
 
+/** The most decimals any of these readings carries ("245.9000" carries one), 0 to 4. */
+export function readingDecimals(values: (string | null)[]): number {
+  return values.reduce((most, v) => {
+    const fraction = v?.split(".")[1]?.replace(/0+$/, "") ?? "";
+    return Math.max(most, Math.min(fraction.length, DECIMALS));
+  }, 0);
+}
+
+/**
+ * A figure worked out from readings (a total, an average) at the readings' own precision,
+ * rounded: a year typed in tenths averages "246.0", never "245.9909".
+ */
+export const formatQuantityAt = (
+  value: string,
+  locale: string,
+  decimals: number,
+) =>
+  new Intl.NumberFormat(locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(value as never);
+
 /** Whether two readings are the same number ("312" and "312.0000"); null is no reading. */
 export const sameQuantity = (a: string | null, b: string | null) =>
   a === null || b === null ? a === b : compare(a, b) === 0;
