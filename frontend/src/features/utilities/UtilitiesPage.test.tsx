@@ -191,6 +191,41 @@ test("a year outside the years goes to the nearest one", async () => {
   await waitFor(() => expect(history.location.search).toContain("year=2026"));
 });
 
+test("with no year in the address, the server's year is shown, not the browser's", async () => {
+  // Half past midnight on 1 January east of UTC: the server is still in 2026.
+  vi.setSystemTime(new Date(2027, 0, 1, 0, 30));
+  const queries: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/utilities", ({ request }) => {
+      const year = new URL(request.url).searchParams.get("year");
+      queries.push(year);
+      if (year === "2027") return problem(422, "unprocessable", "To come");
+      return HttpResponse.json(
+        utilitiesFixture({
+          year: year === null ? 2026 : Number(year),
+          years: [2025, 2026],
+          current_month: "2026-12",
+        }),
+      );
+    }),
+  );
+  const { history } = showAt("/utilities");
+  expect(
+    await screen.findByRole("table", { name: "By month, 2026" }),
+  ).toBeInTheDocument();
+  const group = screen.getByRole("group", { name: "Year" });
+  expect(within(group).getByText("2026")).toBeInTheDocument();
+  expect(
+    within(group).getByRole("button", { name: "Next year" }),
+  ).toBeDisabled();
+  // The first ask names no year; the browser's 2027 is never asked for.
+  expect(queries[0]).toBeNull();
+  expect(queries).not.toContain("2027");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  // The address stays without a year.
+  expect(history.location.search).not.toContain("year=");
+});
+
 test("a utility with no unit shows the info alert with Add a unit and the Paid row only", async () => {
   const bare = utilityFixture({ unit: null });
   serve({ 2026: utilitiesFixture({ utilities: [bare] }) });

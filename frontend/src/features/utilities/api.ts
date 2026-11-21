@@ -26,21 +26,40 @@ export type UtilityImportOut = S["UtilityImportOut"];
 export const utilitiesKeys = {
   all: ["utilities"] as const,
   year: (y: number) => ["utilities", y] as const,
+  /** The year the server is in: asked with no year, for the page with none in its address. */
+  current: ["utilities", "current"] as const,
 };
 
 /**
  * A year of every utility: readings, Paid, Per unit and their comparisons. Stepping years
  * keeps the shown year until the next one arrives, so the page never flashes skeletons.
- * `enabled: false` asks nothing (a year before the first there is).
+ * `enabled: false` asks nothing (a year before the first there is). With no year, the API
+ * answers for the year it is in by its own clock (on 1 January the browser's can be a year
+ * ahead, and a year still to come is refused); the answer is also kept under its year, so
+ * the page moves on to that year's key with its data in hand.
  */
-export const useUtilities = (year: number, opts: { enabled?: boolean } = {}) =>
-  useQuery({
-    queryKey: utilitiesKeys.year(year),
-    queryFn: async () =>
-      unwrap(await api.GET("/utilities", { params: { query: { year } } })),
+export function useUtilities(
+  year: number | undefined,
+  opts: { enabled?: boolean } = {},
+) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey:
+      year === undefined ? utilitiesKeys.current : utilitiesKeys.year(year),
+    queryFn: async () => {
+      const out = unwrap(
+        await api.GET("/utilities", {
+          params: { query: year === undefined ? {} : { year } },
+        }),
+      );
+      if (year === undefined)
+        qc.setQueryData(utilitiesKeys.year(out.year), out);
+      return out;
+    },
     placeholderData: keepPreviousData,
     enabled: opts.enabled ?? true,
   });
+}
 
 export type ReadingVars = {
   categoryId: string;

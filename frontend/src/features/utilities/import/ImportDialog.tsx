@@ -93,7 +93,8 @@ export function ImportDialog({
 
   // The utilities to choose from (they refetch on focus: a unit added in another tab clears
   // its alert), and the months Expenses covers in the year the file holds.
-  const utilitiesQuery = useUtilities(thisYear);
+  // The server's own year: the browser's can be a year ahead on 1 January.
+  const utilitiesQuery = useUtilities(undefined);
   const utilities = useMemo(
     () => utilitiesQuery.data?.utilities ?? [],
     [utilitiesQuery.data],

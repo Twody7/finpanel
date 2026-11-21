@@ -50,19 +50,27 @@ export function UtilitiesPage() {
       ? "split"
       : "narrow";
 
-  // The years the last answer named. Before any, every year up to this one is asked for
-  // as it is; after, a year outside them moves to the nearest.
+  // The years the last answer named; the last is the server's own year. Before any, a year
+  // in the address up to this one is asked for as it is, and no year asks for the server's
+  // (the browser's clock can be a year ahead on 1 January); after, a year outside them
+  // moves to the nearest.
   const [years, setYears] = useState<number[]>();
   const thisYear = new Date().getFullYear();
-  const wanted = Math.min(search.year ?? thisYear, years?.at(-1) ?? thisYear);
-  const year = years ? Math.max(wanted, years[0]!) : wanted;
+  const wanted =
+    search.year === undefined
+      ? years?.at(-1)
+      : Math.min(search.year, years?.at(-1) ?? thisYear);
+  const year =
+    wanted !== undefined && years ? Math.max(wanted, years[0]!) : wanted;
   const query = useUtilities(year);
   const data = query.data;
   useEffect(() => {
     if (data) setYears(data.years);
   }, [data]);
   // Which months Expenses covers: a month it covers with nothing categorised says so.
-  const expensesYear = useYear(data?.year ?? year);
+  const expensesYear = useYear(data?.year ?? year ?? 0, {
+    enabled: (data?.year ?? year) !== undefined,
+  });
   const covered = useMemo(
     () =>
       new Set(
@@ -76,7 +84,7 @@ export function UtilitiesPage() {
   // The year before the one shown, for the chart's ticks (the same cache, no new endpoint).
   // Never a year before the first there is; and only an answer for exactly that year counts,
   // so a placeholder from another year never draws the wrong ticks.
-  const shownYear = data?.year ?? year;
+  const shownYear = data?.year ?? year ?? 0;
   const lastYear = useUtilities(shownYear - 1, {
     enabled: !!data && shownYear - 1 >= (data.years[0] ?? shownYear),
   });
@@ -295,9 +303,9 @@ export function UtilitiesPage() {
       title={t("utilities.title")}
       actions={
         <YearSwitcher
-          year={year}
-          min={data.years[0] ?? year}
-          max={data.years.at(-1) ?? year}
+          year={year ?? data.year}
+          min={data.years[0] ?? data.year}
+          max={data.years.at(-1) ?? data.year}
           onChange={goYear}
         />
       }

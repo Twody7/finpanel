@@ -115,11 +115,12 @@ export const useSummary = (month: string, enabled = true) =>
       ),
   });
 
-export const useYear = (year: number) =>
+export const useYear = (year: number, opts: { enabled?: boolean } = {}) =>
   useQuery({
     queryKey: expensesKeys.year(year),
     queryFn: async () =>
       unwrap(await api.GET("/expenses/year", { params: { query: { year } } })),
+    enabled: opts.enabled ?? true,
   });
 
 export const useRules = () =>
