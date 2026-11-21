@@ -239,8 +239,11 @@ test("the kind says what money against it counts as, as visible text and on each
   const hint =
     "Expense: money in counts as a refund. Income: money out counts as a reversal.";
   expect(screen.getByText(hint)).toBeInTheDocument();
+  // A utility's select adds why Income is off (tested below).
   for (const select of screen.getAllByRole("combobox", { name: "Kind" }))
-    expect(select).toHaveAccessibleDescription(hint);
+    expect(select).toHaveAccessibleDescription(
+      expect.stringMatching(new RegExp(`^${hint.replace(/\./g, "\\.")}`)),
+    );
 });
 
 const withUnit = (unit: string | null) => [
@@ -341,10 +344,46 @@ test("Income is disabled in Kind while Utility is on", () => {
         "Kind",
       ),
     ).getByRole("option", { name: /^Income/ });
+  const locked =
+    "A utility is always an expense: switch Utility off to make it income.";
+  // The label stays "Income", so the Kind column keeps its width when Utility flips.
   expect(opt("Water")).toBeDisabled();
-  expect(opt("Water")).toHaveTextContent("Income (switch Utility off first)");
+  expect(opt("Water")).toHaveTextContent(/^Income$/);
+  expect(opt("Water")).toHaveAttribute("title", locked);
   expect(opt("Rent")).toBeEnabled();
   expect(opt("Rent")).toHaveTextContent(/^Income$/);
+  expect(opt("Rent")).not.toHaveAttribute("title");
+  // Why, under the list, and in the locked select's description only.
+  expect(screen.getByText(locked)).toBeInTheDocument();
+  const kind = (name: string) =>
+    within(screen.getByDisplayValue(name).closest("tr")!).getByLabelText(
+      "Kind",
+    );
+  expect(kind("Water")).toHaveAccessibleDescription(
+    `Expense: money in counts as a refund. Income: money out counts as a reversal. ${locked}`,
+  );
+  expect(kind("Rent")).toHaveAccessibleDescription(
+    "Expense: money in counts as a refund. Income: money out counts as a reversal.",
+  );
+});
+
+test("no utility row, no line about utilities under the list", () => {
+  render(
+    <TestProviders>
+      <CategoryEditor
+        categories={cats.filter((c) => !c.is_utility)}
+        onUpdate={vi.fn()}
+        onReorder={vi.fn()}
+        onArchive={vi.fn()}
+        onRestore={vi.fn()}
+        onCreate={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  expect(
+    screen.getAllByRole("combobox", { name: "Kind" }).length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText(/A utility is always an expense/)).toBeNull();
 });
 
 test("the unit input keeps focus and its value after Enter saves it", async () => {

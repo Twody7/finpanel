@@ -99,6 +99,7 @@ export function CategoryEditor({
   const { t } = useTranslation();
   const listId = useId();
   const kindHintId = useId();
+  const kindLockedId = useId();
   const unitHintId = useId();
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<Category | null>(null);
@@ -110,6 +111,7 @@ export function CategoryEditor({
   });
   const active = categories.filter((c) => c.archived_at === null);
   const archived = categories.filter((c) => c.archived_at !== null);
+  const anyLocked = active.some(incomeLocked);
   const ids = active.map((c) => c.id);
 
   // Pointer drag for the mouse; Space/Enter + arrow keys on the handle for the keyboard.
@@ -259,6 +261,7 @@ export function CategoryEditor({
                       key={c.id}
                       category={c}
                       kindHintId={kindHintId}
+                      kindLockedId={kindLockedId}
                       unitHintId={unitHintId}
                       focusUnit={c.id === focusUnitId}
                       onUpdate={onUpdate}
@@ -277,6 +280,9 @@ export function CategoryEditor({
               here), and how to reorder: visible text, not only the handle's tooltip. */}
           <div className="flex flex-col gap-1 text-xs text-text-muted">
             <p id={kindHintId}>{t("categories.kindHint")}</p>
+            {anyLocked && (
+              <p id={kindLockedId}>{t("categories.kindIncomeLocked")}</p>
+            )}
             <p id={unitHintId}>{t("categories.unitHint")}</p>
             <p>{t("categories.dragHint")}</p>
           </div>
@@ -338,9 +344,13 @@ export function CategoryEditor({
   );
 }
 
+/** A utility is an expense: its Kind can't be turned to income while Utility is on. */
+const incomeLocked = (c: Category) => c.kind === "expense" && c.is_utility;
+
 function SortableRow({
   category: c,
   kindHintId,
+  kindLockedId,
   unitHintId,
   focusUnit = false,
   onUpdate,
@@ -352,6 +362,7 @@ function SortableRow({
 }: {
   category: Category;
   kindHintId: string;
+  kindLockedId: string;
   unitHintId: string;
   focusUnit?: boolean;
   selected?: boolean;
@@ -451,7 +462,9 @@ function SortableRow({
         <div className="relative w-fit">
           <select
             aria-label={t("categories.kind")}
-            aria-describedby={kindHintId}
+            aria-describedby={
+              incomeLocked(c) ? `${kindHintId} ${kindLockedId}` : kindHintId
+            }
             value={c.kind}
             onChange={(e) =>
               onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
@@ -462,14 +475,16 @@ function SortableRow({
           >
             <option value="expense">{t("categories.expense")}</option>
             {/* A utility is an expense: the server refuses the change; this keeps the
-                person from meeting it. */}
+                person from meeting it. The label stays "Income", so the column keeps its
+                width when Utility flips; why it is off is under the list and in a title. */}
             <option
               value="income"
-              disabled={c.kind === "expense" && c.is_utility}
+              disabled={incomeLocked(c)}
+              title={
+                incomeLocked(c) ? t("categories.kindIncomeLocked") : undefined
+              }
             >
-              {c.kind === "expense" && c.is_utility
-                ? t("categories.kindIncomeLocked")
-                : t("categories.income")}
+              {t("categories.income")}
             </option>
           </select>
           <SelectChevron />
