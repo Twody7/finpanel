@@ -199,6 +199,7 @@ function UtilityReview({
       {coveredPaid.length > 0 && (
         <p className="text-xs text-text-muted">
           {t("utilities.import.coveredNote", {
+            count: coveredPaid.length,
             months: monthRuns(coveredPaid, short),
           })}
         </p>

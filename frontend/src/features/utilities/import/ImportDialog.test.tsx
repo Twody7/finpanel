@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -20,6 +21,7 @@ import {
 import { validateUtilitiesSearch } from "../search";
 import { UtilitiesPage } from "../UtilitiesPage";
 import { ImportDialog } from "./ImportDialog";
+import { ReviewStep } from "./ReviewStep";
 import type { Preview } from "./importState";
 
 // Invented utilities, sheets and figures only.
@@ -365,10 +367,95 @@ test("Review lists only new or changed values, warns about typed readings it rep
   ).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Jan are in Expenses: its amounts show, the sheet's are kept aside.",
+      // One month: singular.
+      "Jan is in Expenses: its amount shows, the sheet's is kept aside.",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+});
+
+test("Import sends exactly what Review showed, even when the utilities change in between", async () => {
+  const change: Change = {
+    category_id: POWER.category_id,
+    month: "2026-01",
+    field: "consumption",
+    old: null,
+    new: "300.0000",
+    replaces_typed: false,
+  };
+  const { commits } = serve({ preview: ONE_SHEET, changes: [change] });
+  const onDone = vi.fn();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <ImportDialog onClose={vi.fn()} onDone={onDone} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("table", { name: "⚡ Power" });
+  const reviewed = commits[0]!;
+  expect(reviewed).toMatchObject({ dry_run: true });
+
+  // Between Review and Import, Power loses its unit elsewhere and the list refetches:
+  // rebuilt from it now, the body would drop Power's readings.
+  let refetched = false;
+  server.use(
+    http.get("/api/v1/utilities", () => {
+      refetched = true;
+      return HttpResponse.json(
+        utilitiesFixture({
+          utilities: [{ ...POWER, unit: null }, WATER],
+        }),
+      );
+    }),
+  );
+  await act(() => queryClient.invalidateQueries());
+  await waitFor(() => expect(refetched).toBe(true));
+
+  await user.click(screen.getByRole("button", { name: "Import" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(commits).toHaveLength(2);
+  expect(commits[1]).toEqual({ ...reviewed, dry_run: false });
+  expect(commits[1]).toMatchObject({
+    sheets: [{ consumption: { "1": "300.0000", "2": "260.0000" } }],
+  });
+});
+
+test("the note on months in Expenses names several months in the plural", () => {
+  const paid = (month: string) => ({
+    category_id: POWER.category_id,
+    month,
+    field: "paid" as const,
+    old: null,
+    new: "55.0000",
+    replaces_typed: false,
+  });
+  render(
+    <TestProviders>
+      <ReviewStep
+        review={{
+          year: 2026,
+          written: 3,
+          changes: [paid("2026-01"), paid("2026-02"), paid("2026-04")],
+        }}
+        utilities={[POWER, WATER]}
+        order={[POWER.category_id]}
+        covered={new Set(["2026-01", "2026-02", "2026-04"])}
+        currency="EUR"
+      />
+    </TestProviders>,
+  );
+  expect(
+    screen.getByText(
+      / are in Expenses: its amounts show, the sheet's are kept aside\.$/,
+    ),
+  ).toHaveTextContent(/^Jan.*Apr are in Expenses/);
 });
 
 test('"Nothing new in this file" disables Import', async () => {

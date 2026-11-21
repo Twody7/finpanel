@@ -31,6 +31,7 @@ import {
   sheetChoice,
   toCommit,
   type Choices,
+  type ImportIn,
   type ImportOut,
   type Preview,
   type SheetChoice,
@@ -74,6 +75,9 @@ export function ImportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<ImportOut | null>(null);
+  // The dry run's request: Import sends exactly it, so what is written is what Review showed,
+  // whatever has refetched since.
+  const [reviewed, setReviewed] = useState<ImportIn | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   // Bumped after a refused or failed file: a fresh input, so the same file can be chosen
@@ -157,6 +161,7 @@ export function ImportDialog({
 
   async function onFile(f: File) {
     setReview(null);
+    setReviewed(null);
     setCommitError(null);
     if (f.size > MAX_IMPORT_BYTES) {
       setFile(null);
@@ -195,13 +200,6 @@ export function ImportDialog({
     (step === 1 && !sheetsReady) ||
     (step === 2 && (!review || review.changes.length === 0));
 
-  const body = (dryRun: boolean) => ({
-    file_name: file?.name ?? "",
-    year,
-    sheets: preview ? toCommit(preview, choices, utilities) : [],
-    dry_run: dryRun,
-  });
-
   async function onNext() {
     setCommitError(null);
     if (step === 0) {
@@ -209,18 +207,26 @@ export function ImportDialog({
       return;
     }
     if (!preview || !file) return;
-    const sent = body(step === 1);
     try {
       if (step === 1) {
+        const dryRun: ImportIn = {
+          file_name: file.name,
+          year,
+          sheets: toCommit(preview, choices, utilities),
+          dry_run: true,
+        };
         // Nothing with a value to write is nothing new; the API isn't asked.
         setReview(
-          sent.sheets.length
-            ? await commit.mutateAsync(sent)
+          dryRun.sheets.length
+            ? await commit.mutateAsync(dryRun)
             : { year, written: 0, changes: [] },
         );
+        setReviewed(dryRun);
         setStep(2);
         return;
       }
+      if (!reviewed) return;
+      const sent: ImportIn = { ...reviewed, dry_run: false };
       const out = await commit.mutateAsync(sent);
       const written = new Set(out.changes.map((c) => c.category_id));
       const ids = sent.sheets
@@ -233,10 +239,13 @@ export function ImportDialog({
           months: t("utilities.import.monthCount", {
             count: new Set(out.changes.map((c) => c.month)).size,
           }),
-          file: file.name,
+          file: sent.file_name,
         }),
       });
-      onDone(year, ids.length ? ids : sent.sheets.map((s) => s.category_id));
+      onDone(
+        sent.year,
+        ids.length ? ids : sent.sheets.map((s) => s.category_id),
+      );
     } catch (e) {
       setCommitError(errorMessage(e, t));
     }
@@ -339,13 +348,11 @@ export function ImportDialog({
             }
           />
         )}
-        {step === 2 && review && preview && (
+        {step === 2 && review && reviewed && (
           <ReviewStep
             review={review}
             utilities={utilities}
-            order={toCommit(preview, choices, utilities).map(
-              (s) => s.category_id,
-            )}
+            order={reviewed.sheets.map((s) => s.category_id)}
             covered={covered}
             currency={currency}
           />
@@ -369,7 +376,10 @@ export function ImportDialog({
               setCommitError(null);
               if (step === 0) onClose();
               else {
-                if (step === 2) setReview(null);
+                if (step === 2) {
+                  setReview(null);
+                  setReviewed(null);
+                }
                 setError(null);
                 setStep(step - 1);
               }
