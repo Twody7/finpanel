@@ -1,7 +1,7 @@
 import { add, sum } from "@/shared/decimal";
 import type { ImportIn, ImportPreview } from "../api";
 
-type Sheet = ImportPreview["sheets"][number];
+export type Sheet = ImportPreview["sheets"][number];
 /** A category id, "skip", or "" while the row is still undecided. */
 export type LineChoice = string;
 export type SheetChoice = {
@@ -32,6 +32,22 @@ export function initialSheetChoice(s: Sheet): SheetChoice {
 const cellIn = (l: Sheet["lines"][number], index: number) =>
   String(index) in l.values || String(index) in l.texts;
 
+/**
+ * The part of a sheet's choice the grid reads: which month each column was given. Another
+ * import (Utilities) keeps its own rows' choice and passes `included` alongside.
+ */
+export type ColumnChoice = {
+  monthOverrides: Record<number, number | null>;
+  mapping?: Record<string, LineChoice>;
+};
+/** Whether a row is brought in, by its label. */
+export type LineIncluded = (label: string) => boolean;
+/** Expenses' rule: a row is brought in unless it is skipped. */
+const mapped =
+  (choice: ColumnChoice): LineIncluded =>
+  (label) =>
+    choice.mapping?.[label] !== "skip";
+
 /** Columns with anything in them: a column that is empty all the way down is never shown. */
 export const visibleHeaders = (s: Sheet) =>
   s.headers.filter((h) => s.lines.some((l) => cellIn(l, h.index)));
@@ -40,20 +56,27 @@ export const visibleHeaders = (s: Sheet) =>
  * A column holding an amount in a row being imported: it needs a month, or a Skip. A number
  * only in unticked rows (a year in a title row, say) asks for nothing.
  */
-export const hasNumbers = (s: Sheet, choice: SheetChoice, index: number) =>
-  s.lines.some(
-    (l) => lineIncluded(choice, l.label) && String(index) in l.values,
-  );
+export const hasNumbers = (
+  s: Sheet,
+  choice: ColumnChoice,
+  index: number,
+  included: LineIncluded = mapped(choice),
+) => s.lines.some((l) => included(l.label) && String(index) in l.values);
 
 /** The month a column was given; Skip, or no choice yet, is null. */
-export const monthFor = (choice: SheetChoice, index: number): number | null =>
+export const monthFor = (choice: ColumnChoice, index: number): number | null =>
   choice.monthOverrides[index] ?? null;
 
 /** Columns of amounts still waiting for a month or a Skip. Text-only columns count as Skip. */
-export const unsetColumns = (s: Sheet, choice: SheetChoice) =>
+export const unsetColumns = (
+  s: Sheet,
+  choice: ColumnChoice,
+  included: LineIncluded = mapped(choice),
+) =>
   visibleHeaders(s).filter(
     (h) =>
-      hasNumbers(s, choice, h.index) && !(h.index in choice.monthOverrides),
+      hasNumbers(s, choice, h.index, included) &&
+      !(h.index in choice.monthOverrides),
   );
 
 /**
@@ -65,8 +88,9 @@ export const unsetColumns = (s: Sheet, choice: SheetChoice) =>
  */
 export function fillPlan(
   s: Sheet,
-  choice: SheetChoice,
+  choice: ColumnChoice,
   from: number,
+  included: LineIncluded = mapped(choice),
 ): [number, number][] {
   const start = monthFor(choice, from);
   if (start === null) return [];
@@ -78,7 +102,7 @@ export function fillPlan(
   let month = start;
   for (const h of after) {
     if (
-      !hasNumbers(s, choice, h.index) ||
+      !hasNumbers(s, choice, h.index, included) ||
       h.index in choice.monthOverrides ||
       used.size + plan.length >= 12
     )
@@ -88,6 +112,19 @@ export function fillPlan(
     plan.push([h.index, month]);
   }
   return plan;
+}
+
+/** Months more than one column of a sheet was given, in order. Summing them would double the figure. */
+export function columnDuplicates(s: Sheet, choice: ColumnChoice): number[] {
+  const seen = new Set<number>();
+  const dupes = new Set<number>();
+  for (const h of s.headers) {
+    const month = monthFor(choice, h.index);
+    if (month === null) continue;
+    if (seen.has(month)) dupes.add(month);
+    seen.add(month);
+  }
+  return [...dupes].sort((a, b) => a - b);
 }
 
 /** A row is imported unless it is skipped. */
@@ -105,22 +142,13 @@ export function initialChoices(p: ImportPreview): Choices {
 }
 
 /** Months that more than one column of an included sheet was given. Summing them would double the figure. */
-export function duplicateMonths(p: ImportPreview, c: Choices) {
-  return includedSheets(p, c).flatMap((s) => {
-    const choice = sheetChoice(c, s.name);
-    const byMonth = new Map<number, number>();
-    const dupes = new Set<number>();
-    for (const h of s.headers) {
-      const month = monthFor(choice, h.index);
-      if (month === null) continue;
-      if (byMonth.has(month)) dupes.add(month);
-      byMonth.set(month, h.index);
-    }
-    return [...dupes]
-      .sort((a, b) => a - b)
-      .map((month) => ({ sheet: s.name, month }));
-  });
-}
+export const duplicateMonths = (p: ImportPreview, c: Choices) =>
+  includedSheets(p, c).flatMap((s) =>
+    columnDuplicates(s, sheetChoice(c, s.name)).map((month) => ({
+      sheet: s.name,
+      month,
+    })),
+  );
 
 const NONE: SheetChoice = { include: false, monthOverrides: {}, mapping: {} };
 export const sheetChoice = (c: Choices, sheet: string): SheetChoice =>
