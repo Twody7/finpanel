@@ -38,7 +38,7 @@ A Paid from Expenses links to exactly the entries it adds up. **Per unit** is Pa
 If you already keep a workbook per year, **Import** in the table's header brings it in. It reads the same files as the [spreadsheet import](../../README.md#spreadsheet-import) in Expenses (xlsx or csv, up to 5 MB).
 
 1. Upload the file and say which year it holds: this year or last year. One year per file.
-2. For each sheet, choose the utility it is, or skip it, then which row is **Used** and which is **Paid** (either can be left out).
+2. For each utility, choose the sheet that holds it, or **Not in this file**, then which row is **Used** and which is **Paid** (either can be left out). Two utilities can share a sheet.
 3. Match its columns to months. Leave the Average and Total columns unmatched.
 4. Review what will be written. It names the readings you typed that the import would replace.
 
