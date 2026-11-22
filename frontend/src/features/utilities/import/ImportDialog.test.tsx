@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { year as expensesYear } from "@/features/expenses/fixtures";
 import { TestProviders } from "@/test/providers";
-import { http, HttpResponse, server } from "@/test/server";
+import { http, HttpResponse, problem, server } from "@/test/server";
 import type { UtilitiesOut } from "../api";
 import {
   HEATING_ID,
@@ -893,4 +893,89 @@ test("Import closes, toasts, and moves the page to the imported year and utility
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Import" })).toHaveFocus(),
   );
+});
+
+/** Power with no unit until a PATCH gives it one; the PATCH bodies, in order. */
+function serveUnitless(answer?: () => Response) {
+  let unit: string | null = null;
+  const patches: unknown[] = [];
+  server.use(
+    http.get("/api/v1/utilities", () =>
+      HttpResponse.json(
+        utilitiesFixture({ utilities: [{ ...POWER, unit }, WATER] }),
+      ),
+    ),
+    http.patch("/api/v1/categories/:id", async ({ request }) => {
+      const body = (await request.json()) as { unit: string };
+      patches.push(body);
+      if (answer) return answer();
+      unit = body.unit;
+      return HttpResponse.json({ id: POWER.category_id, unit });
+    }),
+  );
+  return patches;
+}
+
+test("a utility with no unit takes one in the import, keeping the setup", async () => {
+  serve();
+  const patches = serveUnitless();
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+
+  const power = group("⚡ Power");
+  expect(
+    within(power).getByText(
+      "Power has no unit, so its Used row can't come in. Add one here, or set that row to —.",
+    ),
+  ).toBeInTheDocument();
+  // No way out of the dialog: the unit is typed here.
+  expect(within(power).queryByRole("link")).not.toBeInTheDocument();
+  const field = within(power).getByRole("textbox", { name: "Unit for Power" });
+  const save = within(power).getByRole("button", { name: "Save unit" });
+  expect(save).toBeDisabled();
+  await user.type(field, "  ");
+  expect(save).toBeDisabled();
+
+  await user.type(field, "kWh {Enter}");
+  await waitFor(() => expect(patches).toEqual([{ unit: "kWh" }]));
+  await waitFor(() =>
+    expect(
+      within(power).queryByRole("textbox", { name: "Unit for Power" }),
+    ).not.toBeInTheDocument(),
+  );
+  // Back where the person was working, with every choice as it was.
+  const usedRow = screen.getByRole("combobox", { name: "Use row kWh as" });
+  expect(usedRow).toHaveFocus();
+  expect(usedRow).toHaveValue("used");
+  expect(screen.getByRole("combobox", { name: "Use row Bill as" })).toHaveValue(
+    "paid",
+  );
+  expect(sheetSelect("💧 Water")).toHaveValue(":none");
+  expect(
+    screen.getByText(
+      "Unit saved for Power: kWh. Its Used row can now come in.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+});
+
+test("a unit the server refuses says so in place and keeps what was typed", async () => {
+  serve();
+  serveUnitless(() => problem(422, "unprocessable", "That unit is too long"));
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await choosePowerSheet(user);
+
+  const power = group("⚡ Power");
+  const field = within(power).getByRole("textbox", { name: "Unit for Power" });
+  await user.type(field, "kWh");
+  await user.click(within(power).getByRole("button", { name: "Save unit" }));
+  expect(await within(power).findByRole("alert")).toHaveTextContent(
+    "That unit is too long",
+  );
+  expect(field).toHaveValue("kWh");
+  expect(field).toHaveFocus();
 });

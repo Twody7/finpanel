@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import {
@@ -11,9 +11,12 @@ import {
 } from "@/features/expenses/import/GridStep";
 import { unsetColumns } from "@/features/expenses/import/wizardState";
 import { displayLocale } from "@/shared/format";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
+import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
-import type { UtilityOut } from "../api";
+import { useSaveUnit, type UtilityOut } from "../api";
 import {
   columnChoice,
   NOT_IN_FILE,
@@ -267,26 +270,39 @@ export function SheetsStep({
                         }
                         tone={p.tone}
                         className="max-w-prose"
-                        action={
-                          p.kind === "noUnit" ? (
-                            // A new tab, so the import isn't lost; the utilities refetch on
-                            // focus, and the alert clears by itself.
-                            <a
-                              href={`/admin/categories?category=${encodeURIComponent(id)}`}
-                              target="_blank"
-                              rel="noopener"
-                              className="link"
-                            >
-                              {t("utilities.import.addUnit")}
-                              <span className="sr-only">
-                                {" "}
-                                {t("common.newTab")}
-                              </span>
-                            </a>
-                          ) : undefined
-                        }
                       >
-                        {alertFor(p)}
+                        {p.kind === "noUnit" ? (
+                          <>
+                            <p id={`${ids.heading}-no-unit`}>{alertFor(p)}</p>
+                            {/* Typed here, never in Admin: leaving the dialog loses nothing,
+                                but a second tab looks like the setup was lost. */}
+                            <UnitForm
+                              categoryId={id}
+                              name={u.name}
+                              describedBy={`${ids.heading}-no-unit`}
+                              onSaved={(unit) => {
+                                const group = document
+                                  .getElementById(ids.heading)
+                                  ?.closest<HTMLElement>('[role="group"]');
+                                const usedRow = [
+                                  ...(group?.querySelectorAll("select") ?? []),
+                                ].find((el) => el.value === "used");
+                                (
+                                  usedRow ??
+                                  document.getElementById(ids.heading)
+                                )?.focus();
+                                setAnnounced(
+                                  t("utilities.import.unitSaved", {
+                                    name: u.name,
+                                    unit,
+                                  }),
+                                );
+                              }}
+                            />
+                          </>
+                        ) : (
+                          alertFor(p)
+                        )}
                       </Alert>
                     ))}
                   <CellAlerts sheet={s} />
@@ -408,5 +424,78 @@ export function ToFinish({
         </span>
       ))}
     </p>
+  );
+}
+
+/**
+ * A unit for a utility that has none, saved to its category as Admin would. Enter saves; a
+ * blank one can't be sent. A refusal says so here, keeping what was typed and the focus.
+ */
+function UnitForm({
+  categoryId,
+  name,
+  describedBy,
+  onSaved,
+}: {
+  categoryId: string;
+  name: string;
+  describedBy: string;
+  onSaved: (unit: string) => void;
+}) {
+  const { t } = useTranslation();
+  const save = useSaveUnit();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const unit = value.trim();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    // Enter here is this form's, never the dialog's Next.
+    e.stopPropagation();
+    if (!unit || save.isPending) return;
+    setError(null);
+    save.mutate(
+      { id: categoryId, unit },
+      {
+        onSuccess: () => onSaved(unit),
+        onError: (err) => {
+          setError(errorMessage(err, t));
+          field.current?.focus();
+        },
+      },
+    );
+  };
+  return (
+    <form onSubmit={submit} className="mt-1 flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          ref={field}
+          hideLabel
+          label={t("utilities.import.unitFor", { name })}
+          aria-describedby={describedBy}
+          placeholder={t("categories.unitPlaceholder")}
+          autoComplete="off"
+          maxLength={16}
+          value={value}
+          readOnly={save.isPending}
+          onChange={(e) => setValue(e.target.value)}
+          className="min-w-32 flex-1 sm:max-w-40"
+        />
+        <Button
+          type="submit"
+          variant="secondary"
+          size="sm"
+          disabled={!unit}
+          loading={save.isPending}
+        >
+          {t("utilities.import.saveUnit")}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

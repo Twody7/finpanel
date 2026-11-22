@@ -128,3 +128,26 @@ export function useImportCommit() {
     },
   });
 }
+
+/**
+ * Gives a utility its unit from inside the import (its category's unit, as Admin sets it),
+ * so the person never leaves the dialog. The utilities and categories refetch with it.
+ */
+export function useSaveUnit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, unit }: { id: string; unit: string }) =>
+      unwrap(
+        await api.PATCH("/categories/{category_id}", {
+          params: { path: { category_id: id } },
+          body: { unit },
+        }),
+      ),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: utilitiesKeys.all }),
+        qc.invalidateQueries({ queryKey: ["categories"] }),
+      ]);
+    },
+  });
+}

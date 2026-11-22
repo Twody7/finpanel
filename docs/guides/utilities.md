@@ -42,4 +42,4 @@ If you already keep a workbook per year, **Import** in the table's header brings
 3. Match its columns to months. Leave the Average and Total columns unmatched.
 4. Review what will be written. It names the readings you typed that the import would replace.
 
-An empty cell never clears anything, so a wrong value is removed by clearing it on the page. Importing a corrected file again overwrites the same months. A utility needs a unit before its Used row can come in.
+An empty cell never clears anything, so a wrong value is removed by clearing it on the page. Importing a corrected file again overwrites the same months. A utility needs a unit before its Used row can come in: if it has none, the import asks for it in place.
