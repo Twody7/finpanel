@@ -143,16 +143,29 @@ function UtilityReview({
         </p>
       )}
       <div className="overflow-x-auto">
-        <table aria-labelledby={headingId} className="w-full max-w-2xl text-sm">
+        {/* One fixed set of columns for every utility's table, so Used and Paid end at
+            the same place in each, whatever a cell holds (a "Typed" line widens none). */}
+        <table
+          aria-labelledby={headingId}
+          className="w-full min-w-[20rem] max-w-2xl table-fixed text-sm"
+        >
+          <colgroup>
+            <col className="w-[28%]" />
+            <col className="w-[36%]" />
+            <col className="w-[36%]" />
+          </colgroup>
           <thead>
             <tr>
               <th scope="col" className={`${TH} text-left`}>
                 {t("utilities.table.month")}
               </th>
-              {showUsed && (
+              {showUsed ? (
                 <th scope="col" className={`${TH} text-right`}>
                   {t("utilities.table.used")}
                 </th>
+              ) : (
+                // Its column is kept, empty, so Paid stays where the other tables have it.
+                <td className={TH} />
               )}
               <th scope="col" className={`${TH} text-right`}>
                 {t("utilities.table.paid")}
@@ -172,7 +185,7 @@ function UtilityReview({
                   >
                     {short(m)} {m.slice(0, 4)}
                   </th>
-                  {showUsed && (
+                  {showUsed ? (
                     <td className={`${TD} text-right tabular-nums`}>
                       {used && (
                         <Value
@@ -186,6 +199,8 @@ function UtilityReview({
                         />
                       )}
                     </td>
+                  ) : (
+                    <td className={TD} />
                   )}
                   <td className={`${TD} text-right tabular-nums`}>
                     {paid && (
@@ -256,13 +271,13 @@ function Value({
   return (
     <div className="flex flex-col items-end gap-0.5">
       <span
-        className={`inline-flex items-center gap-1.5 ${muted ? "text-text-muted" : "text-text"}`}
+        className={`inline-flex flex-wrap items-center justify-end gap-1.5 ${muted ? "text-text-muted" : "text-text"}`}
       >
         {mark}
         <span>{value}</span>
       </span>
       {old !== null && (
-        <span className="inline-flex items-center gap-1.5 text-xs text-text-muted">
+        <span className="inline-flex flex-wrap items-center justify-end gap-1.5 text-xs text-text-muted">
           {change.replaces_typed && (
             <Badge tone="warning">{t("utilities.import.typed")}</Badge>
           )}

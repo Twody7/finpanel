@@ -15,7 +15,7 @@ import { formatQuantity, parseQuantity, sameQuantity } from "./quantity";
 
 /** The compact outlined box (UX §3.3): always outlined, since an empty one is the invitation. */
 const BOX =
-  "min-h-8 w-full rounded-md border border-input bg-surface px-2 text-right text-sm tabular-nums text-text transition-colors hover:border-text-muted focus-visible:border-primary aria-[invalid=true]:border-danger [@media(pointer:coarse)]:min-h-10";
+  "min-h-8 w-full rounded-md border border-input bg-surface px-2 text-sm tabular-nums text-text transition-colors hover:border-text-muted focus-visible:border-primary aria-[invalid=true]:border-danger [@media(pointer:coarse)]:min-h-10";
 
 /**
  * One month's reading, typed (UX §3.3). It commits on blur and on Enter, only when the value
@@ -158,7 +158,8 @@ export function UsedInput({
         onBlur={commit}
         onKeyDown={onKeyDown}
         onAnimationEnd={() => setFlash(false)}
-        className={`${BOX} ${flash ? "motion-safe:animate-value-flash" : ""}`}
+        // Across, centred like Paid and Per unit under it; down, right-aligned down the column.
+        className={`${BOX} ${layout === "down" ? "text-right" : "text-center"} ${flash ? "motion-safe:animate-value-flash" : ""}`}
       />
       {saving > 0 && (
         <Loader2

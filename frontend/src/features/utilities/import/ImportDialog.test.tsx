@@ -979,3 +979,45 @@ test("a unit the server refuses says so in place and keeps what was typed", asyn
   expect(field).toHaveValue("kWh");
   expect(field).toHaveFocus();
 });
+
+test("each utility's table on Review has the same columns, so figures line up", () => {
+  const change = (category_id: string, field: "consumption" | "paid") => ({
+    category_id,
+    month: "2026-01",
+    field,
+    old: null,
+    new: "12.0000",
+    replaces_typed: false,
+  });
+  render(
+    <TestProviders>
+      <ReviewStep
+        review={{
+          year: 2026,
+          written: 3,
+          changes: [
+            change(POWER.category_id, "consumption"),
+            change(POWER.category_id, "paid"),
+            change(WATER.category_id, "paid"),
+          ],
+        }}
+        utilities={[POWER, WATER]}
+        order={[POWER.category_id, WATER.category_id]}
+        covered={new Set()}
+        currency="EUR"
+      />
+    </TestProviders>,
+  );
+  // jsdom has no layout: what it can hold is that every table is fixed-layout with the same
+  // column widths, Used's column kept even where it is empty, so Paid ends at one edge.
+  const widths = screen
+    .getAllByRole("table")
+    .map((table) => [
+      table.className.includes("table-fixed"),
+      ...[...table.querySelectorAll("col")].map((c) => c.className),
+    ]);
+  expect(widths).toHaveLength(2);
+  expect(widths[0]![0]).toBe(true);
+  expect(widths[0]!.length).toBeGreaterThan(2);
+  expect(widths[1]).toEqual(widths[0]);
+});

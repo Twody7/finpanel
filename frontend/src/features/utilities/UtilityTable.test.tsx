@@ -144,6 +144,13 @@ test("across: a month's header and cells are centred, under its bar; totals righ
   const usedCells = within(rowOf("Used")).getAllByRole("cell");
   expect(usedCells[2]).toHaveClass("text-center");
   expect(usedCells.at(-1)).toHaveClass("text-right");
+  // The reading in its box too, like Paid and Per unit under it.
+  expect(within(usedCells[2]!).getByRole("textbox")).toHaveClass("text-center");
+});
+
+test("down: a reading sits right in its box, down the column", () => {
+  show({ layout: "down" });
+  expect(within(rowOf("Mar")).getByRole("textbox")).toHaveClass("text-right");
 });
 
 test("across: a row with nothing shows a muted dash in Total and Average", () => {
