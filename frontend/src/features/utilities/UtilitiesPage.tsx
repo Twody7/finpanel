@@ -101,6 +101,7 @@ export function UtilitiesPage() {
         params: { tab: selected.category_id },
         search: (prev: UtilitiesSearch) => prev,
         replace: true,
+        resetScroll: false,
       });
   }, [selected, tab, navigate]);
   // A year in the URL outside the years is written back as the one shown.
@@ -111,6 +112,7 @@ export function UtilitiesPage() {
         params: (prev: { tab?: string }) => prev,
         search: (prev: UtilitiesSearch) => ({ ...prev, year }),
         replace: true,
+        resetScroll: false,
       });
   }, [years, search.year, year, navigate]);
 
@@ -134,6 +136,8 @@ export function UtilitiesPage() {
         month: m,
       }),
       replace: true,
+      // Picking a month only changes what the page compares: it stays where it was scrolled.
+      resetScroll: false,
     });
   const [importOpen, setImportOpen] = useState(false);
   // Focus goes back to Import when the dialog closes. After an import the table remounts on

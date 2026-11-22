@@ -324,6 +324,28 @@ test("a month header writes month to the URL and is pressed", async () => {
   expect(march).toHaveAttribute("aria-pressed", "false");
 });
 
+test("choosing a month leaves the page where it was scrolled", async () => {
+  serve({ 2026: utilitiesFixture({ utilities: [POWER] }) });
+  const { history, user } = showAt("/utilities");
+  await screen.findByRole("button", { name: "Compare March 2026" });
+  const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  try {
+    await user.click(
+      screen.getByRole("button", { name: "Compare January 2026" }),
+    );
+    await waitFor(() =>
+      expect(history.location.search).toContain("month=2026-01"),
+    );
+    await user.click(screen.getByRole("button", { name: /next month/i }));
+    await waitFor(() =>
+      expect(history.location.search).toContain("month=2026-02"),
+    );
+    expect(scrollTo).not.toHaveBeenCalled();
+  } finally {
+    scrollTo.mockRestore();
+  }
+});
+
 test("a month from another year in the URL falls back to the default", async () => {
   serve({ 2026: utilitiesFixture({ utilities: [POWER] }) });
   showAt("/utilities?year=2026&month=2025-04");
