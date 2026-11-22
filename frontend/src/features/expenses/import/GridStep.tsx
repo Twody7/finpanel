@@ -80,6 +80,9 @@ export function OrientationField({
   onChange: (o: "columns" | "rows") => void;
 }) {
   const { t } = useTranslation();
+  // Per field, not per sheet: two Utilities groups can show one sheet's layout, and a shared
+  // name would make their radios one group.
+  const name = useId();
   return (
     <fieldset disabled={disabled}>
       <legend className="mb-1 text-sm font-medium text-text">
@@ -90,7 +93,7 @@ export function OrientationField({
           <label key={o} className={OPTION_ROW}>
             <input
               type="radio"
-              name={`orientation-${sheet.name}`}
+              name={name}
               checked={sheet.orientation === o}
               onChange={() => onChange(o)}
             />
@@ -312,6 +315,7 @@ export function SheetGrid({
   onAnnounce,
   corner,
   rowControl,
+  label,
 }: {
   sheet: Sheet;
   choice: ColumnChoice;
@@ -323,6 +327,8 @@ export function SheetGrid({
   /** The row controls' column header. */
   corner: ReactNode;
   rowControl: (line: Sheet["lines"][number]) => ReactNode;
+  /** The region's name, when "Sheet {name}" isn't enough (two grids of one sheet). */
+  label?: string;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -340,7 +346,7 @@ export function SheetGrid({
     s.headers.find((h) => h.index === index)?.text ?? "";
   return (
     <ScrollRegion
-      label={t("expenses.import.sheetRegion", { sheet: s.name })}
+      label={label ?? t("expenses.import.sheetRegion", { sheet: s.name })}
       hint={t("expenses.import.sheetWider")}
       className="max-h-[min(70vh,calc(100dvh-7rem))] min-h-64 rounded-md border border-border"
     >

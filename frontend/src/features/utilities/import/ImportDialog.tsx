@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions } from "@/features/accounts/DialogActions";
 import { useYear } from "@/features/expenses/api";
@@ -10,7 +10,6 @@ import {
   tooLargeMessage,
 } from "@/features/expenses/import/uploadErrors";
 import type { PreviewOptions } from "@/features/expenses/import/useImportMutations";
-import { unsetColumns } from "@/features/expenses/import/wizardState";
 import { useLocale } from "@/features/household/useLocale";
 import { Segmented } from "@/features/networth/Segmented";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -23,37 +22,38 @@ import { Stepper } from "@/shared/ui/Stepper";
 import { useToast } from "@/shared/ui/Toast";
 import { useImportCommit, useImportPreview, useUtilities } from "../api";
 import {
-  activeSheets,
-  initialSheetChoice,
+  chooseSheet,
+  EMPTY_CHOICES,
+  gate,
   problems,
-  rowIncluded,
   setRole,
-  sheetChoice,
   toCommit,
+  turnSheet,
+  utilityChoice,
   type Choices,
   type ImportIn,
   type ImportOut,
   type Preview,
-  type SheetChoice,
+  type UtilityChoice,
 } from "./importState";
 import { ReviewStep } from "./ReviewStep";
-import { SheetsStep } from "./SheetsStep";
+import { SheetsStep, ToFinish } from "./SheetsStep";
 
 const STEPS = ["upload", "sheets", "review"] as const;
 const FALLBACK_CURRENCY = "EUR";
 
 /**
  * Import a year's workbook (UX §9): Upload (the file and the year it holds) · Sheets (each
- * sheet's utility, its Used and Paid rows, its months) · Review (what would change, from a dry
- * run). Built from Expenses' import pieces. Nothing is written before Import, and nothing is
- * ever deleted. Mounted only while open; once a file is read, closing asks first.
+ * utility's sheet, its Used and Paid rows, the sheet's months) · Review (what would change,
+ * from a dry run). Built from Expenses' import pieces. Nothing is written before Import, and
+ * nothing is ever deleted. Mounted only while open; once a file is read, closing asks first.
  */
 export function ImportDialog({
   onClose,
   onDone,
 }: {
   onClose: () => void;
-  /** After an import: the year it held, and the utilities it wrote to, in the sheets' order. */
+  /** After an import: the year it held, and the utilities it wrote to, in the utilities' order. */
   onDone: (year: number, categoryIds: string[]) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -68,7 +68,7 @@ export function ImportDialog({
   const [year, setYear] = useState(thisYear);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [choices, setChoices] = useState<Choices>({});
+  const [choices, setChoices] = useState<Choices>(EMPTY_CHOICES);
   const [orientations, setOrientations] = useState<
     Record<string, "columns" | "rows">
   >({});
@@ -89,6 +89,9 @@ export function ImportDialog({
     setRefocus(true);
   };
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // The utilities' groups' ids, for the footer's "To finish" links (no colons: they go in a
+  // URL fragment).
+  const idPrefix = `import${useId().replace(/:/g, "")}`;
   const fileRef = useRef<HTMLInputElement>(null);
 
   // The utilities to choose from (they refetch on focus: a unit added in another tab clears
@@ -127,24 +130,9 @@ export function ImportDialog({
     try {
       const next = await previewer.mutateAsync({ file: f, ...opts });
       setPreview(next);
-      setChoices((prev) =>
-        Object.fromEntries(
-          next.sheets.map((s): [string, SheetChoice] => {
-            const old = prev[s.name];
-            if (!old) return [s.name, initialSheetChoice(next, s.name)];
-            // A turned sheet has new rows and columns: its utility stays, the rest starts again.
-            if (s.name === turned)
-              return [
-                s.name,
-                {
-                  ...initialSheetChoice(next, s.name),
-                  categoryId: old.categoryId,
-                },
-              ];
-            return [s.name, old];
-          }),
-        ),
-      );
+      // A turned sheet has new rows and columns: its months and the rows of every utility on
+      // it start again. A re-read for the decimal mark keeps everything.
+      if (turned) setChoices((prev) => turnSheet(prev, turned));
     } catch (e) {
       setError(importErrorMessage(e, t, vocab));
       if (!turned || asksToChooseAgain(e)) {
@@ -173,26 +161,30 @@ export function ImportDialog({
     }
     setFile(f);
     setOrientations({});
-    setChoices({});
+    setChoices(EMPTY_CHOICES);
     await load(f, {});
   }
 
-  const patchSheet = (name: string, patch: (c: SheetChoice) => SheetChoice) =>
-    setChoices((prev) => ({ ...prev, [name]: patch(sheetChoice(prev, name)) }));
+  const patchUtility = (
+    p: Preview,
+    categoryId: string,
+    patch: (c: UtilityChoice) => UtilityChoice,
+  ) =>
+    setChoices((prev) => ({
+      ...prev,
+      utilities: {
+        ...prev.utilities,
+        [categoryId]: patch(utilityChoice(p, prev, categoryId)),
+      },
+    }));
 
   const found = preview
     ? problems(preview, choices, utilities, year, today)
     : [];
-  const active = preview ? activeSheets(preview, choices) : [];
-  const sheetsReady =
-    active.length > 0 &&
-    active.every((s) => {
-      const c = sheetChoice(choices, s.name);
-      return (
-        c.categoryId !== "" && unsetColumns(s, c, rowIncluded(c)).length === 0
-      );
-    }) &&
-    !found.some((p) => p.tone === "danger" || p.kind === "noRow");
+  const gated = preview
+    ? gate(preview, choices, utilities, found)
+    : { pending: [], anySheet: false };
+  const sheetsReady = gated.anySheet && gated.pending.length === 0;
 
   const nextDisabled =
     busy ||
@@ -319,6 +311,8 @@ export function ImportDialog({
             problems={found}
             busy={busy}
             error={error}
+            fileName={file?.name ?? ""}
+            idPrefix={idPrefix}
             onDecimal={(d) =>
               file && void load(file, { decimal: d, orientations })
             }
@@ -335,16 +329,19 @@ export function ImportDialog({
                 sheet,
               );
             }}
-            onUtility={(sheet, categoryId) =>
-              patchSheet(sheet, (c) => ({ ...c, categoryId }))
+            onSheet={(categoryId, sheet) =>
+              setChoices((prev) => chooseSheet(prev, categoryId, sheet))
             }
-            onRole={(sheet, label, role) =>
-              patchSheet(sheet, (c) => setRole(c, label, role))
+            onRole={(categoryId, label, role) =>
+              patchUtility(preview, categoryId, (c) => setRole(c, label, role))
             }
             onMonths={(sheet, months) =>
-              patchSheet(sheet, (c) => ({
-                ...c,
-                monthOverrides: { ...c.monthOverrides, ...months },
+              setChoices((prev) => ({
+                ...prev,
+                months: {
+                  ...prev.months,
+                  [sheet]: { ...prev.months[sheet], ...months },
+                },
               }))
             }
           />
@@ -354,6 +351,14 @@ export function ImportDialog({
             review={review}
             utilities={utilities}
             order={reviewed.sheets.map((s) => s.category_id)}
+            // A CSV has one source: nothing to say where each figure came from.
+            sources={
+              preview?.kind === "csv"
+                ? undefined
+                : Object.fromEntries(
+                    reviewed.sheets.map((s) => [s.category_id, s.sheet]),
+                  )
+            }
             covered={covered}
             currency={currency}
           />
@@ -362,11 +367,23 @@ export function ImportDialog({
         <DialogActions
           inset="lg"
           lead={
-            commitError ? (
-              <Alert tone="danger" role="alert" className="max-w-prose">
-                {commitError}
-              </Alert>
-            ) : null
+            <>
+              {commitError && (
+                <Alert tone="danger" role="alert" className="max-w-prose">
+                  {commitError}
+                </Alert>
+              )}
+              {/* Next can be held by something far down the step: say what, by the button. */}
+              {step === 1 && preview && !sheetsReady && !busy && (
+                <ToFinish
+                  preview={preview}
+                  choices={choices}
+                  utilities={utilities}
+                  pending={gated.pending}
+                  idPrefix={idPrefix}
+                />
+              )}
+            </>
           }
         >
           <Button

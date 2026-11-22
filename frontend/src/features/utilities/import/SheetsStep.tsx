@@ -15,12 +15,16 @@ import { Alert } from "@/shared/ui/Alert";
 import { Select } from "@/shared/ui/Select";
 import type { UtilityOut } from "../api";
 import {
+  columnChoice,
+  NOT_IN_FILE,
   roleOf,
   rowIncluded,
   rowWith,
-  SKIP_SHEET,
-  sheetChoice,
+  sheetOf,
+  UNDECIDED,
+  utilityChoice,
   type Choices,
+  type Months,
   type Preview,
   type Problem,
   type Role,
@@ -33,18 +37,50 @@ type Props = {
   problems: Problem[];
   busy: boolean;
   error: string | null;
+  /** The file's name: a CSV's one grid is called by it ("CSV" means nothing to people). */
+  fileName: string;
+  /** Prefix of the groups' element ids, shared with the footer's "To finish" links. */
+  idPrefix: string;
   onDecimal: (d: "," | ".") => void;
   onOrientation: (sheet: string, o: "columns" | "rows") => void;
-  onUtility: (sheet: string, categoryId: string) => void;
-  onRole: (sheet: string, label: string, role: Role) => void;
-  /** Months for columns, by column index; null is Skip. */
-  onMonths: (sheet: string, months: Record<number, number | null>) => void;
+  /** A utility's sheet: a sheet name, or NOT_IN_FILE. */
+  onSheet: (categoryId: string, sheet: string) => void;
+  onRole: (categoryId: string, label: string, role: Role) => void;
+  /** Months for a sheet's columns, by column index; null is Skip. */
+  onMonths: (sheet: string, months: Months) => void;
 };
 
+/** The element ids of a utility's group: its heading and its Sheet select. */
+export const groupIds = (prefix: string, categoryId: string) => ({
+  heading: `${prefix}-${categoryId}-heading`,
+  sheet: `${prefix}-${categoryId}-sheet`,
+});
+
+/** "⚡ Power", for each utility named in copy. */
+const named = (utilities: UtilityOut[], id: string) => {
+  const u = utilities.find((x) => x.category_id === id);
+  return u ? `${u.emoji} ${u.name}` : "";
+};
+
+/** The utilities on `sheet`, by category id, in their order. */
+const usersOf = (
+  preview: Preview,
+  choices: Choices,
+  utilities: UtilityOut[],
+  sheet: string,
+) =>
+  utilities
+    .filter(
+      (u) => utilityChoice(preview, choices, u.category_id).sheet === sheet,
+    )
+    .map((u) => u.category_id);
+
 /**
- * One section per sheet (UX §9.3): the utility it holds (or Skip), its layout, and the sheet
- * as read, where each row takes a role (Used or Paid, never guessed from its words) and each
- * column a month, as in Expenses' "Check the grid".
+ * One group per utility (people look for "where is my Electricity?"): the sheet that holds it
+ * (or Not in this file), and once one is chosen, its layout and the sheet as read, where each
+ * row takes a role (Used or Paid, never guessed from its words) and each column a month, as in
+ * Expenses' "Check the grid". A sheet no utility chooses is not imported and shows no grid.
+ * Two utilities may share a sheet: each picks its own rows; layout and months are the sheet's.
  */
 export function SheetsStep({
   preview,
@@ -53,9 +89,11 @@ export function SheetsStep({
   problems,
   busy,
   error,
+  fileName,
+  idPrefix,
   onDecimal,
   onOrientation,
-  onUtility,
+  onSheet,
   onRole,
   onMonths,
 }: Props) {
@@ -71,8 +109,12 @@ export function SheetsStep({
           ? "utilities.import.rolePaid"
           : "utilities.import.roleNone",
     );
-  const nameOf = (id: string) =>
-    utilities.find((u) => u.category_id === id)?.name ?? "";
+  const sheetName = (name: string) =>
+    preview.kind === "csv" ? fileName : name;
+  const names = (ids: string[]) =>
+    new Intl.ListFormat(vocab, { type: "conjunction" }).format(
+      ids.map((id) => named(utilities, id)),
+    );
   const longMonths = (months: number[]) =>
     new Intl.ListFormat(vocab, { style: "long", type: "conjunction" }).format(
       months.map((m) =>
@@ -87,13 +129,10 @@ export function SheetsStep({
     switch (p.kind) {
       case "noRow":
         return t("utilities.import.noRow");
-      case "twice":
-        return t("utilities.import.twice", {
-          name: nameOf(p.categoryId),
-          sheet: p.other,
-        });
       case "noUnit":
-        return t("utilities.import.noUnit", { name: nameOf(p.categoryId) });
+        return t("utilities.import.noUnit", {
+          name: utilities.find((u) => u.category_id === p.categoryId)?.name,
+        });
       case "negative":
         return t("utilities.import.negative", { cells: p.cells.join(", ") });
       case "future":
@@ -101,9 +140,14 @@ export function SheetsStep({
           count: p.months.length,
           months: longMonths(p.months),
         });
+      case "sameRow":
+        return t("utilities.import.sameRow", {
+          row: p.row,
+          name: names(p.others),
+        });
       case "duplicate":
         return t("expenses.import.duplicateMonth", {
-          sheet: p.sheet,
+          sheet: sheetName(p.sheet),
           month: shortMonth(p.month),
         });
     }
@@ -123,42 +167,87 @@ export function SheetsStep({
           onChange={onDecimal}
         />
       )}
+      <p className="max-w-prose text-sm text-text-muted">
+        {t("utilities.import.intro")}
+      </p>
       <div role="status" aria-live="polite" className="sr-only">
         {announced}
       </div>
       <div className="flex flex-col divide-y divide-border">
-        {preview.sheets.map((s) => {
-          const choice = sheetChoice(choices, s.name);
-          const skipped = choice.categoryId === SKIP_SHEET;
+        {utilities.map((u) => {
+          const id = u.category_id;
+          const ids = groupIds(idPrefix, id);
+          const choice = utilityChoice(preview, choices, id);
+          const undecided = choice.sheet === UNDECIDED;
+          const s = sheetOf(preview, choice);
+          const columns = s ? columnChoice(choices, s.name) : null;
           const included = rowIncluded(choice);
-          const unset = skipped ? [] : unsetColumns(s, choice, included);
+          const unset = s && columns ? unsetColumns(s, columns, included) : [];
+          const sharing = s
+            ? usersOf(preview, choices, utilities, s.name).filter(
+                (o) => o !== id,
+              )
+            : [];
           return (
-            <section
-              key={s.name}
+            <div
+              key={id}
+              role="group"
+              aria-labelledby={ids.heading}
               className="flex flex-col gap-4 py-6 first:pt-0 last:pb-0"
             >
-              {preview.sheets.length > 1 && (
-                <h3 className="text-base font-semibold text-text">{s.name}</h3>
-              )}
+              <h3
+                id={ids.heading}
+                tabIndex={-1}
+                className="text-base font-semibold text-text"
+              >
+                {u.emoji} {u.name}
+              </h3>
               <Select
-                label={t("utilities.import.utility")}
-                className="max-w-xs"
-                value={choice.categoryId}
-                aria-invalid={choice.categoryId === "" || undefined}
-                onChange={(e) => onUtility(s.name, e.target.value)}
+                id={ids.sheet}
+                label={t("utilities.import.sheet")}
+                className={`max-w-xs ${undecided ? "[&_select]:border-warning" : ""}`}
+                value={choice.sheet}
+                aria-invalid={undecided || undefined}
+                onChange={(e) => onSheet(id, e.target.value)}
                 options={[
-                  ...(choice.categoryId === ""
-                    ? [{ value: "", label: t("utilities.import.choose") }]
+                  ...(undecided
+                    ? [
+                        {
+                          value: UNDECIDED,
+                          label: t("utilities.import.chooseSheet"),
+                        },
+                      ]
                     : []),
-                  ...utilities.map((u) => ({
-                    value: u.category_id,
-                    label: `${u.emoji} ${u.name}`,
-                  })),
-                  { value: SKIP_SHEET, label: t("utilities.import.skipSheet") },
+                  ...preview.sheets.map((sheet) => {
+                    const others = usersOf(
+                      preview,
+                      choices,
+                      utilities,
+                      sheet.name,
+                    ).filter((o) => o !== id);
+                    return {
+                      value: sheet.name,
+                      label: others.length
+                        ? t("utilities.import.sheetUsedFor", {
+                            sheet: sheetName(sheet.name),
+                            names: names(others),
+                          })
+                        : sheetName(sheet.name),
+                    };
+                  }),
+                  {
+                    value: NOT_IN_FILE,
+                    label: t("utilities.import.notInFile"),
+                  },
                 ]}
               />
-              {/* A skipped sheet is its heading and its select, nothing more. */}
-              {!skipped && (
+              {sharing.length > 0 && (
+                <p className="text-sm text-text-muted">
+                  {t("utilities.import.shared", { names: names(sharing) })}
+                </p>
+              )}
+              {/* Still to choose, or not in this file: the heading and the select only. */}
+              {s && columns && (
                 <>
                   <OrientationField
                     sheet={s}
@@ -166,13 +255,15 @@ export function SheetsStep({
                     onChange={(o) => onOrientation(s.name, o)}
                   />
                   {problems
-                    .filter((p) => p.sheet === s.name)
+                    .filter((p) => p.categoryId === id)
                     .map((p) => (
                       <Alert
                         key={
                           p.kind === "duplicate"
                             ? `duplicate-${p.month}`
-                            : p.kind
+                            : p.kind === "sameRow"
+                              ? `sameRow-${p.row}`
+                              : p.kind
                         }
                         tone={p.tone}
                         className="max-w-prose"
@@ -181,7 +272,7 @@ export function SheetsStep({
                             // A new tab, so the import isn't lost; the utilities refetch on
                             // focus, and the alert clears by itself.
                             <a
-                              href={`/admin/categories?category=${encodeURIComponent(p.categoryId)}`}
+                              href={`/admin/categories?category=${encodeURIComponent(id)}`}
                               target="_blank"
                               rel="noopener"
                               className="link"
@@ -208,8 +299,12 @@ export function SheetsStep({
                   )}
                   <SheetGrid
                     sheet={s}
-                    choice={choice}
+                    choice={columns}
                     included={included}
+                    label={t("utilities.import.sheetRegion", {
+                      name: u.name,
+                      sheet: sheetName(s.name),
+                    })}
                     onMonths={(months) => onMonths(s.name, months)}
                     onAnnounce={setAnnounced}
                     corner={
@@ -225,7 +320,7 @@ export function SheetsStep({
                         value={roleOf(choice, l.label)}
                         onChange={(e) => {
                           const role = e.target.value as Role;
-                          onRole(s.name, l.label, role);
+                          onRole(id, l.label, role);
                           setAnnounced(
                             t("utilities.import.roleSet", {
                               label: l.label,
@@ -245,15 +340,73 @@ export function SheetsStep({
                         rowWith(choice, "used") ?? t("utilities.import.none"),
                       paid:
                         rowWith(choice, "paid") ?? t("utilities.import.none"),
-                      count: importedMonths(s, choice),
+                      count: importedMonths(s, columns),
                     })}
                   </p>
                 </>
               )}
-            </section>
+            </div>
           );
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * The footer's line while Next is held (§4.3): "Choose a sheet for at least one utility", or
+ * "To finish:" and a link per utility still to finish, which moves to its group (onto its
+ * select while undecided, else its heading). No live region: it changes on every choice.
+ */
+export function ToFinish({
+  preview,
+  choices,
+  utilities,
+  pending,
+  idPrefix,
+}: {
+  preview: Preview;
+  choices: Choices;
+  utilities: UtilityOut[];
+  /** Category ids still to finish, in order. */
+  pending: string[];
+  idPrefix: string;
+}) {
+  const { t } = useTranslation();
+  if (pending.length === 0)
+    return (
+      <p className="text-sm text-text-muted">{t("utilities.import.pickOne")}</p>
+    );
+  const go = (id: string) => {
+    const ids = groupIds(idPrefix, id);
+    document.getElementById(ids.heading)?.scrollIntoView({ block: "start" });
+    const undecided = utilityChoice(preview, choices, id).sheet === UNDECIDED;
+    document
+      .getElementById(undecided ? ids.sheet : ids.heading)
+      ?.focus({ preventScroll: true });
+  };
+  return (
+    <p className="text-sm text-text-muted">
+      {t("utilities.import.toFinish")}{" "}
+      {pending.map((id, i) => (
+        <span key={id}>
+          {i > 0 && ", "}
+          {/* A move to a place on this page: a link (an in-page anchor), not a button. */}
+          <a
+            href={`#${groupIds(idPrefix, id).heading}`}
+            aria-label={t("utilities.import.goTo", {
+              name: named(utilities, id),
+            })}
+            className="link inline-block py-1"
+            onClick={(e) => {
+              e.preventDefault();
+              go(id);
+            }}
+          >
+            {named(utilities, id)}
+          </a>
+        </span>
+      ))}
+    </p>
   );
 }

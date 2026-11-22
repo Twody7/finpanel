@@ -15,8 +15,10 @@ type Props = {
   /** The dry run's answer: only values that are new or differ from the stored ones. */
   review: ImportOut;
   utilities: UtilityOut[];
-  /** The utilities in the sheets' order. */
+  /** The utilities in the order they were sent. */
   order: string[];
+  /** The sheet each utility comes from, by category id (none for a CSV: one source). */
+  sources?: Record<string, string>;
   /** Months ("YYYY-MM") Expenses covers: its amounts show there, the sheet's are kept aside. */
   covered: Set<string>;
   currency: string;
@@ -31,6 +33,7 @@ export function ReviewStep({
   review,
   utilities,
   order,
+  sources,
   covered,
   currency,
 }: Props) {
@@ -87,6 +90,7 @@ export function ReviewStep({
           key={utility.category_id}
           utility={utility}
           changes={changes}
+          source={sources?.[utility.category_id]}
           covered={covered}
           currency={currency}
           short={short}
@@ -99,12 +103,14 @@ export function ReviewStep({
 function UtilityReview({
   utility,
   changes,
+  source,
   covered,
   currency,
   short,
 }: {
   utility: UtilityOut;
   changes: ImportChange[];
+  source: string | undefined;
   covered: Set<string>;
   currency: string;
   short: (m: string) => string;
@@ -130,6 +136,12 @@ function UtilityReview({
       <h3 id={headingId} className="text-base font-semibold text-text">
         {utility.emoji} {utility.name}
       </h3>
+      {/* Where the figures came from, before anything is written. */}
+      {source !== undefined && (
+        <p className="text-sm text-text-muted">
+          {t("utilities.import.fromSheet", { sheet: source })}
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table aria-labelledby={headingId} className="w-full max-w-2xl text-sm">
           <thead>

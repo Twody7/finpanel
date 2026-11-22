@@ -13,6 +13,7 @@ import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
 import type { UtilitiesOut } from "../api";
 import {
+  HEATING_ID,
   utilitiesFixture,
   utilityFixture,
   WATER_ID,
@@ -30,6 +31,12 @@ const WATER = utilityFixture({
   category_id: WATER_ID,
   name: "Water",
   emoji: "💧",
+  unit: "m³",
+});
+const GAS = utilityFixture({
+  category_id: HEATING_ID,
+  name: "Gas",
+  emoji: "🔥",
   unit: "m³",
 });
 
@@ -168,8 +175,19 @@ async function upload(user: User, name = "2026.xlsx") {
   );
 }
 
-/** Power's sheet with kWh as Used, Bill as Paid, B–C as Jan–Feb and D skipped. */
+/** A utility's group on the Sheets step, named by its heading. */
+const group = (name: string) => screen.getByRole("group", { name });
+const sheetSelect = (name: string) =>
+  within(group(name)).getByRole("combobox", { name: "Sheet" });
+const optionTexts = (select: HTMLElement) =>
+  within(select)
+    .getAllByRole("option")
+    .map((o) => o.textContent);
+
+/** Water not in this file; Power's sheet with kWh as Used, Bill as Paid, B–C as Jan–Feb and
+ *  D skipped. */
 async function choosePowerSheet(user: User) {
+  await user.selectOptions(sheetSelect("💧 Water"), "Not in this file");
   await user.selectOptions(
     screen.getByRole("combobox", { name: "Use row kWh as" }),
     "used",
@@ -214,30 +232,302 @@ test("year offers this year and last only", async () => {
   ).toHaveTextContent(/Upload.*Sheets.*Review/);
 });
 
-test("a sheet named like a utility is pre-chosen", async () => {
+test("one group per utility asks for its sheet; a sheet named like it is pre-chosen", async () => {
   const { uploads } = serve();
   const { user } = renderDialog();
   await upload(user);
   expect((uploads[0]?.get("file") as File).name).toBe("2026.xlsx");
   await user.click(screen.getByRole("button", { name: "Next" }));
-  const [power, notes] = screen.getAllByRole("combobox", { name: "Utility" });
-  expect(power).toHaveValue(POWER.category_id);
-  expect(notes).toHaveValue("");
   expect(
-    within(power!)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["⚡ Power", "💧 Water", "Skip this sheet"]);
+    screen.getByText(
+      "Choose the sheet that holds each utility. Sheets you don't choose are left out.",
+    ),
+  ).toBeInTheDocument();
+  // In the utilities' order, each named by its heading.
   expect(
-    within(notes!)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["Choose…", "⚡ Power", "💧 Water", "Skip this sheet"]);
-  expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
+    screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+  ).toEqual(["⚡ Power", "💧 Water"]);
+  const power = sheetSelect("⚡ Power");
+  const water = sheetSelect("💧 Water");
+  expect(power).toHaveValue("Power");
+  // No match: still to choose, never quietly left out.
+  expect(water).toHaveValue("");
+  expect(water).toHaveAttribute("aria-invalid", "true");
+  expect(optionTexts(power)).toEqual(["Power", "Notes", "Not in this file"]);
+  expect(optionTexts(water)).toEqual([
+    "Choose a sheet",
+    "Power · used for ⚡ Power",
+    "Notes",
+    "Not in this file",
+  ]);
+  // Only a chosen sheet shows its grid: Notes is nobody's, so it isn't there.
+  expect(
+    screen.getByRole("region", { name: "Power, sheet Power" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /Notes/ })).toBeNull();
   // Every row starts at "—".
   expect(
-    screen.getAllByRole("combobox", { name: "Use row kWh as" })[0],
+    within(group("⚡ Power")).getByRole("combobox", { name: "Use row kWh as" }),
   ).toHaveValue("none");
+  expect(
+    within(group("💧 Water")).queryByRole("combobox", {
+      name: "Use row kWh as",
+    }),
+  ).toBeNull();
+});
+
+test("no sheet named like any utility: each picks its own, and To finish names the ones left", async () => {
+  // A general sheet first, then the utilities' sheets under names nothing matches.
+  const general = {
+    ...powerSheet("Bills"),
+    lines: [line("Rent", { values: { "1": "900.0000", "2": "900.0000" } })],
+  };
+  serve({
+    preview: {
+      ...PREVIEW,
+      sheets: [
+        general,
+        powerSheet("Kraft"),
+        powerSheet("Vann"),
+        powerSheet("Gass"),
+      ],
+      suggested: { Bills: null, Kraft: null, Vann: null, Gass: null },
+    },
+    utilities: { 2026: utilitiesFixture({ utilities: [POWER, WATER, GAS] }) },
+  });
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  for (const name of ["⚡ Power", "💧 Water", "🔥 Gas"])
+    expect(sheetSelect(name)).toHaveValue("");
+  // Every group is a heading and a select: no grid at all yet.
+  expect(screen.queryAllByRole("region")).toHaveLength(0);
+  const next = screen.getByRole("button", { name: "Next" });
+  expect(next).toBeDisabled();
+  const toFinish = () => screen.getByText("To finish:").closest("p")!;
+  expect(
+    within(toFinish())
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("aria-label")),
+  ).toEqual(["Go to ⚡ Power", "Go to 💧 Water", "Go to 🔥 Gas"]);
+
+  await user.selectOptions(sheetSelect("⚡ Power"), "Kraft");
+  // Focus stays on the select; the grid opens below it.
+  expect(sheetSelect("⚡ Power")).toHaveFocus();
+  expect(
+    screen.getByRole("region", { name: "Power, sheet Kraft" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /Bills/ })).toBeNull();
+  expect(
+    within(group("⚡ Power")).getByText(
+      "Choose the row that holds Used, Paid or both.",
+    ),
+  ).toBeInTheDocument();
+
+  // A link moves to the group still to decide, onto its select.
+  await user.click(
+    within(toFinish()).getByRole("link", { name: "Go to 💧 Water" }),
+  );
+  expect(sheetSelect("💧 Water")).toHaveFocus();
+
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Use row kWh as" }),
+    "used",
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  await user.click(screen.getByRole("button", { name: "Fill C–D as Feb–Mar" }));
+  expect(
+    within(toFinish())
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["💧 Water", "🔥 Gas"]);
+  // A decided group's link goes to its heading.
+  await user.selectOptions(sheetSelect("💧 Water"), "Vann");
+  await user.click(
+    within(toFinish()).getByRole("link", { name: "Go to 💧 Water" }),
+  );
+  expect(screen.getByRole("heading", { name: "💧 Water" })).toHaveFocus();
+  await user.selectOptions(sheetSelect("💧 Water"), "Not in this file");
+  await user.selectOptions(sheetSelect("🔥 Gas"), "Not in this file");
+  expect(screen.queryByText("To finish:")).toBeNull();
+  expect(next).toBeEnabled();
+});
+
+test("one utility not in this file: Next asks for a sheet for at least one", async () => {
+  serve({
+    preview: ONE_SHEET,
+    utilities: { 2026: utilitiesFixture({ utilities: [POWER] }) },
+  });
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  // The heading shows even for one utility: it names what the select is for.
+  expect(screen.getByRole("heading", { name: "⚡ Power" })).toBeInTheDocument();
+  await user.selectOptions(sheetSelect("⚡ Power"), "Not in this file");
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(
+    screen.getByText("Choose a sheet for at least one utility."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("To finish:")).toBeNull();
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("two utilities can come from one sheet: own rows, shared months, one entry each", async () => {
+  const house = {
+    name: "House",
+    orientation: "columns" as const,
+    headers: headers(3),
+    warnings: [],
+    lines: [
+      line("kWh", { values: { "1": "300.0000", "2": "260.0000" } }),
+      line("Power €", { values: { "1": "61.2000", "2": "55.0000" } }),
+      line("m3", { values: { "1": "9.0000", "2": "8.0000" } }),
+      line("Water €", { values: { "1": "12.0000", "2": "11.0000" } }),
+    ],
+  };
+  const { commits } = serve({
+    preview: {
+      ...PREVIEW,
+      sheets: [house],
+      suggested: { House: null },
+    },
+  });
+  const { user } = renderDialog();
+  await upload(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.selectOptions(sheetSelect("⚡ Power"), "House");
+  expect(optionTexts(sheetSelect("💧 Water"))).toEqual([
+    "Choose a sheet",
+    "House · used for ⚡ Power",
+    "Not in this file",
+  ]);
+  await user.selectOptions(
+    sheetSelect("💧 Water"),
+    "House · used for ⚡ Power",
+  );
+  expect(sheetSelect("💧 Water")).toHaveValue("House");
+  expect(
+    within(group("⚡ Power")).getByText(
+      "Layout and months are shared with 💧 Water.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(group("💧 Water")).getByText(
+      "Layout and months are shared with ⚡ Power.",
+    ),
+  ).toBeInTheDocument();
+  // Each utility its own copy of the grid, named for it.
+  const powerGrid = screen.getByRole("region", { name: "Power, sheet House" });
+  const waterGrid = screen.getByRole("region", { name: "Water, sheet House" });
+
+  const power = within(powerGrid);
+  const water = within(waterGrid);
+  await user.selectOptions(
+    power.getByRole("combobox", { name: "Use row kWh as" }),
+    "used",
+  );
+  await user.selectOptions(
+    power.getByRole("combobox", { name: "Use row Power € as" }),
+    "paid",
+  );
+  await user.selectOptions(
+    water.getByRole("combobox", { name: "Use row m3 as" }),
+    "used",
+  );
+  // The same row in both: a warning in each, never a block.
+  await user.selectOptions(
+    water.getByRole("combobox", { name: "Use row Power € as" }),
+    "paid",
+  );
+  expect(
+    within(group("💧 Water")).getByText(
+      "Row Power € is used for ⚡ Power too.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(group("⚡ Power")).getByText(
+      "Row Power € is used for 💧 Water too.",
+    ),
+  ).toBeInTheDocument();
+  await user.selectOptions(
+    water.getByRole("combobox", { name: "Use row Water € as" }),
+    "paid",
+  );
+  expect(screen.queryByText(/is used for .* too/)).toBeNull();
+
+  // A month is the sheet's: chosen in one copy, the other follows.
+  await user.selectOptions(
+    power.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  expect(
+    water.getByRole("combobox", { name: "Month for column B" }),
+  ).toHaveValue("1");
+  await user.click(water.getByRole("button", { name: "Fill C as Feb" }));
+  expect(
+    power.getByRole("combobox", { name: "Month for column C" }),
+  ).toHaveValue("2");
+
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() => expect(commits).toHaveLength(1));
+  expect(commits[0]).toMatchObject({
+    sheets: [
+      {
+        sheet: "House",
+        category_id: POWER.category_id,
+        consumption: { "1": "300.0000", "2": "260.0000" },
+        paid: { "1": "61.2000", "2": "55.0000" },
+      },
+      {
+        sheet: "House",
+        category_id: WATER_ID,
+        consumption: { "1": "9.0000", "2": "8.0000" },
+        paid: { "1": "12.0000", "2": "11.0000" },
+      },
+    ],
+  });
+});
+
+test("a CSV's one sheet is named by its file, and Review names no source", async () => {
+  serve({
+    preview: {
+      ...ONE_SHEET,
+      kind: "csv",
+      delimiter: ";",
+      sheets: [powerSheet("CSV")],
+      suggested: { CSV: null },
+    },
+    changes: [
+      {
+        category_id: POWER.category_id,
+        month: "2026-01",
+        field: "paid",
+        old: null,
+        new: "61.2000",
+        replaces_typed: false,
+      },
+    ],
+  });
+  const { user } = renderDialog();
+  await upload(user, "readings.csv");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(optionTexts(sheetSelect("⚡ Power"))).toEqual([
+    "Choose a sheet",
+    "readings.csv",
+    "Not in this file",
+  ]);
+  await user.selectOptions(sheetSelect("⚡ Power"), "readings.csv");
+  expect(sheetSelect("⚡ Power")).toHaveValue("CSV");
+  expect(
+    screen.getByRole("region", { name: "Power, sheet readings.csv" }),
+  ).toBeInTheDocument();
+  await choosePowerSheet(user);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("table", { name: "⚡ Power" });
+  expect(screen.queryByText(/^From /)).toBeNull();
 });
 
 test("Next disabled while a danger alert stands or a month column is unset", async () => {
@@ -246,11 +536,10 @@ test("Next disabled while a danger alert stands or a month column is unset", asy
   await upload(user);
   await user.click(screen.getByRole("button", { name: "Next" }));
   const next = screen.getByRole("button", { name: "Next" });
+  await user.selectOptions(sheetSelect("💧 Water"), "Not in this file");
   // No row chosen yet.
   expect(
-    screen.getByText(
-      "Choose the row that holds Used, Paid or both, or Skip this sheet.",
-    ),
+    screen.getByText("Choose the row that holds Used, Paid or both."),
   ).toBeInTheDocument();
   expect(next).toBeDisabled();
 
@@ -336,6 +625,8 @@ test("Review lists only new or changed values, warns about typed readings it rep
   await user.click(screen.getByRole("button", { name: "Next" }));
 
   const review = await screen.findByRole("table", { name: "⚡ Power" });
+  // Where the figures come from, before anything is written.
+  expect(screen.getByText("From “Power”")).toBeInTheDocument();
   // The dry run sent only cells with values, and wrote nothing.
   expect(commits[0]).toEqual({
     file_name: "2026.xlsx",
