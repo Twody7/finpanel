@@ -62,6 +62,11 @@ async def _check_name_free(
     raise Conflict(f"A category named '{other.name}' already exists")
 
 
+def _check_utility_kind(kind: str, is_utility: bool) -> None:
+    if is_utility and kind == "income":
+        raise Conflict("Only expense categories can be utilities")
+
+
 async def create_category(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -71,7 +76,9 @@ async def create_category(
     emoji: str,
     kind: str,
     is_utility: bool,
+    unit: str | None = None,
 ) -> Category:
+    _check_utility_kind(kind, is_utility)
     await _check_name_free(session, household_id, name, None)
     cat = Category(
         household_id=household_id,
@@ -79,6 +86,7 @@ async def create_category(
         emoji=emoji,
         kind=kind,
         is_utility=is_utility,
+        unit=unit,
         sort_order=await _next_sort_order(session),
     )
     session.add(cat)
@@ -121,6 +129,16 @@ async def _get(session: AsyncSession, id_: uuid.UUID) -> Category:
     return cat
 
 
+async def get_for_household(
+    session: AsyncSession, household_id: uuid.UUID, id_: uuid.UUID
+) -> Category:
+    """The household's own category, archived or not; anyone else's is a NotFound."""
+    cat = await session.get(Category, id_)
+    if cat is None or cat.household_id != household_id:
+        raise NotFound("Category not found")
+    return cat
+
+
 async def update_category(
     session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID, **fields: object
 ) -> Category:
@@ -128,8 +146,14 @@ async def update_category(
     name = fields.get("name")
     if isinstance(name, str):
         await _check_name_free(session, cat.household_id, name, exclude=cat.id)
+    kind = fields.get("kind")
+    util = fields.get("is_utility")
+    _check_utility_kind(
+        kind if isinstance(kind, str) else cat.kind,
+        util if isinstance(util, bool) else cat.is_utility,
+    )
     for k, v in fields.items():
-        if v is not None:
+        if v is not None or k == "unit":
             setattr(cat, k, v.strip() if isinstance(v, str) and k == "name" else v)
     await audit(
         session,
@@ -137,7 +161,7 @@ async def update_category(
         actor_user_id=actor_id,
         target_type="category",
         target_id=str(cat.id),
-        metadata={"fields": sorted(k for k, v in fields.items() if v is not None)},
+        metadata={"fields": sorted(k for k, v in fields.items() if v is not None or k == "unit")},
     )
     await session.flush()
     return cat
@@ -172,7 +196,8 @@ async def delete_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.
     cat = await _get(session, id_)
     if id_ in await used_ids(session):
         raise Conflict(
-            f"'{cat.name}' is used by transactions, rules or imported totals; archive it instead"
+            f"'{cat.name}' is used by transactions, rules, imported totals or utility readings; "
+            "archive it instead"
         )
     await session.delete(cat)
     await audit(

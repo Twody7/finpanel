@@ -165,6 +165,7 @@ async def transaction_page(
     limit: int,
     order: Order = "desc",
     year: int | None = None,
+    include_booked_elsewhere: bool = True,
 ) -> TransactionPageOut:
     if month is not None and year is not None:
         raise BadRequest("Give a month or a year, not both")
@@ -179,6 +180,7 @@ async def transaction_page(
         rule_id,
         q,
         month=first,
+        include_booked_elsewhere=include_booked_elsewhere,
         year=year,
     )
     older = newer = None

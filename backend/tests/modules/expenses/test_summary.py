@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -156,3 +157,92 @@ async def test_an_entry_moved_into_an_imported_month_does_not_change_it(
     )
     may = await summary.month_summary(db, household.id, "2026-05")
     assert (may.source, may.spent) == ("imported", Decimal("70.0000"))
+
+
+async def _import_total(
+    db: AsyncSession, household: Household, month: date, category_id: uuid.UUID, amount: str
+) -> None:
+    imp = ExpenseImport(household_id=household.id, file_name="old.xlsx", year=month.year)
+    db.add(imp)
+    await db.flush()
+    db.add(
+        ImportedMonthTotal(
+            import_id=imp.id,
+            household_id=household.id,
+            month=month,
+            category_id=category_id,
+            amount=Decimal(amount),
+            currency="EUR",
+        )
+    )
+    await db.flush()
+
+
+def _cat(c: uuid.UUID) -> dict[str, object]:
+    return dict(classification="categorised", category_id=c, triage_source="manual")
+
+
+async def test_category_months_sources(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    water = await category(db, household, "Water")
+    await _import_total(db, household, date(2026, 1, 1), water, "-30")
+    await add_tx(db, a, "-12.00", date(2026, 2, 5), **_cat(water))
+    await add_tx(db, a, "-7.50", date(2026, 3, 9))  # unsorted booked row only
+    months = await summary.category_months(db, household.id, date(2026, 1, 1), date(2026, 4, 30))
+    assert list(months) == [date(2026, m, 1) for m in (1, 2, 3, 4)]
+    assert months[date(2026, 1, 1)] == summary.MonthMoney("imported", {water: _d("-30")})
+    assert months[date(2026, 2, 1)] == summary.MonthMoney("live", {water: _d("-12")})
+    assert months[date(2026, 3, 1)] == summary.MonthMoney("live", {})
+    assert months[date(2026, 4, 1)] == summary.MonthMoney("empty", {})
+
+
+async def test_imported_month_wins_over_live_rows(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    water = await category(db, household, "Water")
+    await _import_total(db, household, date(2026, 5, 1), water, "-50")
+    await add_tx(db, a, "-12.00", date(2026, 5, 5), **_cat(water))
+    months = await summary.category_months(db, household.id, date(2026, 5, 1), date(2026, 5, 31))
+    assert months[date(2026, 5, 1)] == summary.MonthMoney("imported", {water: _d("-50")})
+
+
+async def test_category_months_uses_counts_in_month(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    water = await category(db, household, "Water")
+    await add_tx(
+        db,
+        a,
+        "-20.00",
+        date(2026, 11, 3),
+        counts_in_month=date(2026, 10, 1),
+        counts_in_source="manual",
+        **_cat(water),
+    )
+    months = await summary.category_months(db, household.id, date(2026, 10, 1), date(2026, 11, 30))
+    assert months[date(2026, 10, 1)] == summary.MonthMoney("live", {water: _d("-20")})
+    assert months[date(2026, 11, 1)] == summary.MonthMoney("empty", {})
+
+
+async def test_hidden_account_rows_excluded(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    a.in_expenses = False
+    await db.flush()
+    water = await category(db, household, "Water")
+    await add_tx(db, a, "-20.00", date(2026, 6, 3), **_cat(water))
+    months = await summary.category_months(db, household.id, date(2026, 6, 1), date(2026, 6, 30))
+    assert months[date(2026, 6, 1)] == summary.MonthMoney("empty", {})
+    assert await summary.first_month_for(db, household.id, [water]) is None
+
+
+async def test_first_month_for(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    water = await category(db, household, "Water")
+    power = await category(db, household, "Power")
+    other = await category(db, household, "Other")
+    assert await summary.first_month_for(db, household.id, [water]) is None
+    await add_tx(db, a, "-1.00", date(2026, 4, 9), **_cat(water))
+    await add_tx(db, a, "-1.00", date(2026, 2, 9), **_cat(other))
+    await add_tx(db, a, "-1.00", date(2026, 3, 9), status="pending", **_cat(power))
+    assert await summary.first_month_for(db, household.id, [water, power]) == date(2026, 4, 1)
+    await _import_total(db, household, date(2025, 11, 1), power, "-5")
+    assert await summary.first_month_for(db, household.id, [water, power]) == date(2025, 11, 1)
+    assert await summary.first_month_for(db, household.id, []) is None

@@ -77,6 +77,9 @@ type Props = {
   oldestFirst: boolean;
   onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
+  /** The category filter to start from (the URL's), and told when the person changes it. */
+  category?: string;
+  onCategoryChange?: (category: string | undefined) => void;
   accounts: { id: string; display_name: string }[];
   /** An entry just added from the empty month: once the list holds it, focus goes to it. */
   focusEntry?: string;
@@ -144,6 +147,8 @@ export function TriageTable({
   oldestFirst,
   onOrderChange,
   onViewChange,
+  category,
+  onCategoryChange,
   accounts,
   focusEntry,
   onEntryFocused,
@@ -175,7 +180,10 @@ export function TriageTable({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
   const categories = useMemo(() => categoryData ?? [], [categoryData]);
-  const [categoryId, setCategoryId] = useState<string>();
+  const [categoryId, setCategoryId] = useState(category);
+  // A link or Back to another category is a new filter; the person's own pick comes back
+  // through here as the same value.
+  useEffect(() => setCategoryId(category), [category]);
   const [accountId, setAccountId] = useState<string>();
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -239,6 +247,8 @@ export function TriageTable({
     year: ruleMode?.year,
     view,
     categoryId,
+    // A category's list is what its month total sums: not the greyed rows counted elsewhere.
+    countingOnly: !!categoryId,
     accountId,
     ruleId: ruleMode?.rule.id,
     q,
@@ -606,7 +616,11 @@ export function TriageTable({
       label={t("expenses.table.filters.category")}
       hideLabel={wide}
       value={categoryId ?? ""}
-      onChange={(e) => setCategoryId(e.target.value || undefined)}
+      onChange={(e) => {
+        const next = e.target.value || undefined;
+        setCategoryId(next);
+        onCategoryChange?.(next);
+      }}
       options={[
         { value: "", label: t("expenses.table.filters.allCategories") },
         ...categories.map((c) => ({

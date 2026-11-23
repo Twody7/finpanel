@@ -77,11 +77,18 @@ export const formatMoney = (
   amount: string | number,
   currency: string,
   locale: string,
-  opts: { signDisplay?: "auto" | "always" | "exceptZero" } = {},
+  opts: {
+    signDisplay?: "auto" | "always" | "exceptZero";
+    /** A price per unit, quoted to 4 decimals as suppliers do; money's own scale otherwise. */
+    minimumFractionDigits?: number;
+    maximumFractionDigits?: number;
+  } = {},
 ) =>
   new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
+    minimumFractionDigits: opts.minimumFractionDigits,
+    maximumFractionDigits: opts.maximumFractionDigits,
     // "US$", "CA$" etc. disambiguate $ when currencies mix, but the plain symbol reads
     // cleaner — callers that show more than one currency at once must label each amount
     // with its currency explicitly rather than lean on this disambiguated prefix.
@@ -136,6 +143,18 @@ export function formatRelative(iso: string, locale: string, now = new Date()) {
     }
   }
   return format.format(0, "second");
+}
+
+/** The currency's symbol as money shows it ("€", "$"), for a label such as "€ per kWh". */
+export function currencySymbol(currency: string, locale: string) {
+  const part = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+  })
+    .formatToParts(0)
+    .find((p) => p.type === "currency");
+  return part?.value ?? currency;
 }
 
 /** The household's decimal mark: "." for en-GB, "," for pt-PT. */

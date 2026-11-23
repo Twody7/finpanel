@@ -393,6 +393,27 @@ async def test_set_reset_and_undo_an_entrys_month(
     assert next(i for i in sept if i["id"] == str(ids["a"]))["counts_in_month"] == "2026-09"
 
 
+async def test_a_category_list_can_leave_out_entries_booked_here_that_count_elsewhere(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    for key in ("a", "b"):
+        r = await logged_in.put(
+            f"{BASE}/{ids[key]}/triage",
+            headers=h,
+            json={"outcome": {"kind": "category", "category_id": str(ids["food"])}},
+        )
+        assert r.status_code == 200
+    await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": "2026-08"})
+    q = {"month": "2026-09", "category_id": str(ids["food"])}
+    both = (await logged_in.get(BASE, params=q)).json()["items"]
+    assert {i["id"] for i in both} == {str(ids["a"]), str(ids["b"])}
+    only = (await logged_in.get(BASE, params={**q, "include_booked_elsewhere": "false"})).json()
+    assert [i["id"] for i in only["items"]] == [str(ids["b"])]
+    assert only["total"] == 1
+
+
 async def test_a_reset_gives_a_rule_sorted_entry_its_rules_month_back(
     household: Household, app: FastAPI, logged_in: httpx.AsyncClient
 ) -> None:

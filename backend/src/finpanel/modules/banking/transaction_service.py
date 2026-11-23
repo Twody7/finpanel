@@ -16,7 +16,7 @@ from __future__ import annotations
 import typing
 import uuid
 from calendar import monthrange
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -1183,6 +1183,38 @@ async def category_totals(
         for m, cid, total in (await session.execute(stmt)).all()
         if cid is not None
     ]
+
+
+async def booked_counts_by_month(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date
+) -> dict[date, int]:
+    """Booked entries per counts-in month: `month_stats(...).booked`, for every month at once."""
+    month = REPORTING_MONTH.label("month")
+    stmt = (
+        select(month, func.count())
+        .where(*_reporting_in(household_id, date_from, date_to), T.status == "booked")
+        .group_by(month)
+    )
+    return {m: int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def first_reporting_month(
+    session: AsyncSession, household_id: uuid.UUID, category_ids: Collection[uuid.UUID]
+) -> date | None:
+    """The earliest counts-in month with a booked, categorised entry in these categories.
+
+    Same conditions as `category_totals` (in-Expenses accounts only), any currency.
+    """
+    if not category_ids:
+        return None
+    stmt = select(func.min(REPORTING_MONTH)).where(
+        T.household_id == household_id,
+        shown_in_expenses(household_id),
+        T.status == "booked",
+        T.classification == "categorised",
+        T.category_id.in_(list(category_ids)),
+    )
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def month_stats(

@@ -3,7 +3,15 @@ import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { BILL, counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
+import {
+  BILL,
+  CATEGORIES,
+  counts,
+  page,
+  summary,
+  SYNCED_ACCOUNT,
+  txn,
+} from "../fixtures";
 import { renderExpenses } from "../testing";
 import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
 
@@ -2371,5 +2379,99 @@ describe("link to recurring bill", () => {
     expect(
       screen.queryByRole("dialog", { name: "Create rule for Car insurance" }),
     ).toBeNull();
+  });
+});
+
+describe("a category link", () => {
+  const FOOD = "0192f3a4-5b6c-7d8e-9f01-23456789abcd";
+  const food = (o: Parameters<typeof txn>[0]) =>
+    txn({ classification: "categorised", category_id: FOOD, ...o });
+
+  test("arriving with category= filters the list to it, counting in the month only", async () => {
+    const seen: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        seen.push(new URL(request.url).searchParams);
+        return HttpResponse.json(page(rows));
+      }),
+    );
+    renderExpenses(`/expenses?month=2026-09&view=all&category=${FOOD}`);
+    await screen.findByText("Corner Grocer");
+    const last = seen.at(-1)!;
+    expect(last.get("category_id")).toBe(FOOD);
+    expect(last.get("include_booked_elsewhere")).toBe("false");
+    expect(last.get("month")).toBe("2026-09");
+  });
+
+  test("without a category the list still shows entries booked here that count elsewhere", async () => {
+    const seen: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        seen.push(new URL(request.url).searchParams);
+        return HttpResponse.json(page(rows));
+      }),
+    );
+    renderExpenses("/expenses?month=2026-09&view=all");
+    await screen.findByText("Corner Grocer");
+    expect(seen.at(-1)!.has("include_booked_elsewhere")).toBe(false);
+  });
+
+  test("the list a Paid link opens sums to the Paid figure; a greyed row is left out of it", async () => {
+    // The API honours include_booked_elsewhere=false, as the backend test proves.
+    const all = [
+      food({ id: "f1", description: "Power", amount: "-60.0000" }),
+      food({ id: "f2", description: "Water", amount: "-15.5000" }),
+      food({
+        id: "f3",
+        description: "Late bill",
+        amount: "-99.0000",
+        counts_in_month: "2026-10",
+        counted_elsewhere: true,
+      }),
+    ];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        const u = new URL(request.url).searchParams;
+        const items =
+          u.get("include_booked_elsewhere") === "false"
+            ? all.filter((r) => !r.counted_elsewhere)
+            : all;
+        return HttpResponse.json(page(items));
+      }),
+    );
+    renderExpenses(`/expenses?month=2026-09&view=all&category=${FOOD}`);
+    await screen.findByText("Power");
+    expect(screen.getByText("Water")).toBeInTheDocument();
+    expect(screen.queryByText("Late bill")).not.toBeInTheDocument();
+    // The listed amounts are exactly the rows the category's month total sums.
+    expect(screen.getByText("−€60.00")).toBeInTheDocument();
+    expect(screen.getByText("−€15.50")).toBeInTheDocument();
+    expect(screen.queryByText("−€99.00")).not.toBeInTheDocument();
+  });
+
+  test("changing the category filter moves the URL's category; clearing it drops it", async () => {
+    const RENT = "0192f3a4-5b6c-7d8e-9f01-23456789abce";
+    server.use(
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json([
+          { ...CATEGORIES[0]!, id: FOOD },
+          { ...CATEGORIES[1]!, id: RENT },
+        ]),
+      ),
+    );
+    const { router, user } = renderExpenses(
+      `/expenses?month=2026-09&view=all&category=${FOOD}`,
+    );
+    await screen.findByText("Corner Grocer");
+    await user.selectOptions(screen.getByLabelText("Category"), RENT);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        category: RENT,
+      }),
+    );
+    await user.selectOptions(screen.getByLabelText("Category"), "");
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("category"),
+    );
   });
 });

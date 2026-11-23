@@ -12,9 +12,10 @@ environment variable, and e2e/shots) makes its codes from it. Enable Banking's g
 captured on that household, before any bank is connected. `bank` then brings everything else.
 
 Everything goes through the API where there is one: the account, the household, categories,
-the manual account, plan roles, rules (applied), hand-sorted entries, the month close and the
-plan's Confirm. Only what a real bank would bring is written straight to the database: the
-"Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
+the manual account, plan roles, rules (applied), hand-sorted entries, the Electricity and Water
+utilities (typed readings, and last year's sheet), the month close and the plan's Confirm.
+Only what a real bank would bring is written straight to the database:
+the "Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
 
 Google Drive is shown connected without ever asking Google: its settings are written straight
 to the database after the demo's one backup has run (so the worker found Drive off and sent
@@ -224,6 +225,12 @@ def at(month: date, day: int) -> date:
 def amount(lo: str, hi: str) -> Decimal:
     a, b = int(Decimal(lo) * 100), int(Decimal(hi) * 100)
     return Decimal(random.randint(min(a, b), max(a, b))) / 100
+
+
+def consumption_for(bill: Decimal, tariff: Decimal) -> Decimal:
+    """What a bill buys at a steady tariff, give or take 3% (so a price per unit is plausible)."""
+    noise = Decimal(random.randint(-30, 30)) / 1000
+    return (bill / tariff * (1 + noise)).quantize(Decimal("0.1"))
 
 
 def bank_rows(today: date) -> list[Row]:
@@ -612,6 +619,59 @@ def bank(*, confirm: bool) -> None:
                     "outcome": {"kind": "category", "category_id": cats[category]},
                 },
             )
+
+    log("hand-sorted entries done")
+
+    # Electricity and Water as utilities. Paid shows from Expenses (expenses_live, the months the
+    # bank covers) and from a sheet (last year's earlier months); no Expenses spreadsheet import
+    # is seeded, as it would replace those months' bank entries. A typed reading for each past
+    # bank month follows its bill at a steady invented tariff, so the price per unit barely moves.
+    units = {"Electricity": "kWh", "Water": "m\u00b3"}
+    for name, unit in units.items():
+        api.patch(f"/categories/{cats[name]}", {"is_utility": True, "unit": unit})
+    first = months_back(today, MONTHS - 1)
+    bills = {"Electricity": POWER_BILLS, "Water": WATER_BILLS}
+    tariffs = {"Electricity": Decimal("0.28"), "Water": Decimal("3.4")}  # per kWh, per m3
+    readings = 0
+    for name, table in bills.items():
+        for back in range(MONTHS - 1, 0, -1):
+            month = months_back(today, back)
+            value = consumption_for(abs(Decimal(table[back])), tariffs[name])
+            api.put(f"/utilities/{cats[name]}/months/{month:%Y-%m}", {"consumption": str(value)})
+            readings += 1
+    sheet_year = today.year - 1
+    sheets = []
+    for name, table in bills.items():
+        amounts = [abs(Decimal(v)) for v in table]
+        consumption: dict[str, str] = {}
+        paid: dict[str, str] = {}
+        for m in range(1, 13):
+            if date(sheet_year, m, 1) >= first:
+                continue
+            bill = amount(str(min(amounts)), str(max(amounts)))
+            paid[str(m)] = str(bill)
+            # Last year's tariff was about 5% lower.
+            consumption[str(m)] = str(consumption_for(bill, tariffs[name] * Decimal("0.95")))
+        if consumption:
+            sheets.append(
+                {
+                    "sheet": name,
+                    "category_id": cats[name],
+                    "consumption": consumption,
+                    "paid": paid,
+                }
+            )
+    if sheets:
+        api.post(
+            "/utilities/import/commit",
+            {
+                "file_name": f"utilities-{sheet_year}.xlsx",
+                "year": sheet_year,
+                "sheets": sheets,
+                "dry_run": False,
+            },
+        )
+    log(f"utilities: {readings} readings typed, {sheet_year}'s earlier months from a sheet")
 
     api.post(f"/plan/{last_month:%Y-%m}/close")
     log(f"{last_month:%B %Y} closed")

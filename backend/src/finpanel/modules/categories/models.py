@@ -16,6 +16,7 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     emoji: Mapped[str] = mapped_column(String(16), nullable=False)
     kind: Mapped[str] = mapped_column(String(10), nullable=False, default="expense")
     is_utility: Mapped[bool] = mapped_column(nullable=False, default=False)
+    unit: Mapped[str | None] = mapped_column(String(16))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -5,7 +5,13 @@ import { displayLocale } from "@/shared/format";
 import { IconButton } from "@/shared/ui/IconButton";
 import { addMonths, monthLabel } from "./month";
 
-type Props = { month: string; max: string; onChange: (month: string) => void };
+type Props = {
+  month: string;
+  max: string;
+  /** The earliest month reachable, when there is one: ‹ is disabled there. */
+  min?: string;
+  onChange: (month: string) => void;
+};
 
 /**
  * The switcher's outer box. Fixed, so a long month name never moves the arrows, and shared
@@ -14,7 +20,7 @@ type Props = { month: string; max: string; onChange: (month: string) => void };
 export const MONTH_SWITCHER_BOX = "h-10 w-52 sm:w-60";
 
 /** ‹ September 2026 ›. Later months are reachable only up to `max` (see ExpensesPage). */
-export function MonthSwitcher({ month, max, onChange }: Props) {
+export function MonthSwitcher({ month, max, min, onChange }: Props) {
   const { t, i18n } = useTranslation();
   const locale = displayLocale(i18n.language, useLocale());
   return (
@@ -26,6 +32,8 @@ export function MonthSwitcher({ month, max, onChange }: Props) {
       <IconButton
         size="sm"
         label={t("expenses.month.previous")}
+        disabled={min !== undefined && month <= min}
+        className="disabled:hover:bg-transparent disabled:hover:text-text-muted"
         onClick={() => onChange(addMonths(month, -1))}
         icon={<ChevronLeft aria-hidden="true" className="h-4 w-4" />}
       />

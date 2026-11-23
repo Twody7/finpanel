@@ -1,4 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -69,6 +76,8 @@ type Props = {
   onSelect?: (id: string) => void;
   /** Where there is no room for the panel: a button per row opens the details. */
   onDetails?: (id: string) => void;
+  /** A row to scroll into view and, when it is a utility, put the cursor in its unit. */
+  focusUnitId?: string;
 };
 
 export function CategoryEditor({
@@ -85,10 +94,13 @@ export function CategoryEditor({
   selectedId,
   onSelect,
   onDetails,
+  focusUnitId,
 }: Props) {
   const { t } = useTranslation();
   const listId = useId();
   const kindHintId = useId();
+  const kindLockedId = useId();
+  const unitHintId = useId();
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [draft, setDraft] = useState<CategoryIn>({
@@ -99,6 +111,7 @@ export function CategoryEditor({
   });
   const active = categories.filter((c) => c.archived_at === null);
   const archived = categories.filter((c) => c.archived_at !== null);
+  const anyLocked = active.some(incomeLocked);
   const ids = active.map((c) => c.id);
 
   // Pointer drag for the mouse; Space/Enter + arrow keys on the handle for the keyboard.
@@ -230,7 +243,7 @@ export function CategoryEditor({
                   <th scope="col" className={TH}>
                     {t("categories.kind")}
                   </th>
-                  <th scope="col" className={TH}>
+                  <th scope="col" className={`${TH} min-w-[9.5rem]`}>
                     {t("categories.utility")}
                   </th>
                   <th scope="col" className={TH}>
@@ -248,6 +261,9 @@ export function CategoryEditor({
                       key={c.id}
                       category={c}
                       kindHintId={kindHintId}
+                      kindLockedId={kindLockedId}
+                      unitHintId={unitHintId}
+                      focusUnit={c.id === focusUnitId}
                       onUpdate={onUpdate}
                       onArchive={onArchive}
                       onDelete={onDelete ? () => setDeleting(c) : undefined}
@@ -264,6 +280,10 @@ export function CategoryEditor({
               here), and how to reorder: visible text, not only the handle's tooltip. */}
           <div className="flex flex-col gap-1 text-xs text-text-muted">
             <p id={kindHintId}>{t("categories.kindHint")}</p>
+            {anyLocked && (
+              <p id={kindLockedId}>{t("categories.kindIncomeLocked")}</p>
+            )}
+            <p id={unitHintId}>{t("categories.unitHint")}</p>
             <p>{t("categories.dragHint")}</p>
           </div>
         </DndContext>
@@ -324,9 +344,15 @@ export function CategoryEditor({
   );
 }
 
+/** A utility is an expense: its Kind can't be turned to income while Utility is on. */
+const incomeLocked = (c: Category) => c.kind === "expense" && c.is_utility;
+
 function SortableRow({
   category: c,
   kindHintId,
+  kindLockedId,
+  unitHintId,
+  focusUnit = false,
   onUpdate,
   onArchive,
   onDelete,
@@ -336,6 +362,9 @@ function SortableRow({
 }: {
   category: Category;
   kindHintId: string;
+  kindLockedId: string;
+  unitHintId: string;
+  focusUnit?: boolean;
   selected?: boolean;
   onSelect?: () => void;
   onDetails?: () => void;
@@ -354,9 +383,28 @@ function SortableRow({
     transition,
     isDragging,
   } = useSortable({ id: c.id });
+  const rowRef = useRef<HTMLTableRowElement | null>(null);
+  const unitRef = useRef<HTMLInputElement | null>(null);
+  const wasUtility = useRef(c.is_utility);
+  // Switching Utility on puts the cursor in an empty unit, so the next keystroke goes where
+  // it is wanted; a kept unit coming back does not take the focus.
+  useEffect(() => {
+    if (c.is_utility && !wasUtility.current && !c.unit)
+      unitRef.current?.focus();
+    wasUtility.current = c.is_utility;
+  }, [c.is_utility, c.unit]);
+  // A deep link (Utilities' "Add a unit"): bring the row into view and focus its unit.
+  useEffect(() => {
+    if (!focusUnit) return;
+    rowRef.current?.scrollIntoView({ block: "center" });
+    unitRef.current?.focus();
+  }, [focusUnit]);
   return (
     <tr
-      ref={setNodeRef}
+      ref={(node) => {
+        rowRef.current = node;
+        setNodeRef(node);
+      }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       // A row being dragged floats above the others, so it takes the floating-layer shadow.
       // Picked by a click anywhere on the row or by focus landing in any of its controls,
@@ -414,7 +462,9 @@ function SortableRow({
         <div className="relative w-fit">
           <select
             aria-label={t("categories.kind")}
-            aria-describedby={kindHintId}
+            aria-describedby={
+              incomeLocked(c) ? `${kindHintId} ${kindLockedId}` : kindHintId
+            }
             value={c.kind}
             onChange={(e) =>
               onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
@@ -424,18 +474,43 @@ function SortableRow({
             className="min-h-9 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent pl-2 pr-9 text-sm text-text transition-colors hover:border-input focus-visible:border-primary"
           >
             <option value="expense">{t("categories.expense")}</option>
-            <option value="income">{t("categories.income")}</option>
+            {/* A utility is an expense: the server refuses the change; this keeps the
+                person from meeting it. The label stays "Income", so the column keeps its
+                width when Utility flips; why it is off is under the list and in a title. */}
+            <option
+              value="income"
+              disabled={incomeLocked(c)}
+              title={
+                incomeLocked(c) ? t("categories.kindIncomeLocked") : undefined
+              }
+            >
+              {t("categories.income")}
+            </option>
           </select>
           <SelectChevron />
         </div>
       </td>
       <td className={`${TD} whitespace-nowrap py-2`}>
-        <Switch
-          label={t("categories.utility")}
-          hideLabel
-          checked={c.is_utility}
-          onChange={(v) => onUpdate(c.id, { is_utility: v })}
-        />
+        {/* An income row has no switch: a utility is an expense. */}
+        {c.kind === "expense" && (
+          <div className="inline-flex items-center gap-2">
+            <Switch
+              label={t("categories.utility")}
+              hideLabel
+              checked={c.is_utility}
+              onChange={(v) => onUpdate(c.id, { is_utility: v })}
+            />
+            {c.is_utility && (
+              <UnitCell
+                ref={unitRef}
+                name={c.name}
+                unit={c.unit ?? ""}
+                describedBy={unitHintId}
+                onCommit={(unit) => onUpdate(c.id, { unit })}
+              />
+            )}
+          </div>
+        )}
       </td>
       <td className={`${TD} whitespace-nowrap py-2 text-right`}>
         <div className="flex justify-end gap-1">
@@ -461,6 +536,54 @@ function SortableRow({
     </tr>
   );
 }
+
+const UnitCell = forwardRef<
+  HTMLInputElement,
+  {
+    name: string;
+    unit: string;
+    describedBy: string;
+    onCommit: (v: string) => void;
+  }
+>(function UnitCell({ name, unit, describedBy, onCommit }, ref) {
+  const { t } = useTranslation();
+  const [v, setV] = useState(unit);
+  const own = useRef<HTMLInputElement | null>(null);
+  // A unit that changes elsewhere shows here, but never under the cursor: the person's own
+  // save comes back equal to what they typed, so nothing is rewritten while they stay in it.
+  useEffect(() => {
+    if (document.activeElement !== own.current) setV(unit);
+  }, [unit]);
+  const commit = () => {
+    const trimmed = v.trim();
+    setV(trimmed);
+    if (trimmed !== unit) onCommit(trimmed);
+  };
+  return (
+    <input
+      ref={(node) => {
+        own.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
+      aria-label={t("categories.unitFor", { name })}
+      aria-describedby={describedBy}
+      placeholder={t("categories.unitPlaceholder")}
+      maxLength={16}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        }
+      }}
+      // Always outlined, unlike the name: it is usually empty when it appears.
+      className="min-h-9 w-24 rounded-md border border-input bg-surface px-2 text-sm text-text transition-colors hover:border-text-muted focus-visible:border-primary"
+    />
+  );
+});
 
 function NameCell({
   name,

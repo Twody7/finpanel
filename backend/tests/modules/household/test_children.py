@@ -28,7 +28,7 @@ from finpanel.modules.investments.models import (
 from finpanel.modules.jobs.models import JobRun
 
 BASE = "/api/v1/household/children"
-OLD_PAGES = ["home", "expenses", "plan", "investments", "networth"]
+OLD_PAGES = ["home", "expenses", "plan", "investments", "networth", "utilities"]
 ACTOR = uuid.uuid4()
 
 

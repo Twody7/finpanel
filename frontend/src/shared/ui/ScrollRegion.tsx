@@ -31,7 +31,7 @@ export function ScrollRegion({ label, hint, className = "", children }: Props) {
           {hint}
         </p>
       )}
-      <div className="relative">
+      <div className="relative isolate">
         <div
           ref={ref}
           role="region"

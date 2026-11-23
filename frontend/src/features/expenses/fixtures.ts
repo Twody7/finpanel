@@ -26,6 +26,7 @@ const cat = (
   emoji,
   kind,
   is_utility: false,
+  unit: null,
   sort_order: sort,
   archived_at: archived ? "2026-01-01T00:00:00Z" : null,
   in_use: false,

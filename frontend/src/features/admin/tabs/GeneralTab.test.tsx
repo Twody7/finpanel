@@ -149,6 +149,7 @@ test("Menu entries are a grid, row by row in menu order, each with its sidebar i
     "Monthly plan",
     "Investments",
     "Net worth",
+    "Utilities",
   ]);
   const icons = rows.map((r) =>
     Array.from(r.querySelector("svg")!.classList).find((c) =>
@@ -161,6 +162,7 @@ test("Menu entries are a grid, row by row in menu order, each with its sidebar i
     "lucide-calendar-check",
     "lucide-trending-up",
     "lucide-gem",
+    "lucide-gauge",
   ]);
 });
 

@@ -139,3 +139,23 @@ test("in a page column too narrow for the panel (a docked guide beside it), rows
     HTMLElement.prototype.getBoundingClientRect = realRect;
   }
 });
+
+test("a linked category is selected and its unit input focused", async () => {
+  const list = CATEGORIES.filter((c) => !c.archived_at).map((c) =>
+    c.name === "Health" ? { ...c, is_utility: true } : c,
+  );
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const health = list.find((c) => c.name === "Health")!;
+  server.use(http.get("/api/v1/categories", () => HttpResponse.json(list)));
+  render(
+    <TestProviders>
+      <CategoriesTab linkedId={health.id} />
+    </TestProviders>,
+  );
+  expect(await screen.findByLabelText("Unit for Health")).toHaveFocus();
+  expect(
+    screen.getByRole("region", { name: "Details for Health" }),
+  ).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalled();
+});

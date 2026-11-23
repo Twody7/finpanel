@@ -8,9 +8,9 @@ from finpanel.modules.settings.keypair import validate_private_key_pem
 # The page Admin's children's savings switch shows and hides (`household.service`). Dropping it
 # through PUT/DELETE /settings is refused as the switch refuses it (settings/router.py).
 CHILDREN_PAGE = "children"
-PAGES = ["home", "expenses", "plan", "investments", "networth", CHILDREN_PAGE]
+PAGES = ["home", "expenses", "plan", "investments", "networth", "utilities", CHILDREN_PAGE]
 # Children's savings stays off until the household switches it on.
-DEFAULT_PAGES = ["home", "expenses", "plan", "investments", "networth"]
+DEFAULT_PAGES = ["home", "expenses", "plan", "investments", "networth", "utilities"]
 
 
 def _range(lo: int, hi: int):  # type: ignore[no-untyped-def]

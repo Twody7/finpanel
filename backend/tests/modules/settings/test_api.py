@@ -26,6 +26,7 @@ async def test_net_worth_page_is_on_by_default(logged_in: httpx.AsyncClient) -> 
         "plan",
         "investments",
         "networth",
+        "utilities",
     ]
     # And it can be switched off and on again like any page.
     h = await _h(logged_in)

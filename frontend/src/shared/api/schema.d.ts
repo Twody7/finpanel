@@ -2337,6 +2337,74 @@ export interface paths {
     patch: operations["update_value_api_v1_networth_items__item_id__values__value_id__patch"];
     trace?: never;
   };
+  "/utilities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Utilities Year */
+    get: operations["utilities_year_api_v1_utilities_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/utilities/{category_id}/months/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Reading */
+    put: operations["set_reading_api_v1_utilities__category_id__months__month__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/utilities/import/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Preview */
+    post: operations["import_preview_api_v1_utilities_import_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/utilities/import/commit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Commit */
+    post: operations["import_commit_api_v1_utilities_import_commit_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2729,6 +2797,15 @@ export interface components {
       /** Orientations */
       orientations?: string | null;
     };
+    /** Body_import_preview_api_v1_utilities_import_preview_post */
+    Body_import_preview_api_v1_utilities_import_preview_post: {
+      /** File */
+      file: string;
+      /** Decimal Separator */
+      decimal_separator?: ("," | ".") | null;
+      /** Orientations */
+      orientations?: string | null;
+    };
     /** Body_preview_degiro_import_api_v1_investments_imports_degiro_preview_post */
     Body_preview_degiro_import_api_v1_investments_imports_degiro_preview_post: {
       /** Portfolio */
@@ -3081,6 +3158,8 @@ export interface components {
        * @default false
        */
       is_utility: boolean;
+      /** Unit */
+      unit?: string | null;
     };
     /** CategoryOut */
     CategoryOut: {
@@ -3097,6 +3176,8 @@ export interface components {
       kind: string;
       /** Is Utility */
       is_utility: boolean;
+      /** Unit */
+      unit: string | null;
       /** Sort Order */
       sort_order: number;
       /** Archived At */
@@ -3117,6 +3198,8 @@ export interface components {
       kind?: ("expense" | "income") | null;
       /** Is Utility */
       is_utility?: boolean | null;
+      /** Unit */
+      unit?: string | null;
     };
     /** ChangeOut */
     ChangeOut: {
@@ -4948,6 +5031,14 @@ export interface components {
       /** Code */
       code?: string | null;
     };
+    /**
+     * ReadingIn
+     * @description One month's consumption; null clears it.
+     */
+    ReadingIn: {
+      /** Consumption */
+      consumption: number | string | null;
+    };
     /** ReadyOut */
     ReadyOut: {
       /** Status */
@@ -5743,6 +5834,163 @@ export interface components {
       must_change_password: boolean;
       /** Setup Completed */
       setup_completed: boolean;
+    };
+    /** UtilitiesOut */
+    UtilitiesOut: {
+      /** Currency */
+      currency: string;
+      /** Year */
+      year: number;
+      /** Years */
+      years: number[];
+      /** Current Month */
+      current_month: string;
+      /** Utilities */
+      utilities: components["schemas"]["UtilityOut"][];
+    };
+    /** UtilityChangeOut */
+    UtilityChangeOut: {
+      /** Base */
+      base: string | null;
+      /** Pct */
+      pct: number | null;
+    };
+    /** UtilityChangesOut */
+    UtilityChangesOut: {
+      last_month: components["schemas"]["UtilityChangeOut"];
+      last_year: components["schemas"]["UtilityChangeOut"];
+      average: components["schemas"]["UtilityChangeOut"];
+      /** Average Months */
+      average_months: number;
+    };
+    /** UtilityImportChangeOut */
+    UtilityImportChangeOut: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Month */
+      month: string;
+      /**
+       * Field
+       * @enum {string}
+       */
+      field: "consumption" | "paid";
+      /** Old */
+      old: string | null;
+      /** New */
+      new: string;
+      /** Replaces Typed */
+      replaces_typed: boolean;
+    };
+    /** UtilityImportIn */
+    UtilityImportIn: {
+      /** File Name */
+      file_name: string;
+      /** Year */
+      year: number;
+      /** Sheets */
+      sheets: components["schemas"]["UtilitySheetIn"][];
+      /**
+       * Dry Run
+       * @default false
+       */
+      dry_run: boolean;
+    };
+    /** UtilityImportOut */
+    UtilityImportOut: {
+      /** Year */
+      year: number;
+      /** Written */
+      written: number;
+      /** Changes */
+      changes: components["schemas"]["UtilityImportChangeOut"][];
+    };
+    /** UtilityImportPreviewOut */
+    UtilityImportPreviewOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "xlsx" | "csv";
+      /** Delimiter */
+      delimiter: string | null;
+      /** Decimal Separator */
+      decimal_separator: string;
+      /** Sheets */
+      sheets: components["schemas"]["ImportSheetOut"][];
+      /** Suggested */
+      suggested: {
+        [key: string]: string | null;
+      };
+    };
+    /** UtilityMonthOut */
+    UtilityMonthOut: {
+      /** Month */
+      month: string;
+      /** Consumption */
+      consumption: string | null;
+      /** Consumption Source */
+      consumption_source: ("typed" | "import") | null;
+      /** Paid */
+      paid: string | null;
+      /** Paid Source */
+      paid_source: ("expenses_imported" | "expenses_live" | "sheet") | null;
+      /** Per Unit */
+      per_unit: string | null;
+      consumption_changes: components["schemas"]["UtilityChangesOut"] | null;
+      per_unit_changes: components["schemas"]["UtilityChangesOut"] | null;
+    };
+    /** UtilityOut */
+    UtilityOut: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Name */
+      name: string;
+      /** Emoji */
+      emoji: string;
+      /** Unit */
+      unit: string | null;
+      /** Months */
+      months: components["schemas"]["UtilityMonthOut"][];
+      /** Total Consumption */
+      total_consumption: string | null;
+      /** Average Consumption */
+      average_consumption: string | null;
+      /** Total Paid */
+      total_paid: string | null;
+      /** Average Paid */
+      average_paid: string | null;
+      /** Average Per Unit */
+      average_per_unit: string | null;
+    };
+    /** UtilitySheetIn */
+    UtilitySheetIn: {
+      /** Sheet */
+      sheet: string;
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /**
+       * Consumption
+       * @default {}
+       */
+      consumption: {
+        [key: string]: number | string;
+      };
+      /**
+       * Paid
+       * @default {}
+       */
+      paid: {
+        [key: string]: number | string;
+      };
     };
     /** ValidationError */
     ValidationError: {
@@ -7911,6 +8159,7 @@ export interface operations {
         year?: number | null;
         view?: "triage" | "rule" | "all";
         category_id?: string | null;
+        include_booked_elsewhere?: boolean;
         account_id?: string | null;
         rule_id?: string | null;
         q?: string | null;
@@ -10253,6 +10502,137 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValueOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  utilities_year_api_v1_utilities_get: {
+    parameters: {
+      query?: {
+        year?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UtilitiesOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_reading_api_v1_utilities__category_id__months__month__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category_id: string;
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReadingIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_preview_api_v1_utilities_import_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_import_preview_api_v1_utilities_import_preview_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UtilityImportPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_commit_api_v1_utilities_import_commit_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UtilityImportIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UtilityImportOut"];
         };
       };
       /** @description Validation Error */

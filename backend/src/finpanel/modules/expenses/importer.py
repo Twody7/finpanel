@@ -3,7 +3,8 @@
 The upload is untrusted: the size is checked before anything is parsed, an .xlsx is checked
 for zip expansion before openpyxl opens it, and openpyxl parses XML through defusedxml
 (installed alongside it, which openpyxl detects). Numbers become Decimal through their string
-form and are rounded to cents, so a float from a cell never reaches arithmetic.
+form and are rounded to cents (or the caller's quantum), so a float from a cell never reaches
+arithmetic.
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ _SCAN_COLS = 100
 # anchor can stretch a sheet's declared size to Excel's limits; only real values count.
 _OVERFLOW_ROWS = 5000
 _OVERFLOW_COLS = 200
-_CENT = Decimal("0.01")
+CENT = Decimal("0.01")
+_CENT = CENT
 UNREADABLE = "Couldn't read this file — save it as .xlsx or .csv and try again"
 
 Cell = str | Decimal | date | None
@@ -108,6 +110,7 @@ def parse_upload(
     *,
     decimal_separator: str,
     orientations: Mapping[str, str] | None = None,
+    quantum: Decimal = _CENT,
 ) -> ParsedFile:
     if len(data) > MAX_FILE_BYTES:
         raise ImportFileError("The file is larger than 5 MB")
@@ -123,7 +126,7 @@ def parse_upload(
     else:
         raise ImportFileError("Choose an .xlsx or .csv file")
     overrides = orientations or {}
-    sheets = [_shape(g, decimal_separator, overrides.get(g.name)) for g in grids]
+    sheets = [_shape(g, decimal_separator, overrides.get(g.name), quantum) for g in grids]
     return ParsedFile(kind, sheets, delimiter, decimal_separator)
 
 
@@ -282,7 +285,7 @@ def _number(text: str, decimal_separator: str) -> Decimal | None:
     return -value if negative else value
 
 
-def _value(cell: Cell, decimal_separator: str) -> Decimal | None:
+def _value(cell: Cell, decimal_separator: str, quantum: Decimal = _CENT) -> Decimal | None:
     if cell is None:
         return None
     if isinstance(cell, Decimal):
@@ -295,7 +298,7 @@ def _value(cell: Cell, decimal_separator: str) -> Decimal | None:
             return None
         raw = parsed
     try:
-        return raw.quantize(_CENT, rounding=ROUND_HALF_UP)
+        return raw.quantize(quantum, rounding=ROUND_HALF_UP)
     except InvalidOperation as exc:
         raise ValueError(str(cell)) from exc
 
@@ -307,7 +310,9 @@ _NUMERIC_LOOKING = re.compile(
 )
 
 
-def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedSheet:
+def _shape(
+    grid: _Grid, decimal_separator: str, override: str | None, quantum: Decimal = _CENT
+) -> ParsedSheet:
     cells = grid.cells
     orientation: Orientation = "rows" if override == "rows" else "columns"
 
@@ -349,7 +354,7 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
                 isinstance(cell, str) and _NUMERIC_LOOKING.match(cell)
             ):
                 try:
-                    value = _value(cell, decimal_separator)
+                    value = _value(cell, decimal_separator, quantum)
                 except ValueError:
                     unreadable.append(address)
                     texts[i] = _text(cell)

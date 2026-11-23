@@ -239,3 +239,21 @@ test("a number only in unticked rows (a year in a title row) asks for no month",
   choice.mapping.Title = "skip";
   expect(unsetColumns(sheet, choice).map((h) => h.text)).toEqual(["B"]);
 });
+
+test("another import passes which rows it brings in", () => {
+  const sheet = {
+    ...preview.sheets[0]!,
+    lines: [
+      line("Title", { values: { "0": "2026.00" }, texts: {} }),
+      line("Used", { values: { "1": "10.00", "2": "12.00" } }),
+    ],
+  };
+  // No mapping at all: the rows' choice is the caller's own.
+  const choice = { monthOverrides: { 1: 3 } };
+  const onlyUsed = (label: string) => label === "Used";
+  expect(unsetColumns(sheet, choice, onlyUsed).map((h) => h.text)).toEqual([
+    "C",
+  ]);
+  expect(fillPlan(sheet, choice, 1, onlyUsed)).toEqual([[2, 4]]);
+  expect(unsetColumns(sheet, choice, () => false)).toEqual([]);
+});

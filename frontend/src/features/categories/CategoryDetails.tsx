@@ -145,6 +145,7 @@ export function CategoryDetails({
           description={[
             t(income ? "categories.income" : "categories.expense"),
             c.is_utility ? t("categories.utility") : null,
+            c.is_utility && c.unit ? c.unit : null,
           ]
             .filter(Boolean)
             .join(" · ")}

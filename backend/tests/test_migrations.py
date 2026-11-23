@@ -91,7 +91,7 @@ def test_the_monthly_plan_migration_round_trips_and_renames_the_page(pg_url: str
         command.upgrade(cfg, "head")
         assert _sql(
             pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
-        ) == [(["home", "plan", "expenses", "networth"],)]
+        ) == [(["home", "plan", "expenses", "networth", "utilities"],)]
         command.downgrade(cfg, "0004")
         assert _sql(
             pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
@@ -458,4 +458,89 @@ def test_0014_turns_networth_page_on(pg_url: str) -> None:
         assert _sql(pg_url, "SELECT to_regclass('net_worth_item') IS NULL") == [(True,)]
     finally:
         _sql(pg_url, "DELETE FROM setting WHERE key = 'navigation.enabled_pages'")
+        command.upgrade(cfg, "head")
+
+
+def test_0016_turns_utilities_page_on(pg_url: str) -> None:
+    """0016 adds the Utilities page to a stored page list, once, and creates its table."""
+    cfg = _config(pg_url)
+
+    def _store(value: str | None) -> None:
+        _sql(pg_url, "DELETE FROM setting WHERE key = 'navigation.enabled_pages'")
+        if value is not None:
+            _sql(
+                pg_url,
+                "INSERT INTO setting (key, value_plain, is_secret) "  # noqa: S608
+                f"VALUES ('navigation.enabled_pages', '{value}'::jsonb, false)",
+            )
+
+    def _read() -> list[Any]:
+        return _sql(
+            pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
+        )
+
+    command.downgrade(cfg, "0015")
+    try:
+        _store('["home","plan","networth"]')
+        command.upgrade(cfg, "0016")
+        assert _read() == [(["home", "plan", "networth", "utilities"],)]
+        command.downgrade(cfg, "0015")
+        assert _read() == [(["home", "plan", "networth"],)]
+
+        _store('["home","utilities"]')
+        command.upgrade(cfg, "0016")
+        assert _read() == [(["home", "utilities"],)]
+        command.downgrade(cfg, "0015")
+
+        _store(None)
+        command.upgrade(cfg, "0016")
+        assert _read() == []
+        assert _sql(
+            pg_url,
+            "SELECT to_regclass('utility_month') IS NOT NULL, "
+            "EXISTS (SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'category' AND column_name = 'unit')",
+        ) == [(True, True)]
+        command.downgrade(cfg, "0015")
+        assert _sql(
+            pg_url,
+            "SELECT to_regclass('utility_month') IS NULL, "
+            "NOT EXISTS (SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'category' AND column_name = 'unit')",
+        ) == [(True, True)]
+    finally:
+        _sql(pg_url, "DELETE FROM setting WHERE key = 'navigation.enabled_pages'")
+        command.upgrade(cfg, "head")
+
+
+def test_0016_switches_utility_off_on_income_categories(pg_url: str) -> None:
+    """A utility flag on an income category cannot mean anything: 0016 clears it."""
+    cfg = _config(pg_url)
+    hid = "00000000-0000-7000-8000-0000000000d0"
+    command.downgrade(cfg, "0015")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "  # noqa: S608
+            f"setup_completed, singleton) VALUES ('{hid}', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        for n, kind in (("1", "income"), ("2", "expense")):
+            _sql(
+                pg_url,
+                "INSERT INTO category (id, household_id, name, emoji, kind, is_utility, "  # noqa: S608
+                f"sort_order) VALUES ('00000000-0000-7000-8000-0000000000d{n}', '{hid}', "
+                f"'Cat {n}', 'x', '{kind}', true, 0)",
+            )
+        command.upgrade(cfg, "0016")
+        assert _sql(
+            pg_url,
+            f"SELECT kind, is_utility FROM category WHERE household_id = '{hid}' ORDER BY kind",  # noqa: S608
+        ) == [
+            ("expense", True),
+            ("income", False),
+        ]
+    finally:
+        _sql(pg_url, f"DELETE FROM category WHERE household_id = '{hid}'")  # noqa: S608
+        _sql(pg_url, f"DELETE FROM household WHERE id = '{hid}'")  # noqa: S608
         command.upgrade(cfg, "head")

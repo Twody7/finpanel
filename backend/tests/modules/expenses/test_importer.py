@@ -268,3 +268,15 @@ def test_chart_sheets_do_not_count_toward_the_sheet_limit() -> None:
 
     parsed = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
     assert len(parsed.sheets) == importer.MAX_SHEETS
+
+
+def test_quantum_keeps_four_decimals() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        wb.active.append(["Used", "12,3456"])
+
+    data = _xlsx(build)
+    fine = parse_upload("a.xlsx", data, decimal_separator=",", quantum=Decimal("0.0001"))
+    assert fine.sheets[0].lines[0].values == {1: Decimal("12.3456")}
+    assert parse_upload("a.xlsx", data, decimal_separator=",").sheets[0].lines[0].values == {
+        1: Decimal("12.35")
+    }

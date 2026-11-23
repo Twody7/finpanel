@@ -51,12 +51,14 @@ async def preview(
     *,
     decimal_separator: str | None,
     orientations: Mapping[str, str] | None,
+    quantum: Decimal = importer.CENT,
+    suggest: bool = True,
 ) -> ImportPreviewOut:
     household = await household_service.require_household(session)
     sep = decimal_separator or default_separator(household.locale, household.number_format)
     try:
         parsed = importer.parse_upload(
-            file_name, data, decimal_separator=sep, orientations=orientations
+            file_name, data, decimal_separator=sep, orientations=orientations, quantum=quantum
         )
     except importer.ImportFileError as exc:
         raise Unprocessable(str(exc)) from exc
@@ -73,7 +75,7 @@ async def preview(
                     formula_cells=list(line.formula_cells),
                     unreadable_cells=list(line.unreadable_cells),
                     # The household's own category names, not a word list: "Food" finds Food.
-                    suggested_category_id=by_name.get(normalise(line.label)),
+                    suggested_category_id=by_name.get(normalise(line.label)) if suggest else None,
                 )
             )
         sheets.append(

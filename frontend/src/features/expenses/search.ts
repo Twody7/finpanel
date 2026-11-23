@@ -15,6 +15,8 @@ export type ExpensesSearch = {
   rule?: string;
   /** Rule mode's year; `rule` without one (an older link, the rule-saved toast) is this year. */
   year?: number;
+  /** Only the entries of this category (a UUID): what a Paid figure elsewhere counts. */
+  category?: string;
   /** Only "asc" is ever written: newest first is the default and leaves the URL alone. */
   order?: "asc";
 };
@@ -30,6 +32,8 @@ export const isYear = (v: unknown) => {
   return typeof n === "number" && Number.isInteger(n) && n >= 2000 && n <= 2100;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Typed search params. Invalid values drop out rather than throwing, so a hand-edited URL still loads. */
 export function validateExpensesSearch(
   search: Record<string, unknown>,
@@ -42,6 +46,10 @@ export function validateExpensesSearch(
         : undefined,
     rule: typeof search.rule === "string" ? search.rule : undefined,
     year: isYear(search.year) ? Number(search.year) : undefined,
+    category:
+      typeof search.category === "string" && UUID.test(search.category)
+        ? search.category
+        : undefined,
     order: search.order === "asc" ? "asc" : undefined,
   };
 }

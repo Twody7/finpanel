@@ -11,6 +11,7 @@ import { FinishSignInGate } from "@/features/auth/FinishSignInGate";
 import { validateExpensesSearch } from "@/features/expenses/search";
 import { validatePlanSearch } from "@/features/plan/search";
 import { validateRestartingSearch } from "@/features/restart/search";
+import { validateUtilitiesSearch } from "@/features/utilities/search";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { PAGE } from "@/shared/ui/PageHeader";
@@ -41,6 +42,10 @@ const InvestmentsPage = named(
 const NetWorthPage = named(
   () => import("@/features/networth/NetWorthPage"),
   "NetWorthPage",
+);
+const UtilitiesPage = named(
+  () => import("@/features/utilities/UtilitiesPage"),
+  "UtilitiesPage",
 );
 const ChildrenPage = named(
   () => import("@/features/children/ChildrenPage"),
@@ -191,6 +196,10 @@ const transfersRoute = createRoute({
 });
 const investmentsRoute = protectedRoute("/investments", InvestmentsPage);
 const netWorthRoute = protectedRoute("/net-worth", NetWorthPage);
+// Its tab is a utility's category id; `year` and the summary's `month` ride in the search.
+const utilitiesRoute = protectedRoute("/utilities/{-$tab}", UtilitiesPage, {
+  validateSearch: validateUtilitiesSearch,
+});
 // Its tab is a child's id; the page shows its own notice while Children's savings is off.
 const childrenRoute = protectedRoute("/children/{-$tab}", ChildrenPage);
 // The bank sends the browser back here after a connection attempt via a full page load,
@@ -206,6 +215,8 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
         : undefined,
     // An account whose settings the Accounts tab opens (Admin → Monthly plan links to it).
     account: typeof search.account === "string" ? search.account : undefined,
+    // A category the Categories tab selects and whose unit it focuses (Utilities links here).
+    category: typeof search.category === "string" ? search.category : undefined,
     // A Kraken account whose key the Integrations tab asks for (a notification, Investments,
     // the Accounts tab's alert).
     replaceKey:
@@ -226,6 +237,7 @@ export const routeTree = rootRoute.addChildren([
     transfersRoute,
     investmentsRoute,
     netWorthRoute,
+    utilitiesRoute,
     childrenRoute,
     adminRoute,
   ]),
