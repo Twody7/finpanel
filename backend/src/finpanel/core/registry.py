@@ -554,6 +554,10 @@ class TrackerFactsRegistry:
     def register(self, provider: TrackerFactsProvider) -> None:
         self._provider = provider
 
+    def provider_name(self) -> str | None:
+        """The module of the registered provider, None while none is."""
+        return None if self._provider is None else self._provider.__module__
+
     async def get(self, session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
         if self._provider is None:
             return EMPTY_FACTS
