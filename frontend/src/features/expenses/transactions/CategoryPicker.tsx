@@ -20,6 +20,8 @@ type Props = {
   id: string;
   label: string;
   display: ReactNode;
+  /** A tracker's name, read before `display` and the first to truncate. */
+  prefix?: string;
   /** The full text of `display`, for when the trigger truncates it. */
   displayTitle?: string;
   /** A sorted row's emoji or icon, in front of `display`. */
@@ -79,6 +81,133 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
       o?.kind === "category" && o.group === "shortlist";
     const divided =
       p.options.some(isSuggestion) && p.options.some((o) => !isSuggestion(o));
+    // A tracker's options sit together under its name; the rest stand alone.
+    type Segment =
+      | { kind: "one"; o: PickerOption; n: number }
+      | {
+          kind: "group";
+          trackerId: string;
+          name: string;
+          items: { o: PickerOption; n: number }[];
+        };
+    const segments: Segment[] = [];
+    p.options.forEach((o, n) => {
+      if (o.kind === "category" && o.group === "tracker" && o.trackerId) {
+        const last = segments[segments.length - 1];
+        if (last?.kind === "group" && last.trackerId === o.trackerId)
+          last.items.push({ o, n });
+        else
+          segments.push({
+            kind: "group",
+            trackerId: o.trackerId,
+            name: o.trackerName ?? "",
+            items: [{ o, n }],
+          });
+      } else segments.push({ kind: "one", o, n });
+    });
+    const renderOption = (o: PickerOption, n: number) => {
+      const prev = p.options[n - 1];
+      const inGroup = o.kind === "category" && o.group === "tracker";
+      // After the suggestions, and after the last tracker group; a group brings its own.
+      const divider =
+        prev?.kind === "category" &&
+        !inGroup &&
+        (prev.group === "tracker" ||
+          (prev.group === "shortlist" &&
+            !(o.kind === "category" && o.group === "shortlist")));
+      return (
+        <Fragment key={o.key}>
+          {/* Suggestions above, everything else below. Hidden from assistive
+                        tech: a listbox may only hold options. */}
+          {divider && (
+            <li aria-hidden="true" className="mx-1 my-1 h-px bg-border" />
+          )}
+          <li
+            id={optionId(n)}
+            role="option"
+            // Long names truncate; the full one stays on hover.
+            title={o.label}
+            aria-selected={n === p.activeOption}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              p.onPick(o);
+            }}
+            onMouseEnter={() => p.onHover?.(n)}
+            className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
+              n === p.activeOption
+                ? "bg-primary-subtle"
+                : "hover:bg-surface-subtle"
+            }`}
+          >
+            {o.kind === "category" && (
+              <span aria-hidden="true" className={MARK}>
+                {o.emoji}
+              </span>
+            )}
+            {(o.kind === "transfer" || o.kind === "possible_transfer") && (
+              <span aria-hidden="true" className={MARK}>
+                <ArrowLeftRight className="h-4 w-4" />
+              </span>
+            )}
+            {o.kind === "excluded" && (
+              <span aria-hidden="true" className={MARK}>
+                <Ban className="h-4 w-4" />
+              </span>
+            )}
+            <span className="flex-1 truncate">
+              {o.label}
+              {o.kind === "category" && o.trackerName && (
+                <span className="sr-only">
+                  {t("expenses.picker.inTracker", {
+                    tracker: o.trackerName,
+                  })}
+                </span>
+              )}
+            </span>
+            {/* Against the money's direction: allowed, and said what it means.
+                          The space keeps the words apart in the option's name; flex layout
+                          drops it on screen. */}
+            {o.kind === "category" && o.against && " "}
+            {o.kind === "category" && o.against && (
+              <span
+                className={`shrink-0 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
+              >
+                {t(
+                  o.against === "refund"
+                    ? "expenses.picker.asRefund"
+                    : "expenses.picker.reducesIncome",
+                )}
+              </span>
+            )}
+            {/* Suggested by the rule that matched this entry: the lightning that
+                          marks rule-set rows and the Rules tab, muted off the highlight. */}
+            {o.kind === "category" && o.group === "shortlist" && (
+              <span
+                className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
+              >
+                <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="sr-only">
+                  {t("expenses.picker.suggestedSr")}
+                </span>
+              </span>
+            )}
+            {/* What the row already has: picking it again only closes the list.
+                          A check alone, muted off the highlight; assistive tech hears
+                          ", current" in the name. */}
+            {o.current && (
+              <span
+                className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
+              >
+                <Check aria-hidden="true" className="h-4 w-4" />
+                <span className="sr-only">
+                  {t("expenses.picker.currentSr")}
+                </span>
+              </span>
+            )}
+          </li>
+        </Fragment>
+      );
+    };
     return (
       // Flex, so a content-sized chip sits on no text baseline that would add height below it.
       <div className="relative flex w-full">
@@ -103,6 +232,14 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               {p.mark && (
                 <span aria-hidden="true" className="emoji items-center">
                   {p.mark}
+                </span>
+              )}
+              {p.prefix && (
+                <span
+                  className="min-w-0 max-w-[45%] truncate"
+                  title={p.displayTitle}
+                >
+                  {p.prefix} ›
                 </span>
               )}
               <span className="min-w-0 truncate" title={p.displayTitle}>
@@ -147,96 +284,29 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               // would end flush and look complete.
               className={`overflow-y-auto ${divided ? "max-h-[17.4375rem]" : "max-h-[16.875rem]"}`}
             >
-              {p.options.map((o, n) => {
-                const prev = p.options[n - 1];
-                const divider =
-                  prev?.kind === "category" &&
-                  prev.group === "shortlist" &&
-                  !(o.kind === "category" && o.group === "shortlist");
+              {segments.map((seg) => {
+                if (seg.kind === "one") return renderOption(seg.o, seg.n);
+                const labelId = `${p.id}-grp-${seg.trackerId}`;
+                const prev = p.options[seg.items[0]!.n - 1];
                 return (
-                  <Fragment key={o.key}>
-                    {/* Suggestions above, everything else below. Hidden from assistive
-                        tech: a listbox may only hold options. */}
-                    {divider && (
+                  <Fragment key={`g:${seg.trackerId}`}>
+                    {/* Set off from what is above, the suggestions included. */}
+                    {prev && (
                       <li
                         aria-hidden="true"
                         className="mx-1 my-1 h-px bg-border"
                       />
                     )}
-                    <li
-                      id={optionId(n)}
-                      role="option"
-                      // Long names truncate; the full one stays on hover.
-                      title={o.label}
-                      aria-selected={n === p.activeOption}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        p.onPick(o);
-                      }}
-                      onMouseEnter={() => p.onHover?.(n)}
-                      className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
-                        n === p.activeOption
-                          ? "bg-primary-subtle"
-                          : "hover:bg-surface-subtle"
-                      }`}
-                    >
-                      {o.kind === "category" && (
-                        <span aria-hidden="true" className={MARK}>
-                          {o.emoji}
-                        </span>
-                      )}
-                      {(o.kind === "transfer" ||
-                        o.kind === "possible_transfer") && (
-                        <span aria-hidden="true" className={MARK}>
-                          <ArrowLeftRight className="h-4 w-4" />
-                        </span>
-                      )}
-                      {o.kind === "excluded" && (
-                        <span aria-hidden="true" className={MARK}>
-                          <Ban className="h-4 w-4" />
-                        </span>
-                      )}
-                      <span className="flex-1 truncate">{o.label}</span>
-                      {/* Against the money's direction: allowed, and said what it means.
-                          The space keeps the words apart in the option's name; flex layout
-                          drops it on screen. */}
-                      {o.kind === "category" && o.against && " "}
-                      {o.kind === "category" && o.against && (
-                        <span
-                          className={`shrink-0 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
-                        >
-                          {t(
-                            o.against === "refund"
-                              ? "expenses.picker.asRefund"
-                              : "expenses.picker.reducesIncome",
-                          )}
-                        </span>
-                      )}
-                      {/* Suggested by the rule that matched this entry: the lightning that
-                          marks rule-set rows and the Rules tab, muted off the highlight. */}
-                      {o.kind === "category" && o.group === "shortlist" && (
-                        <span
-                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
-                        >
-                          <Zap aria-hidden="true" className="h-3.5 w-3.5" />
-                          <span className="sr-only">
-                            {t("expenses.picker.suggestedSr")}
-                          </span>
-                        </span>
-                      )}
-                      {/* What the row already has: picking it again only closes the list.
-                          A check alone, muted off the highlight; assistive tech hears
-                          ", current" in the name. */}
-                      {o.current && (
-                        <span
-                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
-                        >
-                          <Check aria-hidden="true" className="h-4 w-4" />
-                          <span className="sr-only">
-                            {t("expenses.picker.currentSr")}
-                          </span>
-                        </span>
-                      )}
+                    <li role="group" aria-labelledby={labelId}>
+                      <span
+                        id={labelId}
+                        className="block px-2.5 pb-1 pt-2 text-xs font-medium text-text-muted"
+                      >
+                        {seg.name}
+                      </span>
+                      <ul role="presentation">
+                        {seg.items.map((it) => renderOption(it.o, it.n))}
+                      </ul>
                     </li>
                   </Fragment>
                 );

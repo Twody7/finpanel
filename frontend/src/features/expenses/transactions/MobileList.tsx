@@ -8,11 +8,13 @@ import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
+import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
 import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { rawText } from "./rawText";
+import { NO_FACTS, trackerFacts } from "./trackerRows";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
 import {
   filterOptions,
@@ -28,6 +30,10 @@ type Props = {
   categories: Category[];
   /** The categories a row's sheet offers, when they differ by row (a tracker's page). */
   categoriesFor?: (row: Txn) => Category[];
+  /** Every tracker, in Expenses: as `TriageRow`'s. Left out on a tracker's own page. */
+  trackers?: Tracker[];
+  /** Every tracker, for grouping the sheet's categories (a tracker's page too). */
+  pickerTrackers?: Tracker[];
   showAccount: boolean;
   onPick: (row: Txn, option: PickerOption) => void;
   onRemember: (row: Txn, option: PickerOption) => void;
@@ -54,6 +60,21 @@ type Props = {
   noneLabel?: string;
 };
 
+/** Whether option `n` is the first of a tracker's group. */
+const startsGroup = (options: PickerOption[], n: number) => {
+  const o = options[n];
+  const prev = options[n - 1];
+  return (
+    o?.kind === "category" &&
+    o.group === "tracker" &&
+    !(
+      prev?.kind === "category" &&
+      prev.group === "tracker" &&
+      prev.trackerId === o.trackerId
+    )
+  );
+};
+
 const optionText = (o: PickerOption) =>
   o.kind === "category" ? `${o.emoji} ${o.label}` : o.label;
 
@@ -66,6 +87,8 @@ export function MobileList({
   markDone = false,
   categories,
   categoriesFor,
+  trackers,
+  pickerTrackers,
   showAccount,
   onPick,
   onRemember,
@@ -96,7 +119,13 @@ export function MobileList({
   const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
   const offered = (row: Txn) => categoriesFor?.(row) ?? categories;
   const optionsOf = (row: Txn) =>
-    optionsForRow({ row, categories: offered(row), locale, t });
+    optionsForRow({
+      row,
+      categories: offered(row),
+      trackers: pickerTrackers ?? trackers,
+      locale,
+      t,
+    });
   const sheetOptions = useMemo(
     () =>
       sheetRow
@@ -104,13 +133,23 @@ export function MobileList({
             optionsForRow({
               row: sheetRow,
               categories: categoriesFor?.(sheetRow) ?? categories,
+              trackers: pickerTrackers ?? trackers,
               locale,
               t,
             }),
             query,
           )
         : [],
-    [sheetRow, categories, categoriesFor, locale, t, query],
+    [
+      sheetRow,
+      categories,
+      categoriesFor,
+      pickerTrackers,
+      trackers,
+      locale,
+      t,
+      query,
+    ],
   );
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const rowFocused = useRef(onRowFocused);
@@ -151,6 +190,9 @@ export function MobileList({
           const isSelected = selectMode && selected.has(r.id);
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
+          const facts = trackers
+            ? trackerFacts(r, categories, trackers)
+            : NO_FACTS;
           const elsewhere = r.counted_elsewhere;
           const steppedBack =
             recede === "excluded-only"
@@ -188,6 +230,12 @@ export function MobileList({
                   >
                     {r.description}
                   </span>
+                  {/* Beside the description, never truncated. */}
+                  {facts.notCounted && (
+                    <span className="ml-2 shrink-0 self-center">
+                      <Badge>{t("expenses.outcome.notCounted")}</Badge>
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 tabular-nums">
                   {/* The bank's sign stays; against the category's kind, a word says
@@ -200,7 +248,7 @@ export function MobileList({
                     </span>
                   )}
                   <span
-                    className={`font-medium ${tone.income && !elsewhere ? "text-success" : ""}`}
+                    className={`font-medium ${tone.income && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
                   >
                     {amount}
                   </span>
@@ -226,13 +274,19 @@ export function MobileList({
                   ) : sorted ? (
                     <>
                       <span aria-hidden="true">✓ </span>
-                      <OutcomeLabel row={r} categories={categories} />
+                      <OutcomeLabel
+                        row={r}
+                        categories={categories}
+                        trackers={trackers}
+                      />
                     </>
                   ) : (
                     // A hint, in the line's own muted colour: the whole row is the
                     // button that opens the sheet, so nothing here looks like a link.
                     <span>
-                      {noneLabel ?? t("expenses.mobile.chooseHint")}
+                      {facts.uncategorisedIn?.name ??
+                        noneLabel ??
+                        t("expenses.mobile.chooseHint")}
                       <span aria-hidden="true"> ›</span>
                     </span>
                   )}
@@ -381,8 +435,14 @@ export function MobileList({
                   {t("expenses.picker.noMatch")}
                 </li>
               )}
-              {sheetOptions.map((o) => (
+              {sheetOptions.map((o, n) => (
                 <li key={o.key}>
+                  {/* A tracker's categories sit under its name. */}
+                  {o.kind === "category" && startsGroup(sheetOptions, n) && (
+                    <span className="block px-2 pb-1 pt-3 text-xs font-medium text-text-muted">
+                      {o.trackerName}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => choose(sheetRow, o)}

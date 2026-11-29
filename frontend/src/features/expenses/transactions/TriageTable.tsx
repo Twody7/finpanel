@@ -13,6 +13,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, Search, Zap } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
+import { groupedOptions } from "@/features/trackers/grouping";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Button, buttonClass } from "@/shared/ui/Button";
@@ -60,6 +61,7 @@ import { useManualEntries } from "./useManualEntries";
 import { remPx, useElementWidth } from "@/shared/useElementWidth";
 import { useContentAtLeast } from "@/shared/contentWidth";
 import { amountTone } from "./OutcomeTag";
+import { useAllTrackers } from "./trackerRows";
 import {
   monthChangeDrops,
   useTriageActions,
@@ -237,7 +239,10 @@ export function TriageTable({
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const trackerId = tracker?.id;
-  const categoryData = useCategories(true, !!trackerId).data;
+  const categoryData = useCategories(true, { includeTrackers: true }).data;
+  const trackerList = useAllTrackers();
+  // Named on the rows only in Expenses: a tracker's page is the tracker.
+  const rowTrackers = trackerId ? undefined : trackerList;
   // On a tracker's page, the household's categories and this tracker's (never another
   // tracker's): what the rows' chips name and what an entry from a shared account may be
   // moved to (UX §2.6.3). Expenses: the household's alone, as the API lists them.
@@ -258,10 +263,23 @@ export function TriageTable({
     [categories, trackerId],
   );
   const ownAccountIds = tracker?.ownAccountIds;
+  // An entry on a tracker's own account takes that tracker's categories and nothing of the
+  // household's (the API refuses anything else); any other entry, the household's and every
+  // tracker's (a tracker's page: this one's).
   const pickFrom = useCallback(
-    (row: Txn) =>
-      ownAccountIds?.includes(row.account_id) ? scopeCategories : categories,
-    [ownAccountIds, scopeCategories, categories],
+    (row: Txn) => {
+      if (trackerId)
+        return ownAccountIds?.includes(row.account_id)
+          ? scopeCategories
+          : categories;
+      const own = trackerList.find((tr) =>
+        tr.account_ids.includes(row.account_id),
+      );
+      return own
+        ? categories.filter((c) => c.tracker_id === own.id)
+        : categories;
+    },
+    [trackerId, ownAccountIds, scopeCategories, categories, trackerList],
   );
   const [categoryId, setCategoryId] = useState(category);
   // A link or Back to another category is a new filter; the person's own pick comes back
@@ -443,10 +461,11 @@ export function TriageTable({
     return optionsForRow({
       row: active,
       categories: pickFrom(active),
+      trackers: trackerList,
       locale,
       t,
     });
-  }, [active, pickFrom, locale, t]);
+  }, [active, pickFrom, trackerList, locale, t]);
   const filtered = useMemo(
     () => filterOptions(options, grid.query),
     [options, grid.query],
@@ -733,12 +752,22 @@ export function TriageTable({
     <BulkBar
       count={grid.selected.size}
       categories={scopeCategories}
+      trackers={rowTrackers}
       onAssign={(o) => void assignSelected(o)}
       onClear={clearSelection}
     />
   );
   // Over their columns on the wide table, the labels are for assistive tech only and the
   // placeholder and empty options say what is shown; the phone's disclosure keeps its labels.
+  const categoryChoices = groupedOptions(scopeCategories, rowTrackers, (c) => ({
+    value: c.id,
+    // A tracker's archived categories stay, named so, for the entries they hold.
+    label: `${c.emoji} ${
+      tracker && c.archived_at
+        ? t("expenses.outcome.archived", { name: c.name })
+        : c.name
+    }`,
+  }));
   const categoryFilter = (
     <Select
       label={t("expenses.table.filters.category")}
@@ -751,16 +780,9 @@ export function TriageTable({
       }}
       options={[
         { value: "", label: t("expenses.table.filters.allCategories") },
-        ...scopeCategories.map((c) => ({
-          value: c.id,
-          // A tracker's archived categories stay, named so, for the entries they hold.
-          label: `${c.emoji} ${
-            tracker && c.archived_at
-              ? t("expenses.outcome.archived", { name: c.name })
-              : c.name
-          }`,
-        })),
+        ...categoryChoices.options,
       ]}
+      groups={categoryChoices.groups}
       className="w-full"
     />
   );
@@ -1245,7 +1267,9 @@ export function TriageTable({
             recede={tracker ? "excluded-only" : "sorted"}
             noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
             categories={categories}
-            categoriesFor={tracker ? pickFrom : undefined}
+            categoriesFor={pickFrom}
+            trackers={rowTrackers}
+            pickerTrackers={trackerList}
             showAccount={accounts.length > 1}
             onPick={(row, o) => void pick(o, false, row)}
             onRemember={(row, o) => void pick(o, true, row)}
@@ -1281,6 +1305,7 @@ export function TriageTable({
                 layout="dock"
                 count={grid.selected.size}
                 categories={scopeCategories}
+                trackers={rowTrackers}
                 onAssign={(o) => void assignSelected(o)}
                 onClear={clearSelection}
               />
@@ -1494,6 +1519,7 @@ export function TriageTable({
                 }
                 showAccount={accounts.length > 1}
                 categories={categories}
+                trackers={rowTrackers}
                 options={i === grid.row ? filtered : []}
                 open={i === grid.row && grid.open}
                 query={grid.query}
@@ -1523,6 +1549,7 @@ export function TriageTable({
                       optionsForRow({
                         row: r,
                         categories: pickFrom(r),
+                        trackers: trackerList,
                         locale,
                         t,
                       }),

@@ -11,7 +11,7 @@ export type CategoryPatch = components["schemas"]["CategoryPatch"];
 /** The household's categories; with `includeTrackers`, every tracker's too (`tracker_id`). */
 export const useCategories = (
   includeArchived = false,
-  includeTrackers = false,
+  { includeTrackers = false }: { includeTrackers?: boolean } = {},
 ) =>
   useQuery({
     queryKey: includeTrackers

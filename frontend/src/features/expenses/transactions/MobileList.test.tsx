@@ -1,8 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { BILL, counts, page, SYNCED_ACCOUNT, txn } from "../fixtures";
+import {
+  BILL,
+  CATEGORIES,
+  counts,
+  page,
+  SYNCED_ACCOUNT,
+  txn,
+} from "../fixtures";
 import { renderExpenses, searchSchema } from "../testing";
+import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
 
 beforeEach(() => {
   window.matchMedia = ((q: string) => ({
@@ -785,4 +793,42 @@ test("a pending row's sheet has no Link to recurring bill, even with a bill", as
   expect(
     within(pending).queryByRole("button", { name: "Link to recurring bill" }),
   ).toBeNull();
+});
+
+test("on the phone, a tracker's entry names its tracker and an uncounted side says so", async () => {
+  server.use(
+    http.get("/api/v1/trackers", () =>
+      HttpResponse.json([tracker({ id: "tr-pottery", name: "Pottery stall" })]),
+    ),
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "m1",
+            description: "Market day",
+            amount: "120.0000",
+            classification: "categorised",
+            category_id: "c-sales",
+            tracker_id: "tr-pottery",
+          }),
+          txn({
+            id: "m2",
+            description: "Kiln hire",
+            amount: "-35.0000",
+            account_id: "a-pottery",
+            tracker_id: "tr-pottery",
+          }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const market = await screen.findByRole("button", { name: /Market day/ });
+  expect(within(market).getByText("Not counted")).toBeInTheDocument();
+  expect(within(market).getByText(/Pottery stall ›/)).toBeInTheDocument();
+  const kiln = screen.getByRole("button", { name: /Kiln hire/ });
+  expect(within(kiln).getByText(/Pottery stall/)).toBeInTheDocument();
 });

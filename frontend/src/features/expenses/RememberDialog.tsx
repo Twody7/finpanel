@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, Plus } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
 import { useCategories } from "@/features/categories/useCategories";
+import { useTrackers } from "@/features/trackers/api";
+import { groupedOptions } from "@/features/trackers/grouping";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -266,7 +268,11 @@ export function RememberDialog({
   const toast = useToast();
   const navigate = useNavigateFn();
   const words = displayLocale(i18n.language, useLocale());
-  const allCategories = useCategories().data ?? [];
+  // The household's categories and every tracker's, so a rule can put entries into a
+  // tracker's category (its options sit in a group named for the tracker).
+  const allCategories =
+    useCategories(false, { includeTrackers: true }).data ?? [];
+  const trackers = useTrackers().data ?? [];
   const categories = allCategories.filter((c) => !c.archived_at);
   const linkMode = isLinkMode(mode) ? mode : null;
   const [start] = useState(() => initial(mode));
@@ -293,8 +299,9 @@ export function RememberDialog({
   const [action, setAction] = useState<Action>(start.action);
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
   // A bill is paid out: link and merge offer the expense categories only.
+  // A bill is the household's: never a tracker's category.
   const billOptions = categories
-    .filter((c) => c.kind !== "income")
+    .filter((c) => c.kind !== "income" && !c.tracker_id)
     .map((c) => ({ value: c.id, label: `${c.emoji} ${c.name}` }));
   const linkCategory =
     categoryIds[0] && billOptions.some((o) => o.value === categoryIds[0])
@@ -522,12 +529,17 @@ export function RememberDialog({
     } else setWaiting(true);
   }
 
-  const categoryOptions = categories.map((c) => ({
+  const choices = groupedOptions(categories, trackers, (c) => ({
     value: c.id,
     label: `${c.emoji} ${c.name}`,
   }));
+  const categoryOptions = choices.options;
+  const prefixed = (o: { value: string; label: string }) => ({
+    ...o,
+    value: `c:${o.value}`,
+  });
   const outcomeOptions = [
-    ...categoryOptions.map((o) => ({ ...o, value: `c:${o.value}` })),
+    ...categoryOptions.map(prefixed),
     { value: "transfer", label: `⇄ ${t("expenses.picker.transfer")}` },
     { value: "exclude", label: `⊘ ${t("expenses.picker.exclude")}` },
   ];
@@ -956,6 +968,10 @@ export function RememberDialog({
                     setFirst(e.target.value);
                   }}
                   options={outcomeOptions}
+                  groups={choices.groups.map((g) => ({
+                    ...g,
+                    options: g.options.map(prefixed),
+                  }))}
                   className="w-full"
                 />
               )}
@@ -974,6 +990,7 @@ export function RememberDialog({
                       )
                     }
                     options={[{ value: "", label: "—" }, ...categoryOptions]}
+                    groups={choices.groups}
                     className="w-full"
                   />
                 </div>

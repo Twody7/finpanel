@@ -1973,7 +1973,9 @@
       "matchedLink_one": "Show the entry “{{name}}” matched in {{year}}",
       "matchedLink_other": "Show the {{count}} entries “{{name}}” matched in {{year}}",
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
-      "noMatch": "No rules match “{{query}}”."
+      "noMatch": "No rules match “{{query}}”.",
+      "trackerOnlyLabel": "Where are its entries?",
+      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page."
     },
     "ruleMode": {
       "title_one": "1 entry matched by “{{name}}” in {{year}}",
@@ -2053,6 +2055,7 @@
       "exclude": "Exclude",
       "possibleTransfer": "Possible transfer: {{account}} {{amount}}",
       "currentSr": ", current",
+      "inTracker": ", {{tracker}}",
       "suggestedSr": ", suggested by a rule",
       "asRefund": "as refund",
       "reducesIncome": "reduces income",
@@ -2109,6 +2112,9 @@
       "pending": "Pending",
       "sortOnceBooked": "Bank still processing",
       "archived": "{{name}} (archived)",
+      "notCounted": "Not counted",
+      "notCountedTitle": "{{amount}} · in {{tracker}} only, not in Expenses’ totals",
+      "countsUnder": "counts under {{category}}",
       "matchedAutomatically": "Matched automatically",
       "pendingHelp": "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.",
       "refund": "refund",

@@ -201,7 +201,7 @@ function NothingYet({
   const { t, i18n } = useTranslation();
   const vocab = displayLocale(i18n.language, useLocale());
   const accounts = useAccounts().data;
-  const categoryData = useCategories(true, true).data;
+  const categoryData = useCategories(true, { includeTrackers: true }).data;
   const categories = useMemo(
     () => (categoryData ?? []).filter((c) => c.tracker_id === tracker.id),
     [categoryData, tracker.id],
