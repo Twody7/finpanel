@@ -32,6 +32,9 @@ const LABELS = 32;
 const RADIUS = 4;
 /** Under this slot width, month initials instead of the 3-letter names. */
 const INITIALS_SLOT = 32;
+/** A generous width per character of a 12px sub-label, and the room kept between two. */
+const SUB_CHAR_W = 7;
+const SUB_GAP = 6;
 /** Past this distance from the right edge, the tooltip sits left of the pointer. */
 const TIP_ROOM = 160;
 /** From this size the axis's money is compact ("€400k"). */
@@ -186,15 +189,29 @@ function Plot({
           )
         : monthName(s.slot, vocab, "short");
   // The second line: "so far" under the running slot; on All time by month, the year under
-  // the first slot and every January.
-  const subLabel = (s: Slot, i: number) =>
-    running(s)
-      ? t("trackers.chart.soFar")
-      : monthly &&
-          figures.period === "all" &&
-          (i === 0 || s.slot.endsWith("-01"))
-        ? s.slot.slice(0, 4)
-        : null;
+  // every January and the first slot. Slots can be narrower than the words, so a line that
+  // would run into one already placed is left out: "so far" first, then the Januaries, then
+  // the first slot's year (Dec's "2024" beside Jan's "2025" read as one blob).
+  const subLabels: (string | null)[] = series.map(() => null);
+  const wanted = series
+    .flatMap((s, i) =>
+      running(s)
+        ? [{ i, text: t("trackers.chart.soFar"), rank: 0 }]
+        : monthly && figures.period === "all" && s.slot.endsWith("-01")
+          ? [{ i, text: s.slot.slice(0, 4), rank: 1 }]
+          : monthly && figures.period === "all" && i === 0
+            ? [{ i, text: s.slot.slice(0, 4), rank: 2 }]
+            : [],
+    )
+    .sort((a, b) => a.rank - b.rank);
+  const placed: [number, number][] = [];
+  for (const w of wanted) {
+    const mid = w.i * slot + slot / 2;
+    const half = (w.text.length * SUB_CHAR_W + SUB_GAP) / 2;
+    if (placed.some(([l, r]) => mid - half < r && mid + half > l)) continue;
+    placed.push([mid - half, mid + half]);
+    subLabels[w.i] = w.text;
+  }
   const sideLabel = (side: Side) =>
     both
       ? t(`trackers.chart.${side}`)
@@ -332,7 +349,7 @@ function Plot({
               });
             })}
             {series.map((s, i) => {
-              const sub = subLabel(s, i);
+              const sub = subLabels[i];
               const tone = future(s) ? "fill-text-muted/60" : "fill-text-muted";
               return (
                 <g key={s.slot} pointerEvents="none">

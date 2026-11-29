@@ -48,6 +48,32 @@ test("all time over 24 months draws one slot per month, the year under the first
   expect(svg.queryByText("2026")).toBeInTheDocument();
 });
 
+test("a first slot's year that would run into the next January's is left out", () => {
+  // Dec 2024 to Nov 2026: Dec's "2024" and Jan's "2025" sit one 30px slot apart.
+  const c = renderChart(
+    figures({ period: "all", series: monthSlots("2024-12", 24) }),
+    { currentMonth: "2026-11" },
+  );
+  const svg = svgOf(c);
+  expect(svg.queryByText("2024")).not.toBeInTheDocument();
+  expect(svg.getByText("2025")).toBeInTheDocument();
+  expect(svg.getByText("2026")).toBeInTheDocument();
+  expect(svg.getByText("so far")).toBeInTheDocument();
+});
+
+test("the running month's 'so far' wins over a January's year beside it", () => {
+  // The running month is February: January's year would run into its "so far".
+  const c = renderChart(
+    figures({ period: "all", series: monthSlots("2024-03", 24) }),
+    { currentMonth: "2026-02" },
+  );
+  const svg = svgOf(c);
+  expect(svg.getByText("so far")).toBeInTheDocument();
+  expect(svg.queryByText("2026")).not.toBeInTheDocument();
+  expect(svg.getByText("2024")).toBeInTheDocument();
+  expect(svg.getByText("2025")).toBeInTheDocument();
+});
+
 test("over 24 months the server's yearly slots draw one per year", () => {
   const c = renderChart(
     figures({

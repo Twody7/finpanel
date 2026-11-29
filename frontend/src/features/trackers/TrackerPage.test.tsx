@@ -187,6 +187,18 @@ describe("TrackersPage figures", () => {
       screen.getByRole("link", { name: "Edit Pottery stall in Admin" }),
     ).toHaveAttribute("href", expect.stringContaining("tracker=tr-pottery"));
   });
+
+  test("the Edit link is an icon-only square, with no side padding to squeeze its icon", async () => {
+    renderTracker("/trackers/tr-pottery");
+    const edit = await screen.findByRole("link", {
+      name: "Edit Pottery stall in Admin",
+    });
+    const classes = edit.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["h-10", "w-10"]));
+    // A button's px-4 beside the square's px-0 wins in the stylesheet's order and leaves
+    // the 16px icon 6px wide.
+    expect(classes.filter((c) => /^px-/.test(c))).toEqual([]);
+  });
 });
 
 describe("TrackersPage period", () => {
@@ -207,6 +219,23 @@ describe("TrackersPage period", () => {
       await screen.findByRole("heading", { level: 2, name: "All time" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Since Mar 2024")).toBeInTheDocument();
+  });
+
+  test("many years scroll inside the period frame, which the header's actions cap at the page's width", async () => {
+    renderTracker("/trackers/tr-pottery", {
+      figures: (period) =>
+        figures({ period, years: [2021, 2022, 2023, 2024, 2025, 2026] }),
+    });
+    const group = await screen.findByRole("radiogroup", { name: "Period" });
+    expect(group.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["max-w-full", "overflow-x-auto"]),
+    );
+    // The frame's max-w-full caps nothing unless its parent is capped too: the actions
+    // grow to their content otherwise, and the page scrolls sideways on a phone.
+    const actions = group.parentElement!;
+    expect(actions.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["min-w-0", "max-w-full"]),
+    );
   });
 
   test("choosing a year refetches its figures and entries and keeps it in the URL", async () => {

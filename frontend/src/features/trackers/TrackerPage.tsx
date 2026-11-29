@@ -16,6 +16,7 @@ import { Button, buttonClass } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { iconButtonClass } from "@/shared/ui/IconButton";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
@@ -42,7 +43,8 @@ export function EditTrackerLink({ tracker }: { tracker: Tracker }) {
         params={{ tab: "trackers" }}
         search={{ tracker: tracker.id }}
         aria-label={t("trackers.edit", { name: tracker.name })}
-        className={`${buttonClass("secondary")} h-10 w-10 px-0`}
+        // The square's own look: a button's px-4 would squeeze the icon to 6px.
+        className={iconButtonClass("md", "secondary")}
       >
         <Settings2 aria-hidden="true" className="h-4 w-4" />
       </Link>
