@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -615,5 +621,30 @@ describe("TrackersPage states", () => {
       screen.getByRole("link", { name: "Edit Pottery stall in Admin" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+});
+
+describe("TrackersPage pending entries", () => {
+  const PENDING_HELP = /The bank is still processing this/;
+
+  test("the newest entry, pending, takes focus on load without opening its tooltip", async () => {
+    // A fresh page: no key pressed since (an earlier test's keys would count otherwise).
+    fireEvent.mouseDown(document.body);
+    renderTracker("/trackers/tr-pottery", {
+      rows: [
+        ownRow({ id: "p1", description: "Card sale", status: "pending" }),
+        ownRow({ id: "b1" }),
+      ],
+    });
+    const grid = await screen.findByRole("grid");
+    await waitFor(() =>
+      expect(grid.contains(document.activeElement)).toBe(true),
+    );
+    expect(document.activeElement).toHaveAccessibleDescription(PENDING_HELP);
+    expect(
+      screen.queryByText(PENDING_HELP, {
+        selector: "span[aria-hidden='true']",
+      }),
+    ).not.toBeInTheDocument();
   });
 });

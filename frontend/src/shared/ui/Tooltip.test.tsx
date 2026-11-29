@@ -118,3 +118,52 @@ test("follow puts the tip over the pointer and keeps it there, with no sliding e
   expect(tip.style.left).toBe("260px");
   vi.useRealTimers();
 });
+
+// The first test shows Tab opening it; jsdom's own :focus-visible bookkeeping can't replay a
+// key press after this one's programmatic focus.
+test("focus the page moved by itself opens nothing until a key is pressed", async () => {
+  // A focusable span, as a pending row's cell is: it matches :focus-visible on focus().
+  render(
+    <Tooltip label="Bank still processing" side="top">
+      <span tabIndex={0}>pending</span>
+    </Tooltip>,
+  );
+  const cell = screen.getByText("pending");
+  // A fresh page (or the last thing done was a click): a list focusing its first row.
+  fireEvent.mouseDown(document.body);
+  act(() => cell.focus());
+  expect(
+    screen.queryByText("Bank still processing", { selector: "span" }),
+  ).not.toBeInTheDocument();
+});
+
+test("an open tip follows its element when the page scrolls", async () => {
+  let top = 200;
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => ({
+      top,
+      bottom: top + 20,
+      left: 100,
+      right: 160,
+      width: 60,
+      height: 20,
+      x: 100,
+      y: top,
+      toJSON: () => ({}),
+    }));
+  render(
+    <Tooltip label="Bank still processing" side="top">
+      <button type="button">pending</button>
+    </Tooltip>,
+  );
+  await userEvent.setup().hover(screen.getByRole("button"));
+  const tip = await screen.findByText("Bank still processing", {
+    selector: "span",
+  });
+  expect(tip).toHaveStyle({ top: "192px" });
+  top = 80;
+  fireEvent.scroll(window);
+  expect(tip).toHaveStyle({ top: "72px" });
+  rect.mockRestore();
+});

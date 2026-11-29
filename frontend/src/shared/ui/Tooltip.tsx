@@ -14,6 +14,16 @@ import { createPortal } from "react-dom";
 const SHOW_DELAY_MS = 400;
 const GAP = 8;
 
+// Whether the person last used the keyboard. Focus a page moves by itself (a list focusing
+// its first row on load) matches :focus-visible before any key is pressed; a tooltip opens on
+// focus only once the keyboard has been used, and a pointer press puts that back.
+let keyboardUsed = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", () => (keyboardUsed = true), true);
+  document.addEventListener("pointerdown", () => (keyboardUsed = false), true);
+  document.addEventListener("mousedown", () => (keyboardUsed = false), true);
+}
+
 type ChildProps = {
   onMouseEnter?: (e: MouseEvent<HTMLElement>) => void;
   onMouseMove?: (e: MouseEvent<HTMLElement>) => void;
@@ -41,7 +51,9 @@ function setRef<T>(ref: Ref<T> | undefined, value: T) {
  * element inside a row). `hoverOnly` is for a non-focusable element, such as a badge inside a
  * button, whose words reach the keyboard some other way. `follow` (with side "top") puts it
  * over the pointer rather than the element's middle, for a wide target such as a chart bar.
- * The wrapped element keeps its own ref and handlers.
+ * The wrapped element keeps its own ref and handlers. Focus opens it only after a key press
+ * (never on focus the page moved by itself), and it follows its element when the page or a
+ * list scrolls.
  */
 export function Tooltip({
   label,
@@ -78,17 +90,27 @@ export function Tooltip({
         : { x: r.right + GAP, y: r.top + r.height / 2 },
     );
   };
+  const showRef = useRef(show);
+  showRef.current = show;
   const hide = () => {
     clearTimeout(timer.current);
     setAt(null);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  const shown = at !== null;
   useEffect(() => {
-    if (!at) return;
+    if (!shown) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAt(null);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [at]);
+    // Fixed to the window: a scroll anywhere (the page, a scrolling list) would leave it
+    // behind, over whatever moved under it.
+    const onScroll = () => showRef.current();
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [shown]);
   // Centred above an element near the window's edge, a wide tip would hang off the screen:
   // slide it back inside, keeping the gutter.
   useLayoutEffect(() => {
@@ -134,7 +156,7 @@ export function Tooltip({
             } catch {
               /* selector unsupported */
             }
-            if (keyboard) show();
+            if (keyboard && keyboardUsed) show();
             own.onFocus?.(e);
           },
           onBlur: (e: FocusEvent<HTMLElement>) => {
