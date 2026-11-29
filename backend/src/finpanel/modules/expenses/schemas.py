@@ -417,6 +417,8 @@ class TransactionOut(BaseModel):
     remittance_information: str | None
     classification: Literal["categorised", "transfer", "excluded"] | None
     category_id: uuid.UUID | None
+    # The tracker the entry counts in: its category's, else its account's.
+    tracker_id: uuid.UUID | None = None
     triage_source: Literal["manual", "rule", "transfer_match", "plan"] | None
     rule: RuleRefOut | None
     # While unsorted: the rule whose categories `shortlist` holds, for a pick among them.
@@ -462,6 +464,8 @@ class ManualEntryIn(BaseModel):
     description: EntryText
     # A person's choice, as when they categorise any entry; without one, rules decide.
     category_id: uuid.UUID | None = None
+    # Set by a tracker's page: the entry is added for that tracker.
+    tracker_id: uuid.UUID | None = None
 
 
 class ManualEntryPatch(BaseModel):

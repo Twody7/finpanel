@@ -9,7 +9,8 @@ from datetime import date, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
-from finpanel.core.errors import NotFound
+from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import tracker_facts
 from finpanel.modules.banking import sync
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.expenses import imports, service
@@ -57,6 +58,26 @@ async def _audit(
     )
 
 
+async def _check_category(
+    session: AsyncSession, household_id: uuid.UUID, body: ManualEntryIn
+) -> None:
+    """The entry's category (and the tracker page's tracker) must fit its account."""
+    facts = await tracker_facts.get(session, household_id)
+    if body.tracker_id is not None:
+        own = facts.account_tracker.get(body.account_id)
+        if own is not None and own != body.tracker_id:
+            raise Conflict("This account belongs to a tracker: use one of its categories")
+        if own is None and (
+            body.category_id is None
+            or facts.category_tracker.get(body.category_id) != body.tracker_id
+        ):
+            raise Conflict("Choose one of the tracker's categories")
+    if body.category_id is not None:
+        await service.usable_category(session, body.category_id)
+        if not facts.allows(body.category_id, body.account_id):
+            raise Conflict("This account belongs to a tracker: use one of its categories")
+
+
 async def add(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -66,8 +87,7 @@ async def add(
     today: date,
 ) -> TransactionOut:
     await _check_date(session, household_id, body.effective_date, today=today)
-    if body.category_id is not None:
-        await service.usable_category(session, body.category_id)
+    await _check_category(session, household_id, body)
     fields = tx.ManualFields(body.effective_date, body.amount, body.description)
     entry_id = await tx.create_manual(session, household_id, body.account_id, fields)
     if body.category_id is not None:

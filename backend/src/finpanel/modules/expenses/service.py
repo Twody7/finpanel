@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.core.registry import TrackerFacts, tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
@@ -79,6 +80,13 @@ def snapshot_out(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
 
 
+def _tracker_of(facts: TrackerFacts, row: tx.TxRow) -> uuid.UUID | None:
+    """The tracker an entry counts in: its category's, else its account's."""
+    if row.category_id is not None and row.category_id in facts.category_tracker:
+        return facts.category_tracker[row.category_id]
+    return facts.account_tracker.get(row.account_id)
+
+
 async def _items(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -90,6 +98,7 @@ async def _items(
     peer_ids = [r.transfer_peer_id for r in rows if r.transfer_peer_id]
     peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
     possible = await transfers.possible_transfers(session, household_id, rows)
+    facts = await tracker_facts.get(session, household_id)
     items = []
     for r in rows:
         rule = rule_by_id.get(r.rule_id) if r.rule_id else None
@@ -117,6 +126,7 @@ async def _items(
                     Literal["categorised", "transfer", "excluded"] | None, r.classification
                 ),
                 category_id=r.category_id,
+                tracker_id=_tracker_of(facts, r),
                 triage_source=cast(
                     Literal["manual", "rule", "transfer_match", "plan"] | None, r.triage_source
                 ),
@@ -225,11 +235,27 @@ async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None
     raise NotFound("Category not found")
 
 
+async def check_allowed(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    category_id: uuid.UUID,
+    account_ids: Sequence[uuid.UUID],
+) -> None:
+    """A tracker's own account takes only its tracker's categories (and they only its own)."""
+    facts = await tracker_facts.get(session, household_id)
+    if any(not facts.allows(category_id, a) for a in set(account_ids)):
+        raise Conflict("This account belongs to a tracker: use one of its categories")
+
+
 async def _write(
     session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
         await usable_category(session, outcome.category_id)
+        rows = await tx.rows_by_ids(session, household_id, ids)
+        await check_allowed(
+            session, household_id, outcome.category_id, [r.account_id for r in rows]
+        )
         snaps = await tx.set_outcome(
             session,
             household_id,

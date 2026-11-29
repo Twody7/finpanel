@@ -139,6 +139,7 @@ async def link(
         if sorter is not None and sorter.is_recurring:
             raise Conflict(f"Already the recurring bill {sorter.label or sorter.pattern}")
         raise Unprocessable("This payment is categorised by a rule: link it into that rule")
+    await service.check_allowed(session, household_id, body.category_ids[0], [entry.account_id])
     target = (
         await _merge_target(session, household_id, bill, entry, body.rule_id)
         if body.rule_id is not None

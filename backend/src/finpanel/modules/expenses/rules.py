@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.core.registry import TrackerFacts, tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import schedule
@@ -404,18 +405,26 @@ async def update_planned_bill(
     return _bill_out(rule)
 
 
-def _win(row: tx.TxRow, specs: Sequence[RuleSpec]) -> RuleSpec | None:
+def _fits(spec: RuleSpec, row: tx.TxRow, facts: TrackerFacts) -> bool:
+    """A rule applies to an entry only where every category it offers may sit on the entry's
+    account; a transfer or exclude rule always applies."""
+    if spec.action != "categorise":
+        return True
+    return all(facts.allows(c, row.account_id) for c in spec.options)
+
+
+def _win(row: tx.TxRow, specs: Sequence[RuleSpec], facts: TrackerFacts) -> RuleSpec | None:
     """The rule that decides this entry, by its text and its signed amount."""
     return best_match(
         match_text(row.counterparty_name, row.remittance_information),
-        specs,
+        [s for s in specs if _fits(s, row, facts)] if not facts.empty else specs,
         amount=row.amount,
         currency=row.currency,
     )
 
 
-def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
-    win = _win(row, specs)
+def _desired(row: tx.TxRow, specs: Sequence[RuleSpec], facts: TrackerFacts) -> tx.RuleState:
+    win = _win(row, specs, facts)
     if win is None:
         return tx.RuleState(row.id, None, None, None, None)
     if win.action == "categorise" and len(win.options) > 1:
@@ -537,7 +546,7 @@ def _outcome(spec: RuleSpec) -> tuple[tx.Classification, uuid.UUID | None] | Non
     return ("transfer" if spec.action == "transfer" else "excluded", None)
 
 
-def _agrees(row: tx.TxRow, spec: RuleSpec, specs: Sequence[RuleSpec]) -> bool:
+def _agrees(row: tx.TxRow, spec: RuleSpec, specs: Sequence[RuleSpec], facts: TrackerFacts) -> bool:
     """A hand-sorted entry the rule would sort the same way, and whose month its shift moves."""
     outcome = _outcome(spec)
     if outcome is None or row.status != "booked" or row.triage_source != "manual":
@@ -546,7 +555,7 @@ def _agrees(row: tx.TxRow, spec: RuleSpec, specs: Sequence[RuleSpec]) -> bool:
         return False
     if (row.classification, row.category_id) != (outcome[0], outcome[1]):
         return False
-    win = _win(row, specs)
+    win = _win(row, specs, facts)
     if win is None or win.id != spec.id:
         return False
     return rule_month(spec.months_earlier, spec.next_month_from_day, row.effective_date) is not None
@@ -573,6 +582,7 @@ async def apply_rules(
     `changed`, when given, receives each row's state before this writes it (for an undo).
     """
     specs = await load_specs(session, household_id)
+    facts = await tracker_facts.get(session, household_id)
     saved = next((s for s in specs if s.id == rule_id), None) if rule_id is not None else None
     # A rule with an amount is more specific than any text alone: saving it takes the entries
     # of that exact amount another rule had sorted, when it now wins them.
@@ -587,7 +597,7 @@ async def apply_rules(
     changes: list[tx.RuleState] = []
     newly_sorted: list[uuid.UUID] = []
     for row in rows:
-        want = _desired(row, specs)
+        want = _desired(row, specs, facts)
         if want == _current(row):
             continue
         if (
@@ -625,12 +635,13 @@ async def suggest_after_clear(
     Returns each suggesting rule by row, for a list that shows it without a refetch.
     """
     specs = await load_specs(session, household_id)
+    facts = await tracker_facts.get(session, household_id)
     changes: list[tx.RuleState] = []
     suggesting: dict[uuid.UUID, RuleSpec] = {}
     for row in await tx.rule_candidates(session, household_id, ids=ids):
         if row.classification is not None:
             continue
-        win = _win(row, specs)
+        win = _win(row, specs, facts)
         suggested = win if win is not None and win.action == "categorise" else None
         if suggested:
             suggesting[row.id] = suggested
@@ -745,7 +756,8 @@ async def _adopt(
     if spec is None or outcome is None:
         return []
     rows = await tx.rows_by_ids(session, household_id, list(dict.fromkeys(ids)))
-    agreeing = [r.id for r in rows if _agrees(r, spec, specs)]
+    facts = await tracker_facts.get(session, household_id)
+    agreeing = [r.id for r in rows if _agrees(r, spec, specs, facts)]
     return await tx.adopt_into_rule(
         session,
         household_id,
@@ -998,17 +1010,21 @@ def _adoptable(
     body: RulePreviewIn,
     previewed: tuple[RuleSpec, list[RuleSpec]] | None,
     hits: list[tx.TxRow],
+    facts: TrackerFacts,
 ) -> list[tx.TxRow]:
     """Hand-sorted hits that would agree with the rule being previewed, newest first."""
     shift = body.month_shift
     if previewed is None or (not shift.months_earlier and shift.next_month_from_day is None):
         return []
     spec, specs = previewed
-    return [r for r in hits if _agrees(r, spec, specs)]
+    return [r for r in hits if _agrees(r, spec, specs, facts)]
 
 
 def _moves_month(
-    row: tx.TxRow, body: RulePreviewIn, previewed: tuple[RuleSpec, list[RuleSpec]] | None
+    row: tx.TxRow,
+    body: RulePreviewIn,
+    previewed: tuple[RuleSpec, list[RuleSpec]] | None,
+    facts: TrackerFacts,
 ) -> bool:
     """Whether saving the previewed rule would move this hit to another month.
 
@@ -1028,17 +1044,20 @@ def _moves_month(
         if previewed is None:
             return True
         spec, specs = previewed
-        want = _desired(row, specs)
+        want = _desired(row, specs, facts)
         return want.rule_id == spec.id and want.classification is not None
     return (
         body.exclude_rule_id is not None
         and row.triage_source == "rule"
         and row.rule_id == body.exclude_rule_id
-    ) or _taken(row, body, previewed)
+    ) or _taken(row, body, previewed, facts)
 
 
 def _taken(
-    row: tx.TxRow, body: RulePreviewIn, previewed: tuple[RuleSpec, list[RuleSpec]] | None
+    row: tx.TxRow,
+    body: RulePreviewIn,
+    previewed: tuple[RuleSpec, list[RuleSpec]] | None,
+    facts: TrackerFacts,
 ) -> bool:
     """Another rule's entry that saving this rule, with its amount, would take.
 
@@ -1050,7 +1069,7 @@ def _taken(
     if row.triage_source != "rule" or row.suggested_rule_id is not None:
         return False
     spec, specs = previewed
-    return row.rule_id != spec.id and _desired(row, specs).rule_id == spec.id
+    return row.rule_id != spec.id and _desired(row, specs, facts).rule_id == spec.id
 
 
 async def preview(
@@ -1068,7 +1087,8 @@ async def preview(
         )
     ]
     previewed = await _preview_spec(session, household_id, body, pattern)
-    moves_month = sum(1 for r in hits if _moves_month(r, body, previewed))
+    facts = await tracker_facts.get(session, household_id)
+    moves_month = sum(1 for r in hits if _moves_month(r, body, previewed, facts))
     if body.month:
         start, end = month_bounds(body.month)
         unsorted_in_month = sum(
@@ -1076,7 +1096,7 @@ async def preview(
         )
     else:
         unsorted_in_month = sum(1 for r in hits if r.classification is None)
-    adoptable = _adoptable(body, previewed, hits)
+    adoptable = _adoptable(body, previewed, hits, facts)
     # An adoptable entry has its own line ("you'll choose"); it is not also "already
     # categorised differently — they won't change".
     offered = {r.id for r in adoptable}
@@ -1086,7 +1106,7 @@ async def preview(
         if r.classification is not None
         and r.id not in offered
         and (r.triage_source != "rule" or r.rule_id != body.exclude_rule_id)
-        and not _taken(r, body, previewed)
+        and not _taken(r, body, previewed, facts)
     ]
     overlaps = [
         RuleOverlapOut(id=r.id, pattern=_pat(r), amount=_amount(r), label=r.label)
