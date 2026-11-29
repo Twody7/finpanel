@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -67,8 +68,10 @@ import {
 
 /**
  * A tracker's page (UX §2.6, owner choice 5): the tracker's entries for a period instead of a
- * month's, with no views and nothing to work through. Its own categories only, transfers,
- * exclusions and pending entries stepping back, and Add transaction adding to it.
+ * month's, with no views and nothing to work through. An entry on its own accounts takes its
+ * categories only; one from another account may also move to a household category (UX
+ * §2.6.3). Transfers, exclusions and pending entries step back, bills are never linked here,
+ * and Add transaction adds to it.
  */
 export type TrackerScope = {
   id: string;
@@ -235,14 +238,30 @@ export function TriageTable({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const trackerId = tracker?.id;
   const categoryData = useCategories(true, !!trackerId).data;
-  // On a tracker's page, its own categories: the rows' chips, the picker, the filter and the
-  // bulk bar offer nothing else.
+  // On a tracker's page, the household's categories and this tracker's (never another
+  // tracker's): what the rows' chips name and what an entry from a shared account may be
+  // moved to (UX §2.6.3). Expenses: the household's alone, as the API lists them.
   const categories = useMemo(
     () =>
       (categoryData ?? []).filter(
-        (c) => !trackerId || c.tracker_id === trackerId,
+        (c) => !trackerId || !c.tracker_id || c.tracker_id === trackerId,
       ),
     [categoryData, trackerId],
+  );
+  // The tracker's own categories: the filter, the bulk bar and Add transaction offer
+  // nothing else, and neither does the picker on an entry from its own accounts.
+  const scopeCategories = useMemo(
+    () =>
+      trackerId
+        ? categories.filter((c) => c.tracker_id === trackerId)
+        : categories,
+    [categories, trackerId],
+  );
+  const ownAccountIds = tracker?.ownAccountIds;
+  const pickFrom = useCallback(
+    (row: Txn) =>
+      ownAccountIds?.includes(row.account_id) ? scopeCategories : categories,
+    [ownAccountIds, scopeCategories, categories],
   );
   const [categoryId, setCategoryId] = useState(category);
   // A link or Back to another category is a new filter; the person's own pick comes back
@@ -269,7 +288,9 @@ export function TriageTable({
   const rules = useRules().data;
   const bills = usePlannedBills().data;
   const [linkRow, setLinkRow] = useState<Txn>();
-  const linkable = (row: Txn) => canLinkBill(row, bills, rules);
+  // Never on a tracker's page: linking puts the bill's household category on the entry,
+  // which takes it off the tracker (or is refused on its own account).
+  const linkable = (row: Txn) => !tracker && canLinkBill(row, bills, rules);
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -419,8 +440,13 @@ export function TriageTable({
   const active: Txn | undefined = rows[grid.row];
   const options = useMemo(() => {
     if (!active) return [];
-    return optionsForRow({ row: active, categories, locale, t });
-  }, [active, categories, locale, t]);
+    return optionsForRow({
+      row: active,
+      categories: pickFrom(active),
+      locale,
+      t,
+    });
+  }, [active, pickFrom, locale, t]);
   const filtered = useMemo(
     () => filterOptions(options, grid.query),
     [options, grid.query],
@@ -706,7 +732,7 @@ export function TriageTable({
   const bulkBar = (
     <BulkBar
       count={grid.selected.size}
-      categories={categories}
+      categories={scopeCategories}
       onAssign={(o) => void assignSelected(o)}
       onClear={clearSelection}
     />
@@ -725,7 +751,7 @@ export function TriageTable({
       }}
       options={[
         { value: "", label: t("expenses.table.filters.allCategories") },
-        ...categories.map((c) => ({
+        ...scopeCategories.map((c) => ({
           value: c.id,
           // A tracker's archived categories stay, named so, for the entries they hold.
           label: `${c.emoji} ${
@@ -1033,7 +1059,7 @@ export function TriageTable({
     id: tracker.id,
     name: tracker.name,
     ownAccountIds: tracker.ownAccountIds,
-    categories,
+    categories: scopeCategories,
     year: tracker.period === "all" ? undefined : tracker.period,
     showYear: tracker.onShowYear,
   };
@@ -1219,6 +1245,7 @@ export function TriageTable({
             recede={tracker ? "excluded-only" : "sorted"}
             noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
             categories={categories}
+            categoriesFor={tracker ? pickFrom : undefined}
             showAccount={accounts.length > 1}
             onPick={(row, o) => void pick(o, false, row)}
             onRemember={(row, o) => void pick(o, true, row)}
@@ -1253,7 +1280,7 @@ export function TriageTable({
               <BulkBar
                 layout="dock"
                 count={grid.selected.size}
-                categories={categories}
+                categories={scopeCategories}
                 onAssign={(o) => void assignSelected(o)}
                 onClear={clearSelection}
               />
@@ -1493,7 +1520,12 @@ export function TriageTable({
                     open: !(g.open && g.row === i),
                     query: "",
                     option: landing(
-                      optionsForRow({ row: r, categories, locale, t }),
+                      optionsForRow({
+                        row: r,
+                        categories: pickFrom(r),
+                        locale,
+                        t,
+                      }),
                       "",
                     ),
                   }))

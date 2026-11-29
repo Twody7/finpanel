@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { http, HttpResponse, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
-import { CATEGORIES, page, txn } from "@/features/expenses/fixtures";
+import { BILL, CATEGORIES, page, txn } from "@/features/expenses/fixtures";
 import type { Txn } from "@/features/expenses/api";
 import { TrackersPage } from "./TrackersPage";
 import { validateTrackersSearch } from "./search";
@@ -314,6 +314,74 @@ describe("TrackersPage entries", () => {
     expect(options.some((o) => o.includes("Timber"))).toBe(false);
     expect(options.some((o) => o.includes("Internal transfer"))).toBe(true);
     expect(options.some((o) => o.includes("Exclude"))).toBe(true);
+  });
+
+  test("an entry from a shared account may move to a household category too, never another tracker's", async () => {
+    const { user } = renderTracker("/trackers/tr-pottery", {
+      rows: [
+        ownRow({
+          id: "t-shared",
+          account_id: "a-everyday",
+          account_name: "Everyday",
+          description: "Clay order",
+          amount: "-60.0000",
+          classification: "categorised",
+          category_id: "c-clay",
+          tracker_id: "tr-pottery",
+          triage_source: "manual",
+        }),
+      ],
+    });
+    await user.click(
+      await screen.findByRole("combobox", { name: /Clay order/ }),
+    );
+    const options = screen
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "");
+    expect(options.some((o) => o.includes("Food"))).toBe(true);
+    expect(options.some((o) => o.includes("Sales"))).toBe(true);
+    expect(options.some((o) => o.includes("Clay"))).toBe(true);
+    expect(options.some((o) => o.includes("Timber"))).toBe(false);
+    expect(options.some((o) => o.includes("Internal transfer"))).toBe(true);
+    expect(options.some((o) => o.includes("Exclude"))).toBe(true);
+  });
+
+  test("a row never offers to link a recurring bill", async () => {
+    server.use(
+      http.get("/api/v1/rules/bills", () => HttpResponse.json([BILL])),
+    );
+    const { user } = renderTracker("/trackers/tr-pottery", {
+      rows: [
+        ownRow({ description: "Kiln service", amount: "-90.0000" }),
+        ownRow({
+          id: "t-shared",
+          account_id: "a-everyday",
+          account_name: "Everyday",
+          description: "Clay order",
+          amount: "-60.0000",
+          classification: "categorised",
+          category_id: "c-clay",
+          tracker_id: "tr-pottery",
+          triage_source: "manual",
+        }),
+      ],
+    });
+    for (const description of ["Kiln service", "Clay order"]) {
+      await user.click(
+        await screen.findByRole("button", {
+          name: new RegExp(`More actions for ${description}`),
+        }),
+      );
+      const menu = await screen.findByRole("menu");
+      expect(
+        within(menu).queryByRole("menuitem", {
+          name: "Link to recurring bill",
+        }),
+      ).not.toBeInTheDocument();
+      // Something else is on offer, so the menu really was read.
+      expect(within(menu).getAllByRole("menuitem").length).toBeGreaterThan(0);
+      await user.keyboard("{Escape}");
+    }
   });
 
   test("the category filter lists the tracker's categories and rides in the URL", async () => {

@@ -26,6 +26,8 @@ type Props = {
   /** To categorise view only: categorised rows stay in place, marked done. */
   markDone?: boolean;
   categories: Category[];
+  /** The categories a row's sheet offers, when they differ by row (a tracker's page). */
+  categoriesFor?: (row: Txn) => Category[];
   showAccount: boolean;
   onPick: (row: Txn, option: PickerOption) => void;
   onRemember: (row: Txn, option: PickerOption) => void;
@@ -63,6 +65,7 @@ export function MobileList({
   rows,
   markDone = false,
   categories,
+  categoriesFor,
   showAccount,
   onPick,
   onRemember,
@@ -91,16 +94,23 @@ export function MobileList({
   const sheetPending = sheetRow?.status === "pending";
   const sheetBankText = sheetRow && rawText(sheetRow);
   const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
-  const optionsOf = (row: Txn) => optionsForRow({ row, categories, locale, t });
+  const offered = (row: Txn) => categoriesFor?.(row) ?? categories;
+  const optionsOf = (row: Txn) =>
+    optionsForRow({ row, categories: offered(row), locale, t });
   const sheetOptions = useMemo(
     () =>
       sheetRow
         ? filterOptions(
-            optionsForRow({ row: sheetRow, categories, locale, t }),
+            optionsForRow({
+              row: sheetRow,
+              categories: categoriesFor?.(sheetRow) ?? categories,
+              locale,
+              t,
+            }),
             query,
           )
         : [],
-    [sheetRow, categories, locale, t, query],
+    [sheetRow, categories, categoriesFor, locale, t, query],
   );
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const rowFocused = useRef(onRowFocused);
