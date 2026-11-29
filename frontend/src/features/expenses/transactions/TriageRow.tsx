@@ -328,7 +328,12 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
           )}
           <span
             className={
-              tone.income && !r.counted_elsewhere && !facts.notCounted
+              // Receded rows (pending) are never green; transfers and excluded entries
+              // are no income (`amountTone`).
+              tone.income &&
+              !pending &&
+              !r.counted_elsewhere &&
+              !facts.notCounted
                 ? "text-success"
                 : ""
             }

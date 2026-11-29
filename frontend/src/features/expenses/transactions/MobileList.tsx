@@ -248,7 +248,7 @@ export function MobileList({
                     </span>
                   )}
                   <span
-                    className={`font-medium ${tone.income && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
+                    className={`font-medium ${tone.income && r.status !== "pending" && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
                   >
                     {amount}
                   </span>

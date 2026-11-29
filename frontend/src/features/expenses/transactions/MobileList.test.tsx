@@ -449,6 +449,29 @@ describe("rows set automatically", () => {
   });
 });
 
+test("pending money in recedes on the phone: never green", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t21",
+            description: "Market takings",
+            amount: "40.0000",
+            status: "pending",
+          }),
+          txn({ id: "t22", description: "Refund", amount: "12.0000" }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const row = await screen.findByRole("button", { name: /Market takings/ });
+  expect(within(row).getByText("+€40.00")).not.toHaveClass("text-success");
+  const refund = screen.getByRole("button", { name: /Refund/ });
+  expect(within(refund).getByText("+€12.00")).toHaveClass("text-success");
+});
+
 test("money in under an expense reads as a refund, not as income", async () => {
   server.use(
     http.get("/api/v1/transactions", () =>

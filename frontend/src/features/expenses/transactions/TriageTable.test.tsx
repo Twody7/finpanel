@@ -164,6 +164,30 @@ test("a matched transfer shows an Auto badge, reads as matched automatically, wi
   expect(within(refund).getByText("+€12.00")).toHaveClass("text-success");
 });
 
+test("pending money in recedes: never green", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t12",
+            description: "Market takings",
+            amount: "40.0000",
+            status: "pending",
+          }),
+          txn({ id: "t13", description: "Refund", amount: "12.0000" }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  expect(await within(grid).findByText("+€40.00")).not.toHaveClass(
+    "text-success",
+  );
+  expect(within(grid).getByText("+€12.00")).toHaveClass("text-success");
+});
+
 test("presets show counts and the rows render with their outcome", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
