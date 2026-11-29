@@ -10,7 +10,6 @@ from finpanel.core.deps import current_user, require_csrf
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service as banking
 from finpanel.modules.categories import service as categories
-from finpanel.modules.categories.router import _out as category_out
 from finpanel.modules.categories.schemas import CategoryOut
 from finpanel.modules.expenses.schemas import PERIOD_PATTERN
 from finpanel.modules.trackers import figures, service
@@ -171,7 +170,7 @@ async def add_category(
         db, user.household_id, user.id, tracker_id, **body.model_dump(exclude={"tracker_id"})
     )
     await db.commit()
-    return category_out(cat)
+    return categories.category_out(cat)
 
 
 @router.get("/{tracker_id}/accounts/{account_id}/preview", response_model=AccountPreviewOut)
@@ -274,4 +273,4 @@ async def bring_in(
         keep_counting=body.keep_counting,
     )
     await db.commit()
-    return category_out(cat)
+    return categories.category_out(cat)

@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.core.registry import tracker_facts
-from finpanel.modules.categories.models import Category
+from finpanel.modules.categories.models import Category as Category
+from finpanel.modules.categories.schemas import CategoryOut
 
 # (name, emoji, kind, is_utility) — a generic starter set the setup wizard offers; every
 # household renames, reorders, archives or adds to it from there.
@@ -173,6 +174,22 @@ async def create_category(
     )
     await session.flush()
     return cat
+
+
+def category_out(c: Category, used: set[uuid.UUID] | None = None) -> CategoryOut:
+    """A category as the API answers it; `in_use` when `used` (from `used_ids`) holds it."""
+    return CategoryOut(
+        id=c.id,
+        name=c.name,
+        emoji=c.emoji,
+        kind=c.kind,
+        is_utility=c.is_utility,
+        unit=c.unit,
+        sort_order=c.sort_order,
+        archived_at=c.archived_at,
+        tracker_id=c.tracker_id,
+        in_use=used is not None and c.id in used,
+    )
 
 
 async def _next_sort_order(session: AsyncSession, tracker_id: uuid.UUID | None = None) -> int:

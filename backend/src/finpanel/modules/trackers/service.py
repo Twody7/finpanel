@@ -12,7 +12,6 @@ from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
-from finpanel.modules.categories.models import Category
 from finpanel.modules.expenses import rules as expense_rules
 from finpanel.modules.trackers.models import Tracker
 
@@ -294,7 +293,7 @@ async def add_category(
     actor_id: uuid.UUID,
     tracker_id: uuid.UUID,
     **fields: object,
-) -> Category:
+) -> categories.Category:
     await get(session, household_id, tracker_id)
     return await categories.create_category(
         session,
@@ -415,7 +414,7 @@ class BringInPreview:
 
 async def _check_bring_in(
     session: AsyncSession, household_id: uuid.UUID, tracker: Tracker, category_id: uuid.UUID
-) -> Category:
+) -> categories.Category:
     """A household category that can follow a tracker: its own, active, not a utility, not a
     tracker's and not already some tracker's counted-in, of a kind the tracker has and with
     a name the tracker doesn't use."""
@@ -461,7 +460,7 @@ async def bring_in(
     category_id: uuid.UUID,
     *,
     keep_counting: bool = True,
-) -> Category:
+) -> categories.Category:
     """Follow a household category under the tracker: a tracker category of the same name,
     emoji and kind takes its entries and rule options. The household category stays (imported
     totals, month closes) and, when kept counting and the side is off, becomes the side's
