@@ -286,7 +286,10 @@ async def unlink(
             if again.household_id != household_id:
                 raise NotFound("Bill not found")
             raise Conflict("The bill is back already")
-    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    known = {
+        c.id
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     wanted = {s.category_id for s in body.entries if s.category_id is not None}
     if not (wanted | set(merged.category_ids if merged else [])) <= known:
         raise NotFound("Category not found")

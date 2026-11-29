@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
-from sqlalchemy import Column, func, select, union
+from sqlalchemy import Column, ColumnElement, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import tracker_facts
 from finpanel.modules.categories.models import Category
 
 # (name, emoji, kind, is_utility) — a generic starter set the setup wizard offers; every
@@ -32,8 +34,25 @@ DEFAULT_CATEGORIES: list[tuple[str, str, str, bool]] = [
 ]
 
 
-async def list_categories(session: AsyncSession, include_archived: bool = False) -> list[Category]:
+def _scope(tracker_id: uuid.UUID | None) -> ColumnElement[bool]:
+    return (
+        Category.tracker_id.is_(None) if tracker_id is None else Category.tracker_id == tracker_id
+    )
+
+
+async def list_categories(
+    session: AsyncSession,
+    include_archived: bool = False,
+    *,
+    trackers: Literal["none", "all"] | uuid.UUID = "none",
+) -> list[Category]:
+    """The household's categories. `trackers` picks the scope: "none" (the default) only the
+    household's own, "all" those and every tracker's, a UUID only that tracker's."""
     q = select(Category)
+    if trackers == "none":
+        q = q.where(Category.tracker_id.is_(None))
+    elif isinstance(trackers, uuid.UUID):
+        q = q.where(Category.tracker_id == trackers)
     if not include_archived:
         q = q.where(Category.archived_at.is_(None))
     return list(
@@ -52,7 +71,11 @@ async def tracker_categories(session: AsyncSession) -> list[tuple[uuid.UUID, uui
 
 
 async def _check_name_free(
-    session: AsyncSession, household_id: uuid.UUID, name: str, exclude: uuid.UUID | None
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    name: str,
+    exclude: uuid.UUID | None,
+    tracker_id: uuid.UUID | None = None,
 ) -> None:
     """Raise Conflict when another category (active or archived) already uses `name`.
 
@@ -60,7 +83,9 @@ async def _check_name_free(
     staring at a name they could not see; the message says where it went instead.
     """
     q = select(Category).where(
-        Category.household_id == household_id, func.lower(Category.name) == name.strip().lower()
+        Category.household_id == household_id,
+        _scope(tracker_id),
+        func.lower(Category.name) == name.strip().lower(),
     )
     if exclude is not None:
         q = q.where(Category.id != exclude)
@@ -77,6 +102,27 @@ def _check_utility_kind(kind: str, is_utility: bool) -> None:
         raise Conflict("Only expense categories can be utilities")
 
 
+async def _check_tracker_fit(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    tracker_id: uuid.UUID | None,
+    kind: str,
+    is_utility: bool,
+) -> None:
+    """A tracker category's kind fits its tracker, and it is never a utility."""
+    if tracker_id is None:
+        return
+    tracker_kind = (await tracker_facts.get(session, household_id)).kinds.get(tracker_id)
+    if tracker_kind is None:
+        raise NotFound("Tracker not found")
+    if is_utility:
+        raise Conflict("A tracker's categories can't be utilities")
+    if tracker_kind == "in" and kind != "income":
+        raise Conflict("A money-in tracker takes income categories only")
+    if tracker_kind == "out" and kind != "expense":
+        raise Conflict("A money-out tracker takes expense categories only")
+
+
 async def create_category(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -87,9 +133,11 @@ async def create_category(
     kind: str,
     is_utility: bool,
     unit: str | None = None,
+    tracker_id: uuid.UUID | None = None,
 ) -> Category:
     _check_utility_kind(kind, is_utility)
-    await _check_name_free(session, household_id, name, None)
+    await _check_tracker_fit(session, household_id, tracker_id, kind, is_utility)
+    await _check_name_free(session, household_id, name, None, tracker_id)
     cat = Category(
         household_id=household_id,
         name=name.strip(),
@@ -97,7 +145,8 @@ async def create_category(
         kind=kind,
         is_utility=is_utility,
         unit=unit,
-        sort_order=await _next_sort_order(session),
+        tracker_id=tracker_id,
+        sort_order=await _next_sort_order(session, tracker_id),
     )
     session.add(cat)
     await audit(
@@ -112,9 +161,11 @@ async def create_category(
     return cat
 
 
-async def _next_sort_order(session: AsyncSession) -> int:
+async def _next_sort_order(session: AsyncSession, tracker_id: uuid.UUID | None = None) -> int:
     max_order = (
-        await session.execute(select(func.coalesce(func.max(Category.sort_order), -1)))
+        await session.execute(
+            select(func.coalesce(func.max(Category.sort_order), -1)).where(_scope(tracker_id))
+        )
     ).scalar_one()
     return int(max_order) + 1
 
@@ -155,13 +206,13 @@ async def update_category(
     cat = await _get(session, id_)
     name = fields.get("name")
     if isinstance(name, str):
-        await _check_name_free(session, cat.household_id, name, exclude=cat.id)
+        await _check_name_free(session, cat.household_id, name, cat.id, cat.tracker_id)
     kind = fields.get("kind")
     util = fields.get("is_utility")
-    _check_utility_kind(
-        kind if isinstance(kind, str) else cat.kind,
-        util if isinstance(util, bool) else cat.is_utility,
-    )
+    new_kind = kind if isinstance(kind, str) else cat.kind
+    new_util = util if isinstance(util, bool) else cat.is_utility
+    _check_utility_kind(new_kind, new_util)
+    await _check_tracker_fit(session, cat.household_id, cat.tracker_id, new_kind, new_util)
     for k, v in fields.items():
         if v is not None or k == "unit":
             setattr(cat, k, v.strip() if isinstance(v, str) and k == "name" else v)
@@ -244,7 +295,7 @@ async def restore_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid
     cat = await _get(session, id_)
     if cat.archived_at is None:
         return cat
-    active = await list_categories(session)
+    active = await list_categories(session, trackers=cat.tracker_id or "none")
     active.insert(min(cat.sort_order, len(active)), cat)
     for i, c in enumerate(active):
         c.sort_order = i
@@ -261,8 +312,15 @@ async def restore_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid
     return cat
 
 
-async def reorder(session: AsyncSession, actor_id: uuid.UUID, ordered_ids: list[uuid.UUID]) -> None:
-    cats = {c.id: c for c in await list_categories(session)}
+async def reorder(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    ordered_ids: list[uuid.UUID],
+    *,
+    tracker_id: uuid.UUID | None = None,
+) -> None:
+    """Reorder the active categories of one scope: the household's, or one tracker's."""
+    cats = {c.id: c for c in await list_categories(session, trackers=tracker_id or "none")}
     if len(ordered_ids) != len(cats) or set(ordered_ids) != set(cats):
         raise Conflict("Order must contain every active category exactly once")
     for i, id_ in enumerate(ordered_ids):

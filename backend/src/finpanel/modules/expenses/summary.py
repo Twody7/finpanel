@@ -49,7 +49,10 @@ async def imported_totals(
 
 
 async def _kinds(session: AsyncSession) -> dict[uuid.UUID, str]:
-    return {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    return {
+        c.id: c.kind
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
 
 
 def _figures(

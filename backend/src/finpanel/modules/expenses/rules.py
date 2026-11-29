@@ -72,7 +72,7 @@ async def _options(
 async def _archived_ids(session: AsyncSession) -> set[uuid.UUID]:
     return {
         c.id
-        for c in await categories.list_categories(session, include_archived=True)
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
         if c.archived_at
     }
 
@@ -650,7 +650,10 @@ def _pattern(raw: str) -> str:
 
 
 async def _check_categories(session: AsyncSession, ids: Sequence[uuid.UUID]) -> None:
-    known = {c.id: c for c in await categories.list_categories(session, include_archived=True)}
+    known = {
+        c.id: c
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     for cid in ids:
         if cid not in known:
             raise NotFound("Category not found")
@@ -671,7 +674,10 @@ async def _checked_schedule(
         return Schedule()
     if wanted.frequency == "monthly":
         return wanted
-    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    kinds = {
+        c.id: c.kind
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     if action != "categorise" or len(category_ids) != 1 or kinds.get(category_ids[0]) == "income":
         raise Unprocessable("Only a recurring bill has a schedule")
     return wanted

@@ -25,6 +25,7 @@ def _out(c: Category, used: set[uuid.UUID] | None = None) -> CategoryOut:
         unit=c.unit,
         sort_order=c.sort_order,
         archived_at=c.archived_at,
+        tracker_id=c.tracker_id,
         in_use=used is not None and c.id in used,
     )
 
@@ -32,11 +33,17 @@ def _out(c: Category, used: set[uuid.UUID] | None = None) -> CategoryOut:
 @router.get("", response_model=list[CategoryOut])
 async def list_(
     include_archived: bool = False,
+    include_trackers: bool = False,
     _: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> list[CategoryOut]:
     used = await service.used_ids(db)
-    return [_out(c, used) for c in await service.list_categories(db, include_archived)]
+    return [
+        _out(c, used)
+        for c in await service.list_categories(
+            db, include_archived, trackers="all" if include_trackers else "none"
+        )
+    ]
 
 
 @router.post(
@@ -64,9 +71,12 @@ async def seed(
 
 @router.put("/order", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)])
 async def order(
-    body: OrderIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+    body: OrderIn,
+    tracker_id: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
 ) -> Response:
-    await service.reorder(db, user.id, body.ids)
+    await service.reorder(db, user.id, body.ids, tracker_id=tracker_id)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

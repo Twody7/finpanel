@@ -217,7 +217,7 @@ async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | No
 
 
 async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
-    for c in await categories.list_categories(session, include_archived=True):
+    for c in await categories.list_categories(session, include_archived=True, trackers="all"):
         if c.id == category_id:
             if c.archived_at is not None:
                 raise Conflict(f"'{c.name}' is archived; restore it to use it")
@@ -305,7 +305,10 @@ async def clear(
 
 
 async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreIn) -> None:
-    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    known = {
+        c.id
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     if any(s.category_id is not None and s.category_id not in known for s in body.previous):
         raise NotFound("Category not found")
     valid_rules = set(await rules.rule_map(session, household_id))
@@ -411,7 +414,10 @@ async def recurring_expectations(
     if not found:
         return []
     currency = (await household_service.require_household(session)).base_currency
-    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    kinds = {
+        c.id: c.kind
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     ids = [r.id for r in found]
     history = await tx.rule_month_totals(
         session,
