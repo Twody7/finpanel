@@ -76,6 +76,22 @@ test("a tracker's category reads with its tracker's name in front, and says wher
   ).toBeTruthy();
 });
 
+test("the tracker's name gives way only when the chip runs out of room, and its › stays", async () => {
+  setup([timber]);
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  const box = await within(grid).findByRole("combobox", {
+    name: /Category for Sawmill/,
+  });
+  const name = within(box).getByText("Cabin build");
+  // A percentage cap on a chip sized to its content always cut the name; it shrinks first
+  // instead, and only once the chip is out of room.
+  expect(name.className).not.toMatch(/max-w-/);
+  expect(name).toHaveClass("truncate", "shrink-[1000]");
+  const separator = name.nextElementSibling!;
+  expect(separator).toHaveTextContent("›");
+  expect(separator).toHaveClass("shrink-0");
+});
+
 test("an entry whose side isn't counted wears a Not counted badge and no green", async () => {
   setup([sales, timber]);
   const grid = await screen.findByRole("grid", { name: "Transactions" });

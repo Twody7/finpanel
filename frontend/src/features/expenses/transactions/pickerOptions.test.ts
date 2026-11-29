@@ -157,11 +157,43 @@ describe("tracker groups", () => {
     });
 
   test("household first, then each active tracker by its order, then transfer and exclude", () => {
+    // Money out: within Pottery stall, Clay (an expense) comes before Sales.
     expect(run().map((o) => o.label)).toEqual([
       "Food",
-      "Sales",
       "Clay",
+      "Sales",
       "Timber",
+      "Internal transfer",
+      "Exclude",
+    ]);
+  });
+
+  test("within a tracker, categories fitting the money's direction come first, each side in its order", () => {
+    const pottery = [
+      cat("c-sales", "Sales", "tr-pottery", 0, "income"),
+      cat("c-workshops", "Workshops", "tr-pottery", 1, "income"),
+      cat("c-clay", "Clay", "tr-pottery", 2),
+      cat("c-kiln", "Kiln", "tr-pottery", 3),
+    ];
+    const out = run(pottery, "-25");
+    expect(out.map((o) => o.label)).toEqual([
+      "Clay",
+      "Kiln",
+      "Sales",
+      "Workshops",
+      "Internal transfer",
+      "Exclude",
+    ]);
+    // The first option, where the list lands, isn't a reversal of income.
+    expect(out[0]).not.toHaveProperty("against");
+    expect(out.find((o) => o.label === "Sales")).toMatchObject({
+      against: "reversal",
+    });
+    expect(run(pottery, "62.14").map((o) => o.label)).toEqual([
+      "Sales",
+      "Workshops",
+      "Clay",
+      "Kiln",
       "Internal transfer",
       "Exclude",
     ]);
@@ -183,8 +215,8 @@ describe("tracker groups", () => {
       "Timber",
     ]);
     expect(filterOptions(opts, "pottery").map((o) => o.label)).toEqual([
-      "Sales",
       "Clay",
+      "Sales",
     ]);
     expect(filterOptions(opts, "tim").map((o) => o.label)).toEqual(["Timber"]);
   });

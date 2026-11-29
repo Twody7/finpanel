@@ -43,7 +43,8 @@ type Input = {
  * The picker's options in the order the UX review settled: the strongest suggestion first,
  * then the rule's shortlist (never a restriction: every category stays reachable below it),
  * then categories whose kind fits the money's direction, then the rest, then each active
- * tracker's categories as a group (in the tracker's order).
+ * tracker's categories as a group (in the tracker's order; within it, those fitting the
+ * direction first, each side in its own order).
  */
 export function buildOptions(i: Input): PickerOption[] {
   const groups = trackerGroups(i.categories, i.trackers ?? []);
@@ -98,11 +99,15 @@ export function buildOptions(i: Input): PickerOption[] {
     ...short.map((c) => cat(c, "shortlist")),
     ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
     ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
-    ...groups.flatMap((g) =>
-      g.categories
-        .filter((c) => !shortIds.has(c.id))
-        .map((c) => cat(c, "tracker")),
-    ),
+    // Within each tracker too, the categories fitting the direction first: the list lands
+    // on its first option, which must not file a cost as a reversal of income.
+    ...groups.flatMap((g) => {
+      const left = g.categories.filter((c) => !shortIds.has(c.id));
+      return [
+        ...left.filter((c) => c.kind === wanted),
+        ...left.filter((c) => c.kind !== wanted),
+      ].map((c) => cat(c, "tracker"));
+    }),
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];

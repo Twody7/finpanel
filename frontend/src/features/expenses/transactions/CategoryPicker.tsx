@@ -10,6 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Ban, Check, ChevronDown, Zap } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
+import { TrackerPrefix } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 
 // The popover's tallest: the list (7.5 rows of 36px) plus the filter line, the key strip
@@ -50,7 +51,7 @@ const MARK = "flex w-5 shrink-0 items-center justify-center text-text-muted";
 // Sorted: the button is the chip, content-sized in a full-width wrapper (the popover keeps
 // the cell's width). Body text on the quiet fill; muted text there would miss AA.
 const CHIP =
-  "group inline-flex h-8 max-w-full items-center gap-1.5 rounded-md bg-surface-subtle px-2 text-left text-sm text-text ring-1 ring-inset ring-border transition-colors hover:bg-surface hover:ring-border-strong aria-expanded:bg-surface aria-expanded:ring-primary";
+  "group inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md bg-surface-subtle px-2 text-left text-sm text-text ring-1 ring-inset ring-border transition-colors hover:bg-surface hover:ring-border-strong aria-expanded:bg-surface aria-expanded:ring-primary";
 // Still to sort: an outlined field like every Select, which is what asks to be filled in.
 const FIELD =
   "relative flex h-8 w-full items-center rounded-md border border-input bg-surface pl-2.5 pr-8 text-left text-sm text-text-muted transition-colors hover:border-text-muted aria-expanded:border-primary";
@@ -230,15 +231,13 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           {p.quiet ? (
             <>
               {p.prefix && (
-                <span
-                  className="min-w-0 max-w-[45%] truncate"
-                  title={p.displayTitle}
-                >
-                  {p.prefix} ›
-                </span>
+                <TrackerPrefix name={p.prefix} title={p.displayTitle} />
               )}
               {p.mark && (
-                <span aria-hidden="true" className="emoji items-center">
+                <span
+                  aria-hidden="true"
+                  className="emoji shrink-0 items-center"
+                >
                   {p.mark}
                 </span>
               )}

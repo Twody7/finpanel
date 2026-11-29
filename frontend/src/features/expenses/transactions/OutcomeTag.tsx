@@ -13,9 +13,37 @@ import { trackerFacts } from "./trackerRows";
 import { ruleName } from "../rules/ruleName";
 
 /**
+ * A tracker's name before its category, in a chip that is a flex row. It sizes to its text
+ * and gives way first, only once the chip runs out of room (a percentage cap of a chip that
+ * sizes itself always cut it); then the category's name truncates too. Its "›" never goes,
+ * so a cut name still reads as a tracker's. A name of a few letters doesn't shrink at all.
+ */
+export function TrackerPrefix({
+  name,
+  title,
+}: {
+  name: string;
+  title?: string;
+}) {
+  return (
+    <>
+      <span
+        className={`truncate ${name.length > 3 ? "min-w-[1.5rem] shrink-[1000]" : "shrink-0"}`}
+        title={title}
+      >
+        {name}
+      </span>
+      {/* The flex gap stands for the space before it; the space is for the words. */}
+      <span className="-ml-0.5 shrink-0">{" ›"}</span>
+    </>
+  );
+}
+
+/**
  * A neutral chip for an outcome. Every outcome looks alike on purpose (Brand Kit: category
  * chips are neutral); the emoji or icon and the words tell them apart, never a colour. The
- * name truncates inside the chip, so a long one never pushes the row wider.
+ * name truncates inside the chip, so a long one never pushes the row wider; in a flex line
+ * the chip itself shrinks (`min-w-0`) rather than being cut whole.
  */
 function Chip({
   mark,
@@ -31,15 +59,13 @@ function Chip({
   return (
     <span
       title={title}
-      className="inline-flex max-w-full items-center gap-1.5 rounded bg-surface-subtle px-2 py-0.5 align-middle text-text ring-1 ring-inset ring-border"
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded bg-surface-subtle px-2 py-0.5 align-middle text-text ring-1 ring-inset ring-border"
     >
-      {prefix && (
-        <span className="min-w-0 max-w-[45%] truncate">{prefix} ›</span>
-      )}
-      <span aria-hidden="true" className="emoji items-center">
+      {prefix && <TrackerPrefix name={prefix} />}
+      <span aria-hidden="true" className="emoji shrink-0 items-center">
         {mark}
       </span>
-      <span className="truncate">{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }

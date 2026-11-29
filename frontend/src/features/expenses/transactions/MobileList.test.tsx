@@ -832,3 +832,38 @@ test("on the phone, a tracker's entry names its tracker and an uncounted side sa
   const kiln = screen.getByRole("button", { name: /Kiln hire/ });
   expect(within(kiln).getByText(/Pottery stall/)).toBeInTheDocument();
 });
+
+test("on the phone, a long chip truncates its own parts instead of collapsing to an ellipsis", async () => {
+  server.use(
+    http.get("/api/v1/trackers", () =>
+      HttpResponse.json([tracker({ id: "tr-pottery", name: "Pottery stall" })]),
+    ),
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "m1",
+            description: "Market day",
+            amount: "120.0000",
+            classification: "categorised",
+            category_id: "c-sales",
+            tracker_id: "tr-pottery",
+          }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const market = await screen.findByRole("button", { name: /Market day/ });
+  const chip = within(market).getByTitle(/^Pottery stall › Sales/);
+  // An atomic inline-flex chip inside a text-truncating span is cut whole ("✓ …"): the
+  // chip sits in a flex line instead, free to shrink, its name and prefix truncating.
+  expect(chip).toHaveClass("min-w-0");
+  const line = chip.parentElement!;
+  expect(line).toHaveClass("flex", "min-w-0");
+  expect(line).not.toHaveClass("truncate");
+  expect(within(line).getByText("✓")).toHaveClass("shrink-0");
+});

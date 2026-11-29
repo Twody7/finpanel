@@ -263,34 +263,41 @@ export function MobileList({
                   {date}
                   {showAccount && ` · ${r.account_name}`}
                 </span>
-                <span className="min-w-0 truncate">
-                  {pending ? (
-                    <>
-                      <Badge tone="warning">
-                        {t("expenses.outcome.pending")}
-                      </Badge>{" "}
-                      {t("expenses.outcome.sortOnceBooked")}
-                    </>
-                  ) : sorted ? (
-                    <>
-                      <span aria-hidden="true">✓ </span>
-                      <OutcomeLabel
-                        row={r}
-                        categories={categories}
-                        trackers={trackers}
-                      />
-                    </>
-                  ) : (
-                    // A hint, in the line's own muted colour: the whole row is the
-                    // button that opens the sheet, so nothing here looks like a link.
-                    <span>
-                      {facts.uncategorisedIn?.name ??
-                        noneLabel ??
-                        t("expenses.mobile.chooseHint")}
-                      <span aria-hidden="true"> ›</span>
+                {sorted && !pending ? (
+                  // A flex line, not a truncating text span: there the chip, one atomic
+                  // inline box, was cut whole to "✓ …"; here it shrinks and its own name
+                  // and tracker prefix truncate.
+                  <span className="flex min-w-0 items-center">
+                    <span aria-hidden="true" className="shrink-0 pr-1">
+                      ✓
                     </span>
-                  )}
-                </span>
+                    <OutcomeLabel
+                      row={r}
+                      categories={categories}
+                      trackers={trackers}
+                    />
+                  </span>
+                ) : (
+                  <span className="min-w-0 truncate">
+                    {pending ? (
+                      <>
+                        <Badge tone="warning">
+                          {t("expenses.outcome.pending")}
+                        </Badge>{" "}
+                        {t("expenses.outcome.sortOnceBooked")}
+                      </>
+                    ) : (
+                      // A hint, in the line's own muted colour: the whole row is the
+                      // button that opens the sheet, so nothing here looks like a link.
+                      <span>
+                        {facts.uncategorisedIn?.name ??
+                          noneLabel ??
+                          t("expenses.mobile.chooseHint")}
+                        <span aria-hidden="true"> ›</span>
+                      </span>
+                    )}
+                  </span>
+                )}
                 {!pending && <RuleBadge row={r} />}
               </span>
               {/* Its own line: the outcome chip above is the part that truncates. */}
