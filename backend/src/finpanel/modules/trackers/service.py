@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import service as banking
+from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.categories.models import Category
+from finpanel.modules.expenses import rules as expense_rules
 from finpanel.modules.trackers.models import Tracker
 
 _UNSET: object = object()
@@ -225,15 +227,22 @@ async def restore(
 
 
 async def delete(
-    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, id_: uuid.UUID
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    id_: uuid.UUID,
+    *,
+    show_in_expenses: bool = True,
 ) -> None:
     t = await get(session, household_id, id_)
     mine = await categories.list_categories(session, include_archived=True, trackers=t.id)
     used = await categories.used_ids(session)
     if any(c.id in used for c in mine):
         raise Conflict(f"'{t.name}' is used by transactions or rules; archive it instead")
-    if any(tid == t.id for tid in (await banking.tracker_accounts(session, household_id)).values()):
-        raise Conflict("Remove its accounts first")
+    for account_id in await _own_account_ids(session, household_id, t.id):
+        await remove_account(
+            session, household_id, actor_id, t.id, account_id, show_in_expenses=show_in_expenses
+        )
     await categories.delete_for_tracker(session, actor_id, t.id)
     await session.delete(t)
     await audit(
@@ -281,3 +290,105 @@ async def add_category(
         tracker_id=tracker_id,
         **fields,  # type: ignore[arg-type]
     )
+
+
+async def _own_account_ids(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID
+) -> list[uuid.UUID]:
+    owned = await banking.tracker_accounts(session, household_id)
+    return [a for a, t in owned.items() if t == tracker_id]
+
+
+async def _eligible_account(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID, account_id: uuid.UUID
+) -> banking.Account:
+    account = await banking.get_account(session, account_id, household_id)
+    if account.tracker_id is not None and account.tracker_id != tracker_id:
+        raise Conflict("This account belongs to another tracker: remove it from there first")
+    eligible = {a.id for a in await banking.eligible_for_tracker(session, household_id, tracker_id)}
+    if account.id not in eligible:
+        raise Conflict("This account can't belong to a tracker")
+    return account
+
+
+async def _foreign_entries(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID, account_id: uuid.UUID
+) -> list[uuid.UUID]:
+    mine = {
+        c.id
+        for c in await categories.list_categories(
+            session, include_archived=True, trackers=tracker_id
+        )
+    }
+    return await tx.foreign_categorised_ids(
+        session, household_id, account_id, lambda category_id: category_id in mine
+    )
+
+
+async def preview_account(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID, account_id: uuid.UUID
+) -> int:
+    """How many of the account's entries sit in a category outside this tracker."""
+    await get(session, household_id, tracker_id)
+    await _eligible_account(session, household_id, tracker_id, account_id)
+    return len(await _foreign_entries(session, household_id, tracker_id, account_id))
+
+
+async def add_account(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    tracker_id: uuid.UUID,
+    account_id: uuid.UUID,
+) -> None:
+    """The account becomes the tracker's own: its entries in household categories lose them
+    (they count in the tracker uncategorised; rules decide them again among the tracker's
+    own), and it leaves Expenses. The same tracker again changes nothing."""
+    await get(session, household_id, tracker_id)
+    account = await _eligible_account(session, household_id, tracker_id, account_id)
+    if account.tracker_id == tracker_id:
+        return
+    ids = await _foreign_entries(session, household_id, tracker_id, account.id)
+    if ids:
+        await tx.clear_outcome(session, household_id, ids)
+    await banking.set_tracker(session, account, tracker_id)
+    account.in_expenses = False
+    await session.flush()
+    if ids:
+        await expense_rules.apply_rules(session, household_id, ids=ids)
+    await audit(
+        session,
+        "tracker.account_added",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(tracker_id),
+        metadata={"account_id": str(account.id), "cleared": len(ids)},
+    )
+    await session.flush()
+
+
+async def remove_account(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    tracker_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    show_in_expenses: bool = True,
+) -> None:
+    """Free the account; its entries keep their categories. By default it shows in Expenses
+    again, so none of its entries goes missing."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.tracker_id != tracker_id:
+        raise NotFound("That account doesn't belong to this tracker")
+    await banking.set_tracker(session, account, None)
+    await banking.set_in_expenses(session, account, show_in_expenses)
+    await audit(
+        session,
+        "tracker.account_removed",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(tracker_id),
+        metadata={"account_id": str(account.id), "show_in_expenses": show_in_expenses},
+    )
+    await session.flush()

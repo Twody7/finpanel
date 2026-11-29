@@ -30,11 +30,13 @@ from finpanel.modules.banking.models import (
 )
 from finpanel.modules.banking.models import (
     DISPLAY_NAME_LENGTH,
-    Account,
     AccountBalance,
     BankAuthorization,
     BankConnection,
     BankTransaction,
+)
+from finpanel.modules.banking.models import (
+    Account as Account,
 )
 from finpanel.modules.banking.models import (
     is_wallet as is_wallet,
@@ -723,6 +725,7 @@ def account_view(row: AccountRow) -> AccountOut:
         currency=a.currency,
         manual_kind=a.manual_kind,
         in_expenses=a.in_expenses,
+        tracker_id=a.tracker_id,
         owner_child_id=a.owner_child_id,
         sync_interval_hours=a.sync_interval_hours,
         history_days=a.history_days,
@@ -1082,6 +1085,8 @@ async def update_account(
             raise Conflict(exchange_expenses_refusal(account))
         if key == "in_expenses" and value and is_wallet(account):
             raise Conflict(WALLET_EXPENSES)
+        if key == "in_expenses" and value and account.tracker_id is not None:
+            raise Conflict(TRACKER_EXPENSES)
         setattr(account, key, value.strip() if isinstance(value, str) else value)
     await audit(
         session,
@@ -1151,10 +1156,51 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
 
     The monthly plan calls this when an account's role changes. Balances, sync, dedupe,
     transfer pairing, rules and the plan's matching never look at the flag. An exchange
-    account stays out: it has no entries (Ruling 112); so does a crypto wallet.
+    account stays out: it has no entries (Ruling 112); so does a crypto wallet, and so does
+    a tracker's own account (it leaves only when its tracker lets it go: `set_tracker`).
     """
-    account.in_expenses = shown and account.kind != "exchange" and not is_wallet(account)
+    account.in_expenses = (
+        shown
+        and account.kind != "exchange"
+        and not is_wallet(account)
+        and account.tracker_id is None
+    )
     await session.flush()
+
+
+TRACKER_EXPENSES = "This account belongs to a tracker: change it in Admin → Trackers"
+
+
+async def set_tracker(
+    session: AsyncSession, account: Account, tracker_id: uuid.UUID | None
+) -> None:
+    """Make the account a tracker's own (or free it with None). The trackers module decides
+    when; the caller clears what must be cleared and sets `in_expenses` itself."""
+    account.tracker_id = tracker_id
+    await session.flush()
+
+
+async def eligible_for_tracker(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID
+) -> list[Account]:
+    """The accounts a tracker may own: bank or manual, not broker/exchange cash or a wallet,
+    the household's own, not archived, and not another tracker's."""
+    q = (
+        select(Account)
+        .where(
+            Account.household_id == household_id,
+            Account.kind.in_(("bank", "manual")),
+            or_(
+                Account.manual_kind.is_(None),
+                Account.manual_kind.not_in(("broker_cash", "exchange_cash", CRYPTO_WALLET)),
+            ),
+            Account.owner_child_id.is_(None),
+            Account.archived_at.is_(None),
+            or_(Account.tracker_id.is_(None), Account.tracker_id == tracker_id),
+        )
+        .order_by(Account.created_at)
+    )
+    return list((await session.execute(q)).scalars())
 
 
 async def set_manual_balance(

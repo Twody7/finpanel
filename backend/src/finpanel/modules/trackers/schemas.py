@@ -91,3 +91,12 @@ class TrackerFiguresOut(BaseModel):
     # for being in another currency, both within the period.
     pending_total: Decimal
     other_currency: int
+
+
+class TrackerAccountIn(BaseModel):
+    account_id: uuid.UUID
+
+
+class AccountPreviewOut(BaseModel):
+    # Entries on the account categorised outside the tracker (they would be cleared).
+    to_clear: int

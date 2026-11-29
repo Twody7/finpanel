@@ -826,6 +826,25 @@ async def set_outcome(
     return snaps
 
 
+async def foreign_categorised_ids(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    allowed: Callable[[uuid.UUID], bool],
+) -> list[uuid.UUID]:
+    """The account's categorised entries whose category `allowed` refuses (a tracker taking
+    the account over keeps only its own categories)."""
+    rows = await session.execute(
+        select(T.id, T.category_id).where(
+            T.household_id == household_id,
+            T.account_id == account_id,
+            T.classification == "categorised",
+            T.category_id.is_not(None),
+        )
+    )
+    return [id_ for id_, cid in rows.all() if cid is not None and not allowed(cid)]
+
+
 async def clear_outcome(
     session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> list[Snapshot]:

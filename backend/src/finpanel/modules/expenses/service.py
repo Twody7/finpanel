@@ -352,6 +352,18 @@ async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreI
     }
     if any(s.category_id is not None and s.category_id not in known for s in body.previous):
         raise NotFound("Category not found")
+    # An undo puts back what was there, never a household category onto a tracker's own
+    # account (or the other way round): the account may have changed hands since.
+    facts = await tracker_facts.get(session, household_id)
+    if not facts.empty:
+        accounts = {
+            r.id: r.account_id
+            for r in await tx.rows_by_ids(session, household_id, [s.id for s in body.previous])
+        }
+        for s in body.previous:
+            if s.category_id is not None and s.id in accounts:
+                if not facts.allows(s.category_id, accounts[s.id]):
+                    raise Conflict("This account belongs to a tracker: use one of its categories")
     valid_rules = set(await rules.rule_map(session, household_id))
     await tx.restore(
         session,

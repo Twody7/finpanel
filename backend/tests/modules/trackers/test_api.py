@@ -250,7 +250,7 @@ async def test_routes_need_csrf_and_session(
         assert r.status_code in (401, 403), (method, url, r.status_code)
 
 
-async def test_delete_refused_with_own_accounts(
+async def test_delete_frees_own_accounts(
     logged_in: httpx.AsyncClient, app: FastAPI, household: Household
 ) -> None:
     h = await _csrf(logged_in)
@@ -269,4 +269,5 @@ async def test_delete_refused_with_own_accounts(
     listed = (await logged_in.get(f"{API}/trackers")).json()
     assert len(listed[0]["account_ids"]) == 1
     r = await logged_in.delete(f"{API}/trackers/{t['id']}", headers=h)
-    assert r.status_code == 409 and "accounts" in r.json()["detail"]
+    assert r.status_code == 204
+    assert (await logged_in.get(f"{API}/trackers")).json() == []

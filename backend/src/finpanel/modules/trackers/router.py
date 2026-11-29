@@ -16,7 +16,9 @@ from finpanel.modules.expenses.schemas import PERIOD_PATTERN
 from finpanel.modules.trackers import figures, service
 from finpanel.modules.trackers.models import Tracker
 from finpanel.modules.trackers.schemas import (
+    AccountPreviewOut,
     OrderIn,
+    TrackerAccountIn,
     TrackerCategoryIn,
     TrackerFiguresOut,
     TrackerIn,
@@ -138,11 +140,15 @@ async def restore(
 )
 async def delete(
     tracker_id: uuid.UUID,
+    show_in_expenses: bool = True,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> Response:
-    """Delete a tracker and its categories when nothing uses them (409: archive it instead)."""
-    await service.delete(db, user.household_id, user.id, tracker_id)
+    """Delete a tracker and its categories when nothing uses them (409: archive it instead).
+    Its own accounts are freed first, shown in Expenses again unless `show_in_expenses=false`."""
+    await service.delete(
+        db, user.household_id, user.id, tracker_id, show_in_expenses=show_in_expenses
+    )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -164,6 +170,60 @@ async def add_category(
     )
     await db.commit()
     return category_out(cat)
+
+
+@router.get("/{tracker_id}/accounts/{account_id}/preview", response_model=AccountPreviewOut)
+async def preview_account(
+    tracker_id: uuid.UUID,
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountPreviewOut:
+    """What giving the account to this tracker would clear: entries in other categories."""
+    return AccountPreviewOut(
+        to_clear=await service.preview_account(db, user.household_id, tracker_id, account_id)
+    )
+
+
+@router.post(
+    "/{tracker_id}/accounts",
+    response_model=TrackerOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def add_account(
+    tracker_id: uuid.UUID,
+    body: TrackerAccountIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> TrackerOut:
+    await service.add_account(db, user.household_id, user.id, tracker_id, body.account_id)
+    await db.commit()
+    t = await service.get(db, user.household_id, tracker_id)
+    return (await _outs(db, user, [t]))[0]
+
+
+@router.delete(
+    "/{tracker_id}/accounts/{account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def remove_account(
+    tracker_id: uuid.UUID,
+    account_id: uuid.UUID,
+    show_in_expenses: bool = True,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    await service.remove_account(
+        db,
+        user.household_id,
+        user.id,
+        tracker_id,
+        account_id,
+        show_in_expenses=show_in_expenses,
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{tracker_id}/figures", response_model=TrackerFiguresOut)

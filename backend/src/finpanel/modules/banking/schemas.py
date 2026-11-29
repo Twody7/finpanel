@@ -69,6 +69,8 @@ class AccountOut(BaseModel):
     currency: str
     manual_kind: str | None
     in_expenses: bool
+    # The tracker the account belongs to (its entries count there, not in Expenses).
+    tracker_id: uuid.UUID | None = None
     # The child the account is in the name of; None: the household's own.
     owner_child_id: uuid.UUID | None
     sync_interval_hours: int
