@@ -271,3 +271,62 @@ async def test_delete_frees_own_accounts(
     r = await logged_in.delete(f"{API}/trackers/{t['id']}", headers=h)
     assert r.status_code == 204
     assert (await logged_in.get(f"{API}/trackers")).json() == []
+
+
+async def _counted(c: httpx.AsyncClient, h: dict[str, str]) -> tuple[str, str]:
+    """A "both" tracker counting its income under 'Side income' and its spending under
+    'Hobbies'; returns the two household categories' ids."""
+    t = await _tracker(c, h, "Pottery stall", "both")
+    inc = await _category(c, h, "Side income", "income")
+    exp = await _category(c, h, "Hobbies", "expense")
+    r = await c.patch(
+        f"{API}/trackers/{t['id']}",
+        headers=h,
+        json={"income_counted_in": inc, "spending_counted_in": exp},
+    )
+    assert r.status_code == 200, r.text
+    return inc, exp
+
+
+async def test_counted_in_category_cannot_become_a_utility(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    _, exp = await _counted(logged_in, h)
+    r = await logged_in.patch(f"{API}/categories/{exp}", headers=h, json={"is_utility": True})
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Pottery stall's spending counts under 'Hobbies': change that in Admin → Trackers first"
+    )
+    # Anything else still edits.
+    r = await logged_in.patch(f"{API}/categories/{exp}", headers=h, json={"name": "Crafts"})
+    assert r.status_code == 200
+
+
+async def test_counted_in_category_cannot_change_kind(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    inc, _ = await _counted(logged_in, h)
+    r = await logged_in.patch(f"{API}/categories/{inc}", headers=h, json={"kind": "expense"})
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "Pottery stall's income counts under 'Side income': change that in Admin → Trackers first"
+    )
+    # The same kind sent again is no change.
+    r = await logged_in.patch(f"{API}/categories/{inc}", headers=h, json={"kind": "income"})
+    assert r.status_code == 200
+
+
+async def test_counted_in_category_cannot_be_archived(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    inc, _ = await _counted(logged_in, h)
+    r = await logged_in.delete(f"{API}/categories/{inc}", headers=h)
+    assert r.status_code == 409
+    assert "Pottery stall's income counts under 'Side income'" in r.json()["detail"]
+    listed = (await logged_in.get(f"{API}/categories")).json()
+    assert inc in {c["id"] for c in listed}
+
+
+async def test_counted_in_category_delete_names_trackers(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    inc, _ = await _counted(logged_in, h)
+    r = await logged_in.delete(f"{API}/categories/{inc}/permanent", headers=h)
+    assert r.status_code == 409
+    assert "utility readings or a tracker's counting" in r.json()["detail"]

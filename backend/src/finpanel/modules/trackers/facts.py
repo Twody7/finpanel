@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finpanel.core.registry import OwnCounted, TrackerFacts
+from finpanel.core.registry import CountedIn, OwnCounted, TrackerFacts
 from finpanel.modules.banking import service as banking_service
 from finpanel.modules.categories import service as categories_service
 from finpanel.modules.trackers.models import Tracker
@@ -17,7 +17,11 @@ async def build(session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
     Archived trackers count as set: their entries stay where they were counted.
     """
     trackers = (
-        await session.execute(select(Tracker).where(Tracker.household_id == household_id))
+        await session.execute(
+            select(Tracker)
+            .where(Tracker.household_id == household_id)
+            .order_by(Tracker.sort_order, Tracker.created_at)
+        )
     ).scalars()
     by_id = {t.id: t for t in trackers}
     category_tracker: dict[uuid.UUID, uuid.UUID] = {}
@@ -55,6 +59,12 @@ async def build(session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
             own_counted[account_id] = OwnCounted(
                 tracker.income_counted_in, tracker.spending_counted_in
             )
+    counted_in: dict[uuid.UUID, list[CountedIn]] = {}
+    for t in by_id.values():
+        if t.income_counted_in is not None:
+            counted_in.setdefault(t.income_counted_in, []).append(CountedIn(t.name, "income"))
+        if t.spending_counted_in is not None:
+            counted_in.setdefault(t.spending_counted_in, []).append(CountedIn(t.name, "spending"))
     return TrackerFacts(
         category_tracker=category_tracker,
         account_tracker=account_tracker,
@@ -62,4 +72,5 @@ async def build(session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
         rollup=rollup,
         own_counted=own_counted,
         kinds={t.id: t.kind for t in by_id.values()},
+        counted_in={k: tuple(v) for k, v in counted_in.items()},
     )

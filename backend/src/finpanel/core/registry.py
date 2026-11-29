@@ -516,6 +516,14 @@ class OwnCounted:
 
 
 @dataclass(frozen=True)
+class CountedIn:
+    """A tracker side counting under a household category."""
+
+    tracker_name: str
+    side: Literal["income", "spending"]
+
+
+@dataclass(frozen=True)
 class TrackerFacts:
     """What banking, categories and expenses need to know about trackers, as one value.
 
@@ -528,6 +536,8 @@ class TrackerFacts:
     rollup: Mapping[uuid.UUID, uuid.UUID]  # counted tracker category -> household category
     own_counted: Mapping[uuid.UUID, OwnCounted]  # own account -> where its uncategorised counts
     kinds: Mapping[uuid.UUID, str]  # tracker -> "in" | "out" | "both"
+    # household category -> the tracker sides counting under it (archived trackers too)
+    counted_in: Mapping[uuid.UUID, tuple[CountedIn, ...]] = field(default_factory=dict)
 
     def allows(self, category_id: uuid.UUID, account_id: uuid.UUID) -> bool:
         """A category may sit on an account when their trackers match (None is the household's);
@@ -539,6 +549,8 @@ class TrackerFacts:
 
     @property
     def empty(self) -> bool:
+        """No tracker category and no own account: every Expenses query is today's. A side
+        counted in a category with nothing to count yet changes no figure."""
         return not self.category_tracker and not self.account_tracker
 
 

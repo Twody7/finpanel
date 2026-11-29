@@ -123,6 +123,20 @@ async def _check_tracker_fit(
         raise Conflict("A money-out tracker takes expense categories only")
 
 
+async def _check_not_counted_in(session: AsyncSession, cat: Category) -> None:
+    """A household category a tracker side counts under stays an active, non-utility one of
+    its kind: the tracker is changed first."""
+    if cat.tracker_id is not None:
+        return
+    sides = (await tracker_facts.get(session, cat.household_id)).counted_in.get(cat.id)
+    if sides:
+        first = sides[0]
+        raise Conflict(
+            f"{first.tracker_name}'s {first.side} counts under '{cat.name}': "
+            "change that in Admin → Trackers first"
+        )
+
+
 async def create_category(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -213,6 +227,8 @@ async def update_category(
     new_util = util if isinstance(util, bool) else cat.is_utility
     _check_utility_kind(new_kind, new_util)
     await _check_tracker_fit(session, cat.household_id, cat.tracker_id, new_kind, new_util)
+    if new_kind != cat.kind or (new_util and not cat.is_utility):
+        await _check_not_counted_in(session, cat)
     for k, v in fields.items():
         if v is not None or k == "unit":
             setattr(cat, k, v.strip() if isinstance(v, str) and k == "name" else v)
@@ -257,8 +273,8 @@ async def delete_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.
     cat = await _get(session, id_)
     if id_ in await used_ids(session):
         raise Conflict(
-            f"'{cat.name}' is used by transactions, rules, imported totals or utility readings; "
-            "archive it instead"
+            f"'{cat.name}' is used by transactions, rules, imported totals, utility readings "
+            "or a tracker's counting; archive it instead"
         )
     await session.delete(cat)
     await audit(
@@ -291,6 +307,7 @@ async def delete_for_tracker(
 
 async def archive_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> None:
     cat = await _get(session, id_)
+    await _check_not_counted_in(session, cat)
     cat.archived_at = datetime.now(UTC)
     await audit(
         session,
