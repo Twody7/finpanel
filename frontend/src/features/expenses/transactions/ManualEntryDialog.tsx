@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { Account } from "@/features/accounts/useAccounts";
-import { useCategories } from "@/features/categories/useCategories";
+import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import {
+  useCategories,
+  type Category,
+} from "@/features/categories/useCategories";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -21,6 +24,23 @@ import { useManualEntries, useShownAccounts } from "./useManualEntries";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Adding from a tracker's page (UX §2.8): its own accounts first, then those Expenses shows
+ * that aren't another tracker's; only its categories. On its own account a category can
+ * wait; anywhere else one is required, or the entry would belong to no tracker.
+ */
+export type TrackerEntryScope = {
+  id: string;
+  name: string;
+  ownAccountIds: string[];
+  /** The tracker's categories; archived ones are not offered. */
+  categories: Category[];
+  /** The year the page shows; undefined for All time. */
+  year?: number;
+  /** Switches the page to the year an entry was added to (the toast's Show). */
+  showYear: (year: number) => void;
+};
+
 type Props = {
   /** The entry to edit; without one, the dialog adds a new entry. */
   entry?: Txn;
@@ -29,6 +49,7 @@ type Props = {
   onClose: () => void;
   /** Add mode: the entry just added, before the dialog closes. */
   onAdded?: (entry: Txn) => void;
+  tracker?: TrackerEntryScope;
 };
 
 /**
@@ -36,9 +57,27 @@ type Props = {
  * for the accounts, so the field it focuses first is there when it opens.
  */
 export function ManualEntryDialog(p: Props) {
-  const accounts = useShownAccounts();
-  if (!p.entry && !accounts) return null;
-  return <EntryForm {...p} accounts={accounts ?? []} />;
+  const shown = useShownAccounts();
+  const all = useAccounts().data;
+  if (p.tracker) {
+    if (!p.entry && !all) return null;
+    const ownIds = p.tracker.ownAccountIds;
+    const own = (all ?? []).filter(
+      (a) => !a.archived_at && a.kind !== "exchange" && ownIds.includes(a.id),
+    );
+    const others = (shown ?? []).filter(
+      (a) => !ownIds.includes(a.id) && !a.tracker_id,
+    );
+    return (
+      <EntryForm
+        {...p}
+        accounts={[...own, ...others]}
+        ownIds={own.map((a) => a.id)}
+      />
+    );
+  }
+  if (!p.entry && !shown) return null;
+  return <EntryForm {...p} accounts={shown ?? []} ownIds={[]} />;
 }
 
 /**
@@ -56,21 +95,35 @@ function EntryForm({
   onClose,
   onAdded,
   accounts,
-}: Props & { accounts: Account[] }) {
+  ownIds,
+  tracker,
+}: Props & { accounts: Account[]; ownIds: string[] }) {
   const { t } = useTranslation();
-  const categories = (useCategories().data ?? []).filter((c) => !c.archived_at);
-  const imported = useSummary(month).data?.source === "imported";
-  const { add, edit } = useManualEntries(month);
+  const household = useCategories().data;
+  const categories = (tracker?.categories ?? household ?? []).filter(
+    (c) => !c.archived_at,
+  );
+  const imported =
+    useSummary(month, !tracker).data?.source === "imported" && !tracker;
+  const { add, edit } = useManualEntries(
+    tracker ? undefined : month,
+    tracker ? { year: tracker.year, show: tracker.showYear } : undefined,
+  );
   const dirId = useId();
   const accountRef = useRef<HTMLSelectElement>(null);
   const descriptionRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
-  // Hand entries are mostly cash: the first account kept by hand, else the first shown.
+  const categoryRef = useRef<HTMLSelectElement>(null);
+  // Hand entries are mostly cash: the first account kept by hand, else the first shown. A
+  // tracker's own account comes before either.
   const [accountId, setAccountId] = useState(
-    () => (accounts.find((a) => a.kind !== "bank") ?? accounts[0])?.id,
+    () =>
+      ownIds[0] ?? (accounts.find((a) => a.kind !== "bank") ?? accounts[0])?.id,
   );
   const account = accounts.find((a) => a.id === accountId);
+  // Off a tracker's own accounts, its entry joins it only through a category.
+  const categoryRequired = !!tracker && !ownIds.includes(accountId ?? "");
   const [start] = useState(() =>
     entry ? directionAndAmount(entry.amount) : null,
   );
@@ -94,6 +147,7 @@ function EntryForm({
     description?: string;
     amount?: string;
     day?: string;
+    category?: string;
   }>({});
   const [failure, setFailure] = useState<string>();
   const pending = add.isPending || edit.isPending;
@@ -129,6 +183,10 @@ function EntryForm({
         DAY.test(day) && day <= todayIso()
           ? undefined
           : t("expenses.manual.dayError"),
+      category:
+        !entry && categoryRequired && !categoryId
+          ? t("trackers.manual.categoryRequired", { name: tracker?.name })
+          : undefined,
     };
     setErrors(next);
     // The first field to fix, in the order the form reads.
@@ -138,7 +196,9 @@ function EntryForm({
         ? amountRef
         : next.day
           ? dateRef
-          : null;
+          : next.category
+            ? categoryRef
+            : null;
     if (first || !magnitude || next.account) {
       first?.current?.focus();
       return;
@@ -157,6 +217,7 @@ function EntryForm({
           account_id: account.id,
           ...fields,
           category_id: categoryId || null,
+          ...(tracker ? { tracker_id: tracker.id } : {}),
         });
         onAdded?.(added);
       }
@@ -188,11 +249,11 @@ function EntryForm({
             ref={accountRef}
             label={t("expenses.manual.account")}
             value={account?.id ?? ""}
-            onChange={(e) => setAccountId(e.target.value)}
-            options={accounts.map((a) => ({
-              value: a.id,
-              label: `${a.display_name} · ${a.currency}`,
-            }))}
+            onChange={(e) => {
+              setAccountId(e.target.value);
+              setErrors((x) => ({ ...x, category: undefined }));
+            }}
+            {...accountOptions(accounts, ownIds, tracker, t)}
           />
         ) : (
           // Nothing to choose: the account is named, not offered.
@@ -283,11 +344,21 @@ function EntryForm({
           {/* A row's category has its own picker: only a new entry sets one here. */}
           {!entry && (
             <Select
+              ref={categoryRef}
               label={t("expenses.manual.category")}
               value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
+              error={errors.category}
+              onChange={(e) => {
+                setCategoryId(e.target.value);
+                setErrors((x) => ({ ...x, category: undefined }));
+              }}
               options={[
-                { value: "", label: t("expenses.manual.noCategory") },
+                {
+                  value: "",
+                  label: categoryRequired
+                    ? t("expenses.picker.choose")
+                    : t("expenses.manual.noCategory"),
+                },
                 ...categories.map((c) => ({
                   value: c.id,
                   label: `${c.emoji} ${c.name}`,
@@ -312,4 +383,37 @@ function EntryForm({
       </form>
     </Dialog>
   );
+}
+
+/**
+ * The account select's options: flat, or on a tracker's page its own accounts and the
+ * others under their own headings when there are both.
+ */
+function accountOptions(
+  accounts: Account[],
+  ownIds: string[],
+  tracker: TrackerEntryScope | undefined,
+  t: (key: string, o?: Record<string, unknown>) => string,
+) {
+  const option = (a: Account) => ({
+    value: a.id,
+    label: `${a.display_name} · ${a.currency}`,
+  });
+  const own = accounts.filter((a) => ownIds.includes(a.id));
+  const others = accounts.filter((a) => !ownIds.includes(a.id));
+  if (!tracker || !own.length || !others.length)
+    return { options: accounts.map(option) };
+  return {
+    options: [],
+    groups: [
+      {
+        label: t("trackers.manual.ownAccounts", { name: tracker.name }),
+        options: own.map(option),
+      },
+      {
+        label: t("trackers.manual.otherAccounts"),
+        options: others.map(option),
+      },
+    ],
+  };
 }

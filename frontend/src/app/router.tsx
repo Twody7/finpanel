@@ -12,6 +12,7 @@ import { validateExpensesSearch } from "@/features/expenses/search";
 import { validatePlanSearch } from "@/features/plan/search";
 import { validateRestartingSearch } from "@/features/restart/search";
 import { validateUtilitiesSearch } from "@/features/utilities/search";
+import { validateTrackersSearch } from "@/features/trackers/search";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { PAGE } from "@/shared/ui/PageHeader";
@@ -206,8 +207,10 @@ const utilitiesRoute = protectedRoute("/utilities/{-$tab}", UtilitiesPage, {
 });
 // Its tab is a child's id; the page shows its own notice while Children's savings is off.
 const childrenRoute = protectedRoute("/children/{-$tab}", ChildrenPage);
-// Its tab is a tracker's id.
-const trackersRoute = protectedRoute("/trackers/{-$tab}", TrackersPage);
+// Its tab is a tracker's id; its `period` and the entries' `category` ride in the search.
+const trackersRoute = protectedRoute("/trackers/{-$tab}", TrackersPage, {
+  validateSearch: validateTrackersSearch,
+});
 // The bank sends the browser back here after a connection attempt via a full page load,
 // carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
 // them with a replacing navigation, so they must survive typed search validation.
@@ -229,6 +232,8 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
       typeof search.replaceKey === "string" ? search.replaceKey : undefined,
     // The Integrations tab's form for a new Kraken key (the empty Investments page).
     kraken: search.kraken === "connect" ? ("connect" as const) : undefined,
+    // A tracker the Trackers tab opens (a tracker page's ⚙ and its empty states).
+    tracker: typeof search.tracker === "string" ? search.tracker : undefined,
   }),
 });
 

@@ -44,8 +44,13 @@ export function useShownAccounts() {
  * server cleared or released, from its own snapshots.
  *
  * `month` is the month being viewed: an entry that counts in another one says where it went.
+ * A tracker's page passes its period instead (`year`, undefined for All time): an entry that
+ * counts in another year says so, and its Show switches the page to that year.
  */
-export function useManualEntries(month?: string) {
+export function useManualEntries(
+  month?: string,
+  period?: { year?: number; show: (year: number) => void },
+) {
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigateFn();
@@ -90,6 +95,31 @@ export function useManualEntries(month?: string) {
       unwrap(await api.POST("/transactions", { body })),
     onSuccess: (entry) => {
       void refresh();
+      if (period) {
+        const year = Number(entry.counts_in_month.slice(0, 4));
+        const away = period.year !== undefined && year !== period.year;
+        toast.push({
+          kind: "success",
+          message: away
+            ? t("trackers.manual.addedTo", {
+                description: entry.description,
+                period: year,
+              })
+            : t("expenses.manual.added", { description: entry.description }),
+          dedupeKey: `manual-add-${entry.id}`,
+          action: {
+            label: t("common.undo"),
+            onClick: () => undone(del(entry.id)),
+          },
+          secondaryAction: away
+            ? {
+                label: t("expenses.manual.show"),
+                onClick: () => period.show(year),
+              }
+            : undefined,
+        });
+        return;
+      }
       const elsewhere =
         month && entry.counts_in_month !== month
           ? entry.counts_in_month

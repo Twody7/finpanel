@@ -42,11 +42,16 @@ export type BillLinkUndo = S["BillLinkUndo-Output"];
 // schemas (its Decimal reads as number | string, and is written as string): take the output.
 export type RuleAmount = NonNullable<Rule["amount"]>;
 
-/** A month's entries, or (rule mode) a rule's entries for a year: one of `month`, `year`. */
+/**
+ * A month's entries, or (rule mode) a rule's entries for a year: one of `month`, `year`. A
+ * tracker's page lists by `trackerId` and `period` ("all" or a year) instead, with no view.
+ */
 export type TxnParams = {
   month?: string;
   year?: number;
-  view: ExpensesView;
+  view?: ExpensesView;
+  trackerId?: string;
+  period?: string;
   categoryId?: string;
   /** With a category: only entries counting in the month, so the list is what a total sums. */
   countingOnly?: boolean;
@@ -99,6 +104,8 @@ export const useTransactions = (p: TxnParams) =>
               q: p.q || undefined,
               cursor: p.cursor,
               order: p.order,
+              tracker_id: p.trackerId,
+              period: p.period,
             },
           },
         }),

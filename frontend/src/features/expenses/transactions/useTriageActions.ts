@@ -257,7 +257,8 @@ export function useTriageActions(
    * screen keep their rows where they are, unless `lists` is "active".
    */
   const refreshTotals = (lists: "none" | "active" = "none") => {
-    for (const key of ["counts", "summary", "year"])
+    // "tracker": a tracker page's figures, which sum the same entries.
+    for (const key of ["counts", "summary", "year", "tracker"])
       void qc.invalidateQueries({ queryKey: ["expenses", key] });
     void qc.invalidateQueries({
       queryKey: ["expenses", "txns"],

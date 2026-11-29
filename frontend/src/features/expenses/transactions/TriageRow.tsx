@@ -57,6 +57,15 @@ type Props = {
   onDeleteEntry?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
+  /**
+   * Which rows step back. "sorted" (Expenses): every categorised row, pending and those
+   * counted elsewhere, so the ones still to do lead. "excluded-only" (a tracker's page,
+   * where categorised rows are the content and a category is optional): only transfers,
+   * exclusions and pending entries.
+   */
+  recede?: "sorted" | "excluded-only";
+  /** What an uncategorised row's picker reads; Expenses' "Choose…" by default. */
+  noneLabel?: string;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -132,7 +141,15 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
     // An entry counted in another month steps back the same way, by text colour only.
-    const recede = (sorted || pending || r.counted_elsewhere) && !p.selected;
+    const steppedBack =
+      p.recede === "excluded-only"
+        ? pending ||
+          r.classification === "transfer" ||
+          r.classification === "excluded"
+        : sorted || pending || r.counted_elsewhere;
+    const recede = steppedBack && !p.selected;
+    // Bold marks what is still to categorise; on a tracker's page nothing has to be.
+    const bold = p.recede !== "excluded-only" && !steppedBack;
     const countsIn = useCountsIn(r, date);
     // A done row (To categorise view) wears a success fill and a check instead of the
     // checkbox; the checkbox stays in the DOM, unseen, so its label and Space still work.
@@ -252,7 +269,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             title={fullText}
           >
             <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${bold ? "font-medium" : ""} ${p.done ? "text-text" : ""}`}
             >
               {r.description}
             </span>
@@ -312,7 +329,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               description={setBy?.description}
               keysHint={p.keysHint}
               mark={sorted ? outcome?.mark : undefined}
-              display={sorted ? outcome?.text : t("expenses.picker.choose")}
+              display={
+                sorted
+                  ? outcome?.text
+                  : (p.noneLabel ?? t("expenses.picker.choose"))
+              }
               displayTitle={sorted ? outcome?.text : undefined}
               quiet={sorted}
               options={p.options}

@@ -3356,7 +3356,70 @@
   },
   "trackers": {
     "archived": "Tracker archived",
-    "menuHint": "Shows once a tracker exists"
+    "menuHint": "Shows once a tracker exists",
+    "title": "Trackers",
+    "docTitle": "{{name}} · Trackers",
+    "edit": "Edit {{name}} in Admin",
+    "editTip": "Edit in Admin",
+    "period": {
+      "label": "Period",
+      "all": "All time"
+    },
+    "chart": {
+      "year": "{{year}}",
+      "yearSoFar": "{{year}} so far",
+      "all": "All time",
+      "since": "Since {{month}}",
+      "in": "In",
+      "out": "Out",
+      "result": "Result",
+      "soFar": "so far",
+      "month": "Month",
+      "yearColumn": "Year",
+      "caption_month": "{{name}}, {{period}}, by month",
+      "caption_year": "{{name}}, {{period}}, by year",
+      "empty": "Nothing categorised in {{period}}",
+      "emptyAll": "Nothing categorised yet"
+    },
+    "figures": {
+      "earned": "Earned",
+      "spent": "Spent",
+      "in": "In",
+      "out": "Out",
+      "result": "Result"
+    },
+    "notes": {
+      "pending": "<amount>{{amount}}</amount> pending"
+    },
+    "entries": {
+      "title": "Entries",
+      "noCategory": "No category",
+      "filtersEmpty": "No entries match",
+      "clearFilters": "Clear filters"
+    },
+    "manual": {
+      "ownAccounts": "{{name}}'s accounts",
+      "otherAccounts": "Other accounts",
+      "categoryRequired": "Choose a category, so it joins {{name}}.",
+      "addedTo": "Added “{{description}}” to {{period}}"
+    },
+    "empty": {
+      "title": "Nothing in {{name}} yet",
+      "ownAccounts": "Entries on {{accounts}} show here after its next sync. Entries on other accounts join when they're categorised into one of its categories.",
+      "categoriesOnly": "Entries join {{name}} when they're categorised into one of its categories, in Expenses, here or by a rule.",
+      "nothing": "Give {{name}} categories or an account of its own to start.",
+      "setUp": "Set it up in Admin"
+    },
+    "none": {
+      "title": "No trackers yet",
+      "body": "A tracker follows a project's money apart from your living costs, like a side business or a build.",
+      "action": "Add a tracker"
+    },
+    "archivedPage": {
+      "title": "{{name}} is archived",
+      "body": "Restore it in Admin to see its page and menu entry again.",
+      "action": "Go to Trackers in Admin"
+    }
   },
   "utilities": {
     "title": "Utilities",

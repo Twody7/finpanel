@@ -46,6 +46,10 @@ type Props = {
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
+  /** Which rows step back: as `TriageRow`'s `recede`. */
+  recede?: "sorted" | "excluded-only";
+  /** What an uncategorised row says in place of the outcome; Expenses' hint by default. */
+  noneLabel?: string;
 };
 
 const optionText = (o: PickerOption) =>
@@ -74,6 +78,8 @@ export function MobileList({
   selectMode,
   selected,
   onToggleSelect,
+  recede = "sorted",
+  noneLabel,
 }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -136,6 +142,14 @@ export function MobileList({
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
           const elsewhere = r.counted_elsewhere;
+          const steppedBack =
+            recede === "excluded-only"
+              ? pending ||
+                r.classification === "transfer" ||
+                r.classification === "excluded"
+              : sorted || pending || elsewhere;
+          // Bold marks what is still to categorise; on a tracker's page nothing has to be.
+          const bold = recede !== "excluded-only" && !steppedBack;
           // The third line: where the entry counts, and whether it was added by hand.
           const note = [
             countsInNote(r, date, words, t)?.note,
@@ -160,7 +174,7 @@ export function MobileList({
                     </>
                   )}
                   <span
-                    className={`truncate ${sorted || pending || elsewhere ? "" : "font-medium"} ${done ? "text-text" : ""}`}
+                    className={`truncate ${bold ? "font-medium" : ""} ${done ? "text-text" : ""}`}
                   >
                     {r.description}
                   </span>
@@ -208,7 +222,7 @@ export function MobileList({
                     // A hint, in the line's own muted colour: the whole row is the
                     // button that opens the sheet, so nothing here looks like a link.
                     <span>
-                      {t("expenses.mobile.chooseHint")}
+                      {noneLabel ?? t("expenses.mobile.chooseHint")}
                       <span aria-hidden="true"> ›</span>
                     </span>
                   )}
@@ -264,7 +278,7 @@ export function MobileList({
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
                   // A pending row opens the sheet too: it says why the row waits.
-                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${(sorted || pending || elsewhere) && !done ? "text-text-muted" : "text-text"}`}
+                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${steppedBack && !done ? "text-text-muted" : "text-text"}`}
                 >
                   {body}
                 </button>

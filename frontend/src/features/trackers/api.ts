@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { useToast } from "@/shared/ui/Toast";
@@ -8,8 +13,54 @@ type S = components["schemas"];
 export type Tracker = S["TrackerOut"];
 export type TrackerIn = S["TrackerIn"];
 export type TrackerPatch = S["TrackerPatch"];
+export type TrackerFigures = S["TrackerFiguresOut"];
+/** What a tracker's page shows: All time, or one counts-in year. */
+export type TrackerPeriod = "all" | number;
 
-export const trackerKeys = { all: ["trackers"] as const };
+export const trackerKeys = {
+  all: ["trackers"] as const,
+  // Under Expenses' key family: every write there (categorising, an entry added by hand)
+  // refreshes a tracker's figures with Expenses' own totals.
+  figures: (id: string, period: TrackerPeriod) =>
+    ["expenses", "tracker", id, String(period)] as const,
+};
+
+/** A tracker's totals and chart for a period; the previous period's stay while one loads. */
+export const useTrackerFigures = (id: string, period: TrackerPeriod) =>
+  useQuery({
+    queryKey: trackerKeys.figures(id, period),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/trackers/{tracker_id}/figures", {
+          params: {
+            path: { tracker_id: id },
+            query: { period: String(period) },
+          },
+        }),
+      ),
+  });
+
+/** The period a tracker's page was last left on, per browser. */
+export const trackerPeriodKey = (id: string) => `finpanel.trackerPeriod.${id}`;
+
+export function readTrackerPeriod(id: string): TrackerPeriod | undefined {
+  try {
+    const v = localStorage.getItem(trackerPeriodKey(id));
+    if (v === "all") return "all";
+    return v && /^\d{4}$/.test(v) ? Number(v) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeTrackerPeriod(id: string, period: TrackerPeriod) {
+  try {
+    localStorage.setItem(trackerPeriodKey(id), String(period));
+  } catch {
+    /* storage unavailable: the page opens on All time */
+  }
+}
 
 /** The id a tracker page writes on mount (per browser), so the menu's Trackers link opens
  *  the tracker last looked at. */
