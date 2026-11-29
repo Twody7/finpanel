@@ -408,3 +408,41 @@ test("a unit changed elsewhere shows in the input while it is not focused", () =
   view.rerender(ui(withUnit("L") as unknown as typeof cats));
   expect(screen.getByLabelText("Unit for Water")).toHaveValue("L");
 });
+
+test("the table scrolls inside its own box, which holds its sr-only headers too", () => {
+  setup();
+  const table = screen.getByRole("table");
+  const scroller = table.parentElement!;
+  expect(scroller).toHaveClass("overflow-x-auto");
+  // An sr-only header is absolutely positioned: without a positioned scroller it escapes
+  // the scroll box and widens the page itself on a phone.
+  expect(scroller).toHaveClass("relative");
+  expect(within(table).getByText("Actions")).toHaveClass("sr-only");
+});
+
+test("in a narrow box the table tightens its cells and the name's floor, wide it keeps them", () => {
+  setup();
+  const table = screen.getByRole("table");
+  // The scroller is the container its cells measure, so the same editor fits a phone
+  // and keeps its wide layout beside a list or on a laptop.
+  expect(table.parentElement!.className).toContain(
+    "[container-type:inline-size]",
+  );
+  const wide = "[@container(min-width:30rem)]:px-3";
+  const cells = [
+    ...within(table).getAllByRole("columnheader"),
+    ...within(table).getAllByRole("cell"),
+  ];
+  for (const cell of cells) {
+    const classes = cell.className.split(/\s+/);
+    expect(classes).toContain("px-1");
+    expect(classes).toContain(wide);
+    // Only one base padding, so the stylesheet's order can't pick the wrong one.
+    expect(classes).not.toContain("px-3");
+  }
+  const name = within(table).getByRole("columnheader", { name: "Name" });
+  expect(name).toHaveClass(
+    "min-w-[4.5rem]",
+    "[@container(min-width:30rem)]:min-w-[10rem]",
+  );
+});

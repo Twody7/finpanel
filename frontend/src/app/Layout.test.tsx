@@ -456,4 +456,19 @@ describe("Trackers in the menu", () => {
       within(list).getByRole("link", { name: "Cabin build" }),
     ).not.toHaveAttribute("tabindex", "-1");
   });
+
+  test("on a short window the nav scrolls: no item of its column shrinks to make room", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    const parent = await screen.findByRole("link", { name: "Trackers" });
+    const column = screen
+      .getByRole("link", { name: "Dashboard" })
+      .closest(".overflow-y-auto")!;
+    expect(column).toBeTruthy();
+    // A flex column's children shrink before it overflows (and an overflow-hidden link
+    // has no floor), so the page links squashed to 18px rows instead of scrolling.
+    const items = [...column.children];
+    expect(items).toContain(parent.parentElement);
+    for (const item of items) expect(item).toHaveClass("shrink-0");
+  });
 });

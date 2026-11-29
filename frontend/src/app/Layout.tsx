@@ -58,8 +58,10 @@ const CLOSE_DELAY_MS = 250;
 // background" rule, chosen by the product owner: the filled tile is a shape that marks the
 // current page on its own, and a blue row around it was one accent too many. Hover keeps a
 // grey row fill and no tile, so it never reads as selected.
+// shrink-0: in the nav's scrolling column, items keep their height and the column scrolls
+// (an overflow-hidden flex item has no floor, so many trackers squashed the page links).
 const NAV_ITEM =
-  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
+  "group flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
 // A tracker's name under the Trackers item: text only, under the parent's label (6px item
 // padding + 28px tile + 12px gap = 46px).
 const SUB_ITEM =
@@ -243,7 +245,7 @@ export function Layout({ children }: { children: ReactNode }) {
     const labelId = `${drawerId}-trackers`;
     const onTrackerPage = pathname.startsWith("/trackers/");
     return (
-      <div key="trackers" className="flex flex-col">
+      <div key="trackers" className="flex shrink-0 flex-col">
         <Link
           to="/trackers/{-$tab}"
           params={{ tab: to.slice("/trackers/".length) }}
@@ -499,7 +501,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   PAGE_ICONS[p.key],
                 ),
           )}
-          <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+          <div className="mt-auto flex shrink-0 flex-col gap-1 border-t border-border pt-3">
             {desktop && (
               <>
                 <RailButton
