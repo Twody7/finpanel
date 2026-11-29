@@ -392,3 +392,100 @@ async def remove_account(
         metadata={"account_id": str(account.id), "show_in_expenses": show_in_expenses},
     )
     await session.flush()
+
+
+class BringInPreview:
+    def __init__(self, entries: int, rules: int) -> None:
+        self.entries = entries
+        self.rules = rules
+
+
+async def _check_bring_in(
+    session: AsyncSession, household_id: uuid.UUID, tracker: Tracker, category_id: uuid.UUID
+) -> Category:
+    """A household category that can follow a tracker: its own, active, not a utility, not a
+    tracker's and not already some tracker's counted-in, of a kind the tracker has and with
+    a name the tracker doesn't use."""
+    try:
+        cat = await categories.get_for_household(session, household_id, category_id)
+    except NotFound:
+        raise Conflict("That category doesn't exist") from None
+    if cat.tracker_id is not None:
+        raise Conflict(f"'{cat.name}' already belongs to a tracker")
+    if cat.archived_at is not None:
+        raise Conflict(f"'{cat.name}' is archived")
+    if cat.is_utility:
+        raise Conflict(f"'{cat.name}' is a utility category")
+    side = "income" if cat.kind == "income" else "spending"
+    if tracker.kind not in ("both", "in" if side == "income" else "out"):
+        raise Conflict(f"This tracker has no {side} side")
+    for t in await list_trackers(session, household_id, include_archived=True):
+        if category_id in (t.income_counted_in, t.spending_counted_in):
+            raise Conflict(f"'{cat.name}' is already counted in the tracker '{t.name}'")
+    mine = await categories.list_categories(session, include_archived=True, trackers=tracker.id)
+    if any(c.name.strip().lower() == cat.name.strip().lower() for c in mine):
+        raise Conflict(f"'{tracker.name}' already has a category named '{cat.name}'")
+    return cat
+
+
+async def preview_bring_in(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID, category_id: uuid.UUID
+) -> BringInPreview:
+    """What bringing the category in would move: its entries and the rules offering it."""
+    t = await get(session, household_id, tracker_id)
+    await _check_bring_in(session, household_id, t, category_id)
+    return BringInPreview(
+        await tx.count_category(session, household_id, category_id),
+        await expense_rules.count_rules_offering(session, category_id),
+    )
+
+
+async def bring_in(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    tracker_id: uuid.UUID,
+    category_id: uuid.UUID,
+    *,
+    keep_counting: bool = True,
+) -> Category:
+    """Follow a household category under the tracker: a tracker category of the same name,
+    emoji and kind takes its entries and rule options. The household category stays (imported
+    totals, month closes) and, when kept counting and the side is off, becomes the side's
+    counted-in so Expenses' figures don't move."""
+    t = await get(session, household_id, tracker_id)
+    cat = await _check_bring_in(session, household_id, t, category_id)
+    new = await categories.create_category(
+        session,
+        household_id,
+        actor_id,
+        name=cat.name,
+        emoji=cat.emoji,
+        kind=cat.kind,
+        is_utility=False,
+        tracker_id=t.id,
+    )
+    entries = await tx.move_category(session, household_id, cat.id, new.id)
+    rules = await expense_rules.move_category_options(session, cat.id, new.id)
+    counted = False
+    if keep_counting:
+        side = "income_counted_in" if cat.kind == "income" else "spending_counted_in"
+        if getattr(t, side) is None:
+            setattr(t, side, cat.id)
+            counted = True
+    await audit(
+        session,
+        "tracker.category_brought_in",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(t.id),
+        metadata={
+            "from_category_id": str(cat.id),
+            "category_id": str(new.id),
+            "entries": entries,
+            "rules": rules,
+            "counted": counted,
+        },
+    )
+    await session.flush()
+    return new

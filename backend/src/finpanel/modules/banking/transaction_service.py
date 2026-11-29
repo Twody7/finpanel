@@ -845,6 +845,38 @@ async def foreign_categorised_ids(
     return [id_ for id_, cid in rows.all() if cid is not None and not allowed(cid)]
 
 
+async def count_category(
+    session: AsyncSession, household_id: uuid.UUID, category_id: uuid.UUID
+) -> int:
+    """How many entries (any status) sit in the category."""
+    return int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(T)
+                .where(T.household_id == household_id, T.category_id == category_id)
+            )
+        ).scalar_one()
+    )
+
+
+async def move_category(
+    session: AsyncSession, household_id: uuid.UUID, from_id: uuid.UUID, to_id: uuid.UUID
+) -> int:
+    """Put every entry of one category into another, nothing else about them touched
+    (triage source, counts-in month and rule months stay). Returns how many moved."""
+    res = typing.cast(
+        CursorResult[Any],
+        await session.execute(
+            update(T)
+            .where(T.household_id == household_id, T.category_id == from_id)
+            .values(category_id=to_id)
+        ),
+    )
+    await session.flush()
+    return int(res.rowcount or 0)
+
+
 async def clear_outcome(
     session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> list[Snapshot]:

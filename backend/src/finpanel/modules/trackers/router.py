@@ -17,6 +17,8 @@ from finpanel.modules.trackers import figures, service
 from finpanel.modules.trackers.models import Tracker
 from finpanel.modules.trackers.schemas import (
     AccountPreviewOut,
+    BringInIn,
+    BringInPreviewOut,
     OrderIn,
     TrackerAccountIn,
     TrackerCategoryIn,
@@ -237,3 +239,39 @@ async def tracker_figures(
     tracker still answers."""
     t = await service.get(db, user.household_id, tracker_id)
     return await figures.build(db, user.household_id, t, period)
+
+
+@router.get("/{tracker_id}/bring-in/{category_id}", response_model=BringInPreviewOut)
+async def preview_bring_in(
+    tracker_id: uuid.UUID,
+    category_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> BringInPreviewOut:
+    """How many entries and rules bringing a household category into the tracker would move."""
+    p = await service.preview_bring_in(db, user.household_id, tracker_id, category_id)
+    return BringInPreviewOut(entries=p.entries, rules=p.rules)
+
+
+@router.post(
+    "/{tracker_id}/bring-in",
+    response_model=CategoryOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def bring_in(
+    tracker_id: uuid.UUID,
+    body: BringInIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> CategoryOut:
+    cat = await service.bring_in(
+        db,
+        user.household_id,
+        user.id,
+        tracker_id,
+        body.category_id,
+        keep_counting=body.keep_counting,
+    )
+    await db.commit()
+    return category_out(cat)

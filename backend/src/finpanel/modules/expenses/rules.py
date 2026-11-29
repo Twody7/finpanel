@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -703,6 +703,43 @@ async def _replace_options(
     for position, cid in enumerate(ids):
         session.add(CategorisationRuleOption(rule_id=rule_id, category_id=cid, position=position))
     await session.flush()
+
+
+async def count_rules_offering(session: AsyncSession, category_id: uuid.UUID) -> int:
+    """How many rules offer the category."""
+    return int(
+        (
+            await session.execute(
+                select(func.count(func.distinct(CategorisationRuleOption.rule_id))).where(
+                    CategorisationRuleOption.category_id == category_id
+                )
+            )
+        ).scalar_one()
+    )
+
+
+async def move_category_options(session: AsyncSession, from_id: uuid.UUID, to_id: uuid.UUID) -> int:
+    """Every rule offering `from_id` offers `to_id` in its place and position; a rule that
+    already offered `to_id` keeps the first of the two positions and no duplicate. Returns
+    how many rules changed."""
+    rule_ids = list(
+        (
+            await session.execute(
+                select(CategorisationRuleOption.rule_id).where(
+                    CategorisationRuleOption.category_id == from_id
+                )
+            )
+        ).scalars()
+    )
+    options = await _options(session, rule_ids)
+    for rule_id in rule_ids:
+        moved: list[uuid.UUID] = []
+        for cid in options[rule_id]:
+            cid = to_id if cid == from_id else cid
+            if cid not in moved:
+                moved.append(cid)
+        await _replace_options(session, rule_id, moved)
+    return len(rule_ids)
 
 
 async def _get(

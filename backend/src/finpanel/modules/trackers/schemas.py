@@ -100,3 +100,13 @@ class TrackerAccountIn(BaseModel):
 class AccountPreviewOut(BaseModel):
     # Entries on the account categorised outside the tracker (they would be cleared).
     to_clear: int
+
+
+class BringInPreviewOut(BaseModel):
+    entries: int
+    rules: int
+
+
+class BringInIn(BaseModel):
+    category_id: uuid.UUID
+    keep_counting: bool = True

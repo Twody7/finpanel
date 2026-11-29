@@ -13,6 +13,7 @@ const cats = [
     unit: null,
     sort_order: 0,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
   {
@@ -24,6 +25,7 @@ const cats = [
     unit: null,
     sort_order: 1,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
   {
@@ -35,6 +37,7 @@ const cats = [
     unit: null,
     sort_order: 2,
     archived_at: "2026-09-10T00:00:00Z",
+    tracker_id: null,
     in_use: false,
   },
 ];
@@ -257,6 +260,7 @@ const withUnit = (unit: string | null) => [
     unit: null,
     sort_order: 3,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
 ];
