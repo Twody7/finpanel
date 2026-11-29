@@ -289,6 +289,7 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.networth.router import router as networth_router
     from finpanel.modules.plan.router import router as plan_router
     from finpanel.modules.settings.router import router as settings_router
+    from finpanel.modules.trackers.router import router as trackers_router
     from finpanel.modules.utilities.router import router as utilities_router
 
     api.include_router(auth_router)
@@ -310,3 +311,4 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(investments_router)
     api.include_router(networth_router)
     api.include_router(utilities_router)
+    api.include_router(trackers_router)

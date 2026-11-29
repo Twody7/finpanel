@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import record as audit
+from finpanel.core.errors import Conflict, NotFound
+from finpanel.modules.banking import service as banking
+from finpanel.modules.categories import service as categories
+from finpanel.modules.categories.models import Category
+from finpanel.modules.trackers.models import Tracker
+
+_UNSET: object = object()
+
+
+async def get(session: AsyncSession, household_id: uuid.UUID, id_: uuid.UUID) -> Tracker:
+    t = await session.get(Tracker, id_)
+    if t is None or t.household_id != household_id:
+        raise NotFound("Tracker not found")
+    return t
+
+
+async def _active(session: AsyncSession, household_id: uuid.UUID) -> list[Tracker]:
+    q = (
+        select(Tracker)
+        .where(Tracker.household_id == household_id, Tracker.archived_at.is_(None))
+        .order_by(Tracker.sort_order, Tracker.created_at)
+    )
+    return list((await session.execute(q)).scalars())
+
+
+async def list_trackers(
+    session: AsyncSession, household_id: uuid.UUID, include_archived: bool = False
+) -> list[Tracker]:
+    q = select(Tracker).where(Tracker.household_id == household_id)
+    if not include_archived:
+        q = q.where(Tracker.archived_at.is_(None))
+    return list(
+        (await session.execute(q.order_by(Tracker.sort_order, Tracker.created_at))).scalars()
+    )
+
+
+async def _check_name_free(
+    session: AsyncSession, household_id: uuid.UUID, name: str, exclude: uuid.UUID | None
+) -> None:
+    q = select(Tracker).where(
+        Tracker.household_id == household_id, func.lower(Tracker.name) == name.strip().lower()
+    )
+    if exclude is not None:
+        q = q.where(Tracker.id != exclude)
+    other = (await session.execute(q)).scalars().first()
+    if other is None:
+        return
+    if other.archived_at is not None:
+        raise Conflict(f"A tracker named '{other.name}' is archived; restore it instead")
+    raise Conflict(f"A tracker named '{other.name}' already exists")
+
+
+async def create(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, *, name: str, kind: str
+) -> Tracker:
+    await _check_name_free(session, household_id, name, None)
+    top = (
+        await session.execute(
+            select(func.coalesce(func.max(Tracker.sort_order), -1)).where(
+                Tracker.household_id == household_id
+            )
+        )
+    ).scalar_one()
+    t = Tracker(household_id=household_id, name=name.strip(), kind=kind, sort_order=int(top) + 1)
+    session.add(t)
+    await session.flush()
+    await audit(
+        session,
+        "tracker.created",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(t.id),
+        metadata={"name": t.name, "kind": kind},
+    )
+    return t
+
+
+async def _check_counted_in(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    category_id: uuid.UUID,
+    side: str,
+    kind: str,
+) -> None:
+    """A counted-in category is the household's own, active, not a utility, of the side's
+    kind (income / expense), and the tracker's kind has that side."""
+    label = "Income" if side == "income" else "Spending"
+    has_side = kind in ("both", "in" if side == "income" else "out")
+    if not has_side:
+        raise Conflict(f"This tracker has no {side} side")
+    try:
+        cat = await categories.get_for_household(session, household_id, category_id)
+    except NotFound:
+        raise Conflict("That category doesn't exist") from None
+    if cat.tracker_id is not None:
+        raise Conflict(f"{label} can only count in one of the household's own categories")
+    if cat.archived_at is not None:
+        raise Conflict(f"'{cat.name}' is archived")
+    if cat.is_utility:
+        raise Conflict(f"'{cat.name}' is a utility category")
+    want = "income" if side == "income" else "expense"
+    if cat.kind != want:
+        raise Conflict(f"{label} counts in {want} categories only")
+
+
+async def update(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    id_: uuid.UUID,
+    *,
+    name: str | None = None,
+    kind: str | None = None,
+    income_counted_in: uuid.UUID | None | object = _UNSET,
+    spending_counted_in: uuid.UUID | None | object = _UNSET,
+) -> Tracker:
+    t = await get(session, household_id, id_)
+    if name is not None:
+        await _check_name_free(session, household_id, name, t.id)
+    new_kind = kind or t.kind
+    new_income = t.income_counted_in if income_counted_in is _UNSET else income_counted_in
+    new_spending = t.spending_counted_in if spending_counted_in is _UNSET else spending_counted_in
+    assert new_income is None or isinstance(new_income, uuid.UUID)
+    assert new_spending is None or isinstance(new_spending, uuid.UUID)
+
+    if kind is not None and kind != t.kind:
+        dropped = {"in": "expense", "out": "income"}.get(kind)
+        if dropped is not None:
+            mine = await categories.list_categories(session, include_archived=True, trackers=t.id)
+            if any(c.kind == dropped for c in mine):
+                raise Conflict(
+                    f"It has {dropped} categories; remove or archive them before changing its kind"
+                )
+        if kind == "in" and new_spending is not None:
+            raise Conflict("Switch its spending off before making it a money-in tracker")
+        if kind == "out" and new_income is not None:
+            raise Conflict("Switch its income off before making it a money-out tracker")
+    if income_counted_in is not _UNSET and new_income is not None:
+        await _check_counted_in(session, household_id, new_income, "income", new_kind)
+    if spending_counted_in is not _UNSET and new_spending is not None:
+        await _check_counted_in(session, household_id, new_spending, "spending", new_kind)
+
+    if name is not None:
+        t.name = name.strip()
+    t.kind = new_kind
+    t.income_counted_in = new_income
+    t.spending_counted_in = new_spending
+    await audit(
+        session,
+        "tracker.updated",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(t.id),
+        metadata={
+            "fields": sorted(
+                f
+                for f, present in (
+                    ("name", name is not None),
+                    ("kind", kind is not None),
+                    ("income_counted_in", income_counted_in is not _UNSET),
+                    ("spending_counted_in", spending_counted_in is not _UNSET),
+                )
+                if present
+            )
+        },
+    )
+    try:
+        await session.flush()
+    except IntegrityError:  # a racing rename to the same name
+        raise Conflict("A tracker with that name already exists") from None
+    return t
+
+
+async def archive(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, id_: uuid.UUID
+) -> Tracker:
+    t = await get(session, household_id, id_)
+    if t.archived_at is None:
+        t.archived_at = datetime.now(UTC)
+        await audit(
+            session,
+            "tracker.archived",
+            actor_user_id=actor_id,
+            target_type="tracker",
+            target_id=str(t.id),
+            metadata={},
+        )
+        await session.flush()
+    return t
+
+
+async def restore(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, id_: uuid.UUID
+) -> Tracker:
+    """Back to the position it had when archived (sort_order is left alone by archiving; the
+    active ones are renumbered around it, clamped to the end)."""
+    t = await get(session, household_id, id_)
+    if t.archived_at is None:
+        return t
+    active = await _active(session, household_id)
+    active.insert(min(t.sort_order, len(active)), t)
+    for i, other in enumerate(active):
+        other.sort_order = i
+    t.archived_at = None
+    await audit(
+        session,
+        "tracker.restored",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(t.id),
+        metadata={},
+    )
+    await session.flush()
+    return t
+
+
+async def delete(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, id_: uuid.UUID
+) -> None:
+    t = await get(session, household_id, id_)
+    mine = await categories.list_categories(session, include_archived=True, trackers=t.id)
+    used = await categories.used_ids(session)
+    if any(c.id in used for c in mine):
+        raise Conflict(f"'{t.name}' is used by transactions or rules; archive it instead")
+    if any(tid == t.id for tid in (await banking.tracker_accounts(session, household_id)).values()):
+        raise Conflict("Remove its accounts first")
+    await categories.delete_for_tracker(session, actor_id, t.id)
+    await session.delete(t)
+    await audit(
+        session,
+        "tracker.deleted",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=str(id_),
+        metadata={"name": t.name},
+    )
+    await session.flush()
+
+
+async def reorder(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, ordered: list[uuid.UUID]
+) -> None:
+    active = {t.id: t for t in await _active(session, household_id)}
+    if len(ordered) != len(active) or set(ordered) != set(active):
+        raise Conflict("Order must contain every active tracker exactly once")
+    for i, id_ in enumerate(ordered):
+        active[id_].sort_order = i
+    await audit(
+        session,
+        "tracker.reordered",
+        actor_user_id=actor_id,
+        target_type="tracker",
+        target_id=None,
+        metadata={},
+    )
+    await session.flush()
+
+
+async def add_category(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    tracker_id: uuid.UUID,
+    **fields: object,
+) -> Category:
+    await get(session, household_id, tracker_id)
+    return await categories.create_category(
+        session,
+        household_id,
+        actor_id,
+        tracker_id=tracker_id,
+        **fields,  # type: ignore[arg-type]
+    )

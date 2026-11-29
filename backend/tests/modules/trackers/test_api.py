@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import httpx
+from fastapi import FastAPI
+
+from finpanel.modules.banking.models import Account
+from finpanel.modules.household.models import Household
+
+API = "/api/v1"
+
+
+async def _csrf(c: httpx.AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": (await c.get(f"{API}/auth/session")).json()["csrf_token"]}
+
+
+async def _tracker(
+    c: httpx.AsyncClient, h: dict[str, str], name: str = "Pottery stall", kind: str = "both"
+) -> dict[str, object]:
+    r = await c.post(f"{API}/trackers", headers=h, json={"name": name, "kind": kind})
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+async def _category(
+    c: httpx.AsyncClient, h: dict[str, str], name: str, kind: str = "expense"
+) -> str:
+    r = await c.post(
+        f"{API}/categories",
+        headers=h,
+        json={"name": name, "emoji": "🧺", "kind": kind, "is_utility": False},
+    )
+    assert r.status_code == 201, r.text
+    return str(r.json()["id"])
+
+
+async def test_create_list_rename(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    a = await _tracker(logged_in, h, "Pottery stall", "both")
+    b = await _tracker(logged_in, h, "Cabin build", "out")
+    assert a["sort_order"] == 0 and b["sort_order"] == 1
+    assert a["category_count"] == 0 and a["account_ids"] == [] and a["in_use"] is False
+    assert a["income_counted_in"] is None and a["archived_at"] is None
+    assert [t["name"] for t in (await logged_in.get(f"{API}/trackers")).json()] == [
+        "Pottery stall",
+        "Cabin build",
+    ]
+    r = await logged_in.patch(f"{API}/trackers/{b['id']}", headers=h, json={"name": "Cabin"})
+    assert r.status_code == 200 and r.json()["name"] == "Cabin"
+    r = await logged_in.post(
+        f"{API}/trackers/{a['id']}/categories",
+        headers=h,
+        json={"name": "Clay", "emoji": "🧺", "kind": "expense"},
+    )
+    assert r.status_code == 201 and r.json()["tracker_id"] == a["id"]
+    listed = (await logged_in.get(f"{API}/trackers")).json()
+    assert listed[0]["category_count"] == 1
+
+
+async def test_name_unique_case_insensitive(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    await _tracker(logged_in, h, "Pottery stall")
+    r = await logged_in.post(
+        f"{API}/trackers", headers=h, json={"name": "pottery STALL", "kind": "in"}
+    )
+    assert r.status_code == 409
+    other = await _tracker(logged_in, h, "Cabin build", "out")
+    r = await logged_in.patch(
+        f"{API}/trackers/{other['id']}", headers=h, json={"name": "POTTERY stall"}
+    )
+    assert r.status_code == 409
+
+
+async def test_name_max_40(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.post(f"{API}/trackers", headers=h, json={"name": "x" * 41, "kind": "in"})
+    assert r.status_code == 422
+    r = await logged_in.post(f"{API}/trackers", headers=h, json={"name": "x" * 40, "kind": "in"})
+    assert r.status_code == 201
+
+
+async def test_counted_in_must_be_household_matching_kind(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    h = await _csrf(logged_in)
+    both = await _tracker(logged_in, h, "Pottery stall", "both")
+    out = await _tracker(logged_in, h, "Cabin build", "out")
+    inc = await _category(logged_in, h, "Pottery sales", "income")
+    exp = await _category(logged_in, h, "Clay costs", "expense")
+
+    async def patch(tid: object, **body: object) -> httpx.Response:
+        return await logged_in.patch(f"{API}/trackers/{tid}", headers=h, json=body)
+
+    ok = await patch(both["id"], income_counted_in=inc, spending_counted_in=exp)
+    assert ok.status_code == 200
+    assert ok.json()["income_counted_in"] == inc and ok.json()["spending_counted_in"] == exp
+    # An untouched side stays; null clears.
+    cleared = await patch(both["id"], income_counted_in=None)
+    assert cleared.json()["income_counted_in"] is None
+    assert cleared.json()["spending_counted_in"] == exp
+
+    # wrong kind
+    assert (await patch(both["id"], income_counted_in=exp)).status_code == 409
+    assert (await patch(both["id"], spending_counted_in=inc)).status_code == 409
+    # a side the kind lacks
+    assert (await patch(out["id"], income_counted_in=inc)).status_code == 409
+    # unknown category
+    assert (
+        await patch(both["id"], spending_counted_in="00000000-0000-0000-0000-000000000000")
+    ).status_code == 409
+    # a tracker's own category
+    own = (
+        await logged_in.post(
+            f"{API}/trackers/{out['id']}/categories",
+            headers=h,
+            json={"name": "Timber", "emoji": "🧺", "kind": "expense"},
+        )
+    ).json()["id"]
+    assert (await patch(both["id"], spending_counted_in=own)).status_code == 409
+    # a utility
+    util = (
+        await logged_in.post(
+            f"{API}/categories",
+            headers=h,
+            json={"name": "Power", "emoji": "⚡", "kind": "expense", "is_utility": True},
+        )
+    ).json()["id"]
+    assert (await patch(both["id"], spending_counted_in=util)).status_code == 409
+    # an archived one
+    gone = await _category(logged_in, h, "Old costs")
+    await logged_in.delete(f"{API}/categories/{gone}", headers=h)
+    assert (await patch(both["id"], spending_counted_in=gone)).status_code == 409
+
+
+async def test_kind_change_refused_with_categories(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    t = await _tracker(logged_in, h, "Pottery stall", "both")
+    await logged_in.post(
+        f"{API}/trackers/{t['id']}/categories",
+        headers=h,
+        json={"name": "Sales", "emoji": "🧺", "kind": "income"},
+    )
+    url = f"{API}/trackers/{t['id']}"
+    assert (await logged_in.patch(url, headers=h, json={"kind": "out"})).status_code == 409
+    assert (await logged_in.patch(url, headers=h, json={"kind": "in"})).status_code == 200
+    # a counted-in set for a side it would drop
+    t2 = await _tracker(logged_in, h, "Cabin build", "both")
+    exp = await _category(logged_in, h, "Build costs")
+    url2 = f"{API}/trackers/{t2['id']}"
+    await logged_in.patch(url2, headers=h, json={"spending_counted_in": exp})
+    assert (await logged_in.patch(url2, headers=h, json={"kind": "in"})).status_code == 409
+    # changing kind and clearing the dropped side together is fine
+    r = await logged_in.patch(url2, headers=h, json={"kind": "in", "spending_counted_in": None})
+    assert r.status_code == 200 and r.json()["spending_counted_in"] is None
+
+
+async def test_delete_refused_when_used_then_archive_restore(
+    logged_in: httpx.AsyncClient, app: object, household: Household
+) -> None:
+    import uuid
+    from datetime import date
+
+    from tests.modules.expenses.conftest import add_tx, bank_account, committed
+
+    h = await _csrf(logged_in)
+    a = await _tracker(logged_in, h, "Pottery stall")
+    b = await _tracker(logged_in, h, "Cabin build", "out")
+    c = await _tracker(logged_in, h, "Kiln", "out")
+    cat = (
+        await logged_in.post(
+            f"{API}/trackers/{b['id']}/categories",
+            headers=h,
+            json={"name": "Timber", "emoji": "🧺", "kind": "expense"},
+        )
+    ).json()["id"]
+    assert (await logged_in.get(f"{API}/trackers")).json()[1]["in_use"] is False
+    async with committed(app) as s:  # type: ignore[arg-type]
+        account = await bank_account(household, s)
+        row = await add_tx(s, account, "-5.00", date(2026, 9, 1))
+        row.classification, row.category_id, row.triage_source = (
+            "categorised",
+            uuid.UUID(cat),
+            "manual",
+        )
+    assert (await logged_in.get(f"{API}/trackers")).json()[1]["in_use"] is True
+    r = await logged_in.delete(f"{API}/trackers/{b['id']}", headers=h)
+    assert r.status_code == 409 and "archive it instead" in r.json()["detail"]
+
+    r = await logged_in.post(f"{API}/trackers/{b['id']}/archive", headers=h)
+    assert r.status_code == 200 and r.json()["archived_at"] is not None
+    ids = [t["id"] for t in (await logged_in.get(f"{API}/trackers")).json()]
+    assert ids == [a["id"], c["id"]]
+    ids_all = [
+        t["id"] for t in (await logged_in.get(f"{API}/trackers?include_archived=true")).json()
+    ]
+    assert ids_all == [a["id"], b["id"], c["id"]]
+    # Order: must contain every active tracker exactly once.
+    assert (
+        await logged_in.put(f"{API}/trackers/order", headers=h, json={"ids": [a["id"]]})
+    ).status_code == 409
+    r = await logged_in.put(f"{API}/trackers/order", headers=h, json={"ids": [c["id"], a["id"]]})
+    assert r.status_code == 204
+    # Restore puts it back at its old position (second of three).
+    r = await logged_in.post(f"{API}/trackers/{b['id']}/restore", headers=h)
+    assert r.status_code == 200 and r.json()["archived_at"] is None
+    names = [t["name"] for t in (await logged_in.get(f"{API}/trackers")).json()]
+    assert names == ["Kiln", "Cabin build", "Pottery stall"]
+
+
+async def test_delete_unused_removes_its_categories(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    t = await _tracker(logged_in, h, "Cabin build", "out")
+    await logged_in.post(
+        f"{API}/trackers/{t['id']}/categories",
+        headers=h,
+        json={"name": "Timber", "emoji": "🧺", "kind": "expense"},
+    )
+    assert (await logged_in.delete(f"{API}/trackers/{t['id']}", headers=h)).status_code == 204
+    assert (await logged_in.get(f"{API}/trackers?include_archived=true")).json() == []
+    assert (
+        await logged_in.get(f"{API}/categories?include_trackers=true&include_archived=true")
+    ).json() == []
+
+
+async def test_routes_need_csrf_and_session(
+    logged_in: httpx.AsyncClient, client: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    t = await _tracker(logged_in, h)
+    tid = t["id"]
+    calls = [
+        ("POST", f"{API}/trackers", {"name": "Kiln", "kind": "in"}),
+        ("PATCH", f"{API}/trackers/{tid}", {"name": "Kiln"}),
+        ("POST", f"{API}/trackers/{tid}/archive", None),
+        ("POST", f"{API}/trackers/{tid}/restore", None),
+        ("DELETE", f"{API}/trackers/{tid}", None),
+        ("PUT", f"{API}/trackers/order", {"ids": [tid]}),
+        (
+            "POST",
+            f"{API}/trackers/{tid}/categories",
+            {"name": "Clay", "emoji": "🧺", "kind": "expense"},
+        ),
+    ]
+    for method, url, body in calls:
+        r = await logged_in.request(method, url, json=body)  # no CSRF header
+        assert r.status_code == 403, (method, url, r.status_code)
+    client.cookies.clear()
+    assert (await client.get(f"{API}/trackers")).status_code == 401
+    for method, url, body in calls:
+        r = await client.request(method, url, json=body)
+        assert r.status_code in (401, 403), (method, url, r.status_code)
+
+
+async def test_delete_refused_with_own_accounts(
+    logged_in: httpx.AsyncClient, app: FastAPI, household: Household
+) -> None:
+    h = await _csrf(logged_in)
+    t = await _tracker(logged_in, h)
+    async with app.state.session_factory() as s:
+        s.add(
+            Account(
+                household_id=household.id,
+                kind="manual",
+                display_name="Pottery account",
+                currency="EUR",
+                tracker_id=t["id"],
+            )
+        )
+        await s.commit()
+    listed = (await logged_in.get(f"{API}/trackers")).json()
+    assert len(listed[0]["account_ids"]) == 1
+    r = await logged_in.delete(f"{API}/trackers/{t['id']}", headers=h)
+    assert r.status_code == 409 and "accounts" in r.json()["detail"]

@@ -272,6 +272,23 @@ async def delete_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.
     await session.flush()
 
 
+async def delete_for_tracker(
+    session: AsyncSession, actor_id: uuid.UUID, tracker_id: uuid.UUID
+) -> None:
+    """Remove every category of a tracker, archived too. The caller has checked none is used."""
+    for cat in await list_categories(session, include_archived=True, trackers=tracker_id):
+        await session.delete(cat)
+        await audit(
+            session,
+            "category.deleted",
+            actor_user_id=actor_id,
+            target_type="category",
+            target_id=str(cat.id),
+            metadata={"tracker_id": str(tracker_id)},
+        )
+    await session.flush()
+
+
 async def archive_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> None:
     cat = await _get(session, id_)
     cat.archived_at = datetime.now(UTC)
