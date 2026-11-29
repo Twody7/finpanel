@@ -195,7 +195,7 @@ def test_the_worker_entrypoint_registers_the_child_dependents() -> None:
     )
     assert result.stdout.strip().splitlines() == [
         "banking,investments",
-        "investments",
+        "investments,trackers",
         "investments",
     ]
 

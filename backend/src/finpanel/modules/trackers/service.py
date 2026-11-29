@@ -183,6 +183,19 @@ async def update(
     return t
 
 
+async def before_owner_changed(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    new_owner: uuid.UUID | None,
+) -> None:
+    """A tracker's own account stays the household's (`account_owner_changing`)."""
+    if new_owner is not None and account_id in await banking.tracker_accounts(
+        session, household_id
+    ):
+        raise Conflict("This account belongs to a tracker: remove it from the tracker first")
+
+
 async def archive(
     session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, id_: uuid.UUID
 ) -> Tracker:

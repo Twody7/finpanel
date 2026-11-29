@@ -262,3 +262,32 @@ async def test_undo_cannot_put_a_household_category_on_a_tracker_account(
         f"{API}/transactions/triage/restore", headers=h, json={"previous": [snap]}
     )
     assert r.status_code == 204, r.text
+
+
+async def test_own_account_cannot_move_to_a_child(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    p = await make_page(app, household, "both")
+    async with committed(app) as s:
+        child = HouseholdChild(household_id=household.id, name="Kid")
+        s.add(child)
+        await s.flush()
+        child_id = child.id
+    h = await _csrf(logged_in)
+    r = await logged_in.put(f"{API}/household/children/enabled", headers=h, json={"enabled": True})
+    assert r.status_code == 200, r.text
+    r = await logged_in.patch(
+        f"{API}/accounts/{p.own}", headers=h, json={"owner_child_id": str(child_id)}
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "This account belongs to a tracker: remove it from the tracker first"
+    )
+    async with committed(app) as s:
+        a = await s.get(Account, p.own)
+        assert a is not None and a.owner_child_id is None and a.tracker_id == p.tracker
+    # Any other account still moves.
+    r = await logged_in.patch(
+        f"{API}/accounts/{p.everyday}", headers=h, json={"owner_child_id": str(child_id)}
+    )
+    assert r.status_code == 200, r.text
