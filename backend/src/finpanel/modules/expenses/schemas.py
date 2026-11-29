@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+# A tracker page's period: all time, or a year from 2000 to 2100.
+PERIOD_PATTERN = r"^(all|20\d\d|2100)$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
 Frequency = Literal["monthly", "quarterly", "yearly", "custom"]
 # The transaction list runs newest first by default.

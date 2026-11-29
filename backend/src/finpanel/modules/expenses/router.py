@@ -15,6 +15,7 @@ from finpanel.modules.expenses import manual, service, websearch
 from finpanel.modules.expenses.descriptors import BRAVE_KEY
 from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
+    PERIOD_PATTERN,
     BulkTriageIn,
     CountsOut,
     ManualDeletedOut,
@@ -52,6 +53,10 @@ async def list_(
     cursor: str | None = Query(None, max_length=200),
     limit: int = Query(100, ge=1, le=100),
     order: Order = "desc",
+    # A tracker's page: everything of the tracker's in a period ("all" or a counts-in year).
+    # Not with month, year, view or rule_id.
+    tracker_id: uuid.UUID | None = None,
+    period: str | None = Query(None, pattern=PERIOD_PATTERN),
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> TransactionPageOut:
@@ -69,6 +74,8 @@ async def list_(
         order=order,
         year=year,
         include_booked_elsewhere=include_booked_elsewhere,
+        tracker_id=tracker_id,
+        period=period,
     )
 
 

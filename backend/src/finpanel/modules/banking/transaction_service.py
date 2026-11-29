@@ -86,6 +86,11 @@ class TxFilter:
     # A year's list, by effective date: what a rule's "Matched this year" counts (see
     # `rule_year_conditions`). The API refuses it together with `month`.
     year: int | None = None
+    # A tracker's page: its categories' entries (any account) and its own accounts' entries.
+    # Expenses' scope does not apply, and `reporting_year` filters by counts-in year. The API
+    # refuses it with `month`, `year`, `view` and `rule_id`.
+    tracker_id: uuid.UUID | None = None
+    reporting_year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -324,7 +329,42 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _search(q: str) -> ColumnElement[bool]:
+    needle = f"%{_escape_like(q.strip())}%"
+    return or_(
+        T.counterparty_name.ilike(needle, escape="\\"),
+        T.remittance_information.ilike(needle, escape="\\"),
+    )
+
+
+def tracker_scope(tracker_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[bool]:
+    """Everything a tracker's page lists: its categories' entries, whatever the account, and
+    every entry on its own accounts."""
+    categories = sorted(c for c, t in facts.category_tracker.items() if t == tracker_id)
+    accounts = sorted(a for a, t in facts.account_tracker.items() if t == tracker_id)
+    terms = [
+        *([T.category_id.in_(categories)] if categories else []),
+        *([T.account_id.in_(accounts)] if accounts else []),
+    ]
+    return or_(*terms) if terms else false()
+
+
+def _reporting_year(year: int) -> ColumnElement[bool]:
+    return and_(REPORTING_MONTH >= date(year, 1, 1), REPORTING_MONTH <= date(year, 12, 31))
+
+
 def _conditions(f: TxFilter, facts: TrackerFacts) -> list[ColumnElement[bool]]:
+    if f.tracker_id is not None:
+        tc = [T.household_id == f.household_id, tracker_scope(f.tracker_id, facts)]
+        if f.reporting_year is not None:
+            tc.append(_reporting_year(f.reporting_year))
+        if f.category_id is not None:
+            tc.append(T.category_id == f.category_id)
+        if f.account_id is not None:
+            tc.append(T.account_id == f.account_id)
+        if f.q and f.q.strip():
+            tc.append(_search(f.q))
+        return tc
     if f.rule_id is not None and f.year is not None:
         # The Rules tab's count link: the very conditions `rule_usage` counts with.
         c: list[ColumnElement[bool]] = [
@@ -365,13 +405,7 @@ def _conditions(f: TxFilter, facts: TrackerFacts) -> list[ColumnElement[bool]]:
     if f.account_id is not None:
         c.append(T.account_id == f.account_id)
     if f.q and f.q.strip():
-        needle = f"%{_escape_like(f.q.strip())}%"
-        c.append(
-            or_(
-                T.counterparty_name.ilike(needle, escape="\\"),
-                T.remittance_information.ilike(needle, escape="\\"),
-            )
-        )
+        c.append(_search(f.q))
     return c
 
 
@@ -1324,6 +1358,119 @@ async def category_totals(
             if target is not None:
                 sums[(m, target)] = sums.get((m, target), Decimal("0")) + Decimal(total)
     return [CategoryTotal(m, cid, total) for (m, cid), total in sorted(sums.items())]
+
+
+@dataclass(frozen=True)
+class TrackerSum:
+    month: date
+    category_id: uuid.UUID | None
+    positive: bool
+    total: Decimal
+
+
+@dataclass(frozen=True)
+class TrackerStats:
+    pending_total: Decimal
+    other_currency: int
+    years: list[int]
+    first_month: date | None
+    last_month: date | None
+
+
+def _tracker_counted(
+    category_ids: Collection[uuid.UUID], account_ids: Collection[uuid.UUID]
+) -> ColumnElement[bool]:
+    """Booked entries that count in a tracker: in its categories, or uncategorised on its own
+    accounts. Transfers and excluded entries carry no category and no null classification."""
+    own = and_(T.account_id.in_(sorted(account_ids)), T.classification.is_(None))
+    if not category_ids:
+        return and_(T.status == "booked", own)
+    return and_(
+        T.status == "booked",
+        or_(and_(T.classification == "categorised", T.category_id.in_(sorted(category_ids))), own),
+    )
+
+
+async def tracker_sums(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    category_ids: Collection[uuid.UUID],
+    account_ids: Collection[uuid.UUID],
+    currency: str,
+    year: int | None,
+) -> list[TrackerSum]:
+    """Signed booked sums per (counts-in month, category, sign) of what counts in a tracker,
+    in `currency`; the uncategorised ones (category None) come from `account_ids` only."""
+    month = REPORTING_MONTH.label("month")
+    positive = (T.amount > 0).label("positive")
+    stmt = (
+        select(month, T.category_id, positive, func.sum(T.amount))
+        .where(
+            T.household_id == household_id,
+            _tracker_counted(category_ids, account_ids),
+            T.currency == currency,
+            *([_reporting_year(year)] if year is not None else []),
+        )
+        .group_by(month, T.category_id, positive)
+        .order_by(month)
+    )
+    return [
+        TrackerSum(m, cid, bool(pos), Decimal(total))
+        for m, cid, pos, total in (await session.execute(stmt)).all()
+    ]
+
+
+async def tracker_stats(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    category_ids: Collection[uuid.UUID],
+    account_ids: Collection[uuid.UUID],
+    currency: str,
+    year: int | None,
+) -> TrackerStats:
+    """What sits beside a tracker's totals: its pending entries' sum and the booked counted
+    entries in other currencies (both within `year`), and, over every period, the counts-in
+    years of everything its page lists and the first and last month of what counts."""
+    listed = or_(
+        T.category_id.in_(sorted(category_ids)) if category_ids else false(),
+        T.account_id.in_(sorted(account_ids)) if account_ids else false(),
+    )
+    counted = _tracker_counted(category_ids, account_ids)
+    in_period = [_reporting_year(year)] if year is not None else []
+    zero = Decimal("0")
+    pending, other = (
+        await session.execute(
+            select(
+                func.coalesce(
+                    func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
+                    zero,
+                ),
+                func.count().filter(and_(counted, T.currency != currency)),
+            ).where(T.household_id == household_id, listed, *in_period)
+        )
+    ).one()
+    year_expr = extract("year", REPORTING_MONTH)
+    years = [
+        int(y)
+        for (y,) in (
+            await session.execute(
+                select(year_expr)
+                .where(T.household_id == household_id, listed)
+                .distinct()
+                .order_by(year_expr)
+            )
+        ).all()
+    ]
+    first, last = (
+        await session.execute(
+            select(func.min(REPORTING_MONTH), func.max(REPORTING_MONTH)).where(
+                T.household_id == household_id, counted
+            )
+        )
+    ).one()
+    return TrackerStats(Decimal(pending), int(other), years, first, last)
 
 
 async def booked_counts_by_month(

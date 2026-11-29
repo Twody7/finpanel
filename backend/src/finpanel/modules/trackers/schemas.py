@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -63,3 +64,30 @@ class TrackerCategoryIn(CategoryIn):
 
 class OrderIn(BaseModel):
     ids: list[uuid.UUID]
+
+
+class FigureSlot(BaseModel):
+    # "YYYY-MM" in a monthly series, "YYYY" in a yearly one.
+    slot: str
+    money_in: Decimal
+    money_out: Decimal
+
+
+class TrackerFiguresOut(BaseModel):
+    kind: Kind
+    period: str
+    # Counts-in years of every entry the page lists, ascending.
+    years: list[int]
+    first_month: str | None
+    granularity: Literal["month", "year"]
+    # An "in" tracker fills earned, an "out" one spent, a "both" one money_in/money_out/result.
+    earned: Decimal | None = None
+    spent: Decimal | None = None
+    money_in: Decimal | None = None
+    money_out: Decimal | None = None
+    result: Decimal | None = None
+    series: list[FigureSlot]
+    # Pending entries' sum (listed, never in the totals) and booked counted entries left out
+    # for being in another currency, both within the period.
+    pending_total: Decimal
+    other_currency: int

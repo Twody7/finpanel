@@ -176,10 +176,23 @@ async def transaction_page(
     order: Order = "desc",
     year: int | None = None,
     include_booked_elsewhere: bool = True,
+    tracker_id: uuid.UUID | None = None,
+    period: str | None = None,
 ) -> TransactionPageOut:
     if month is not None and year is not None:
         raise BadRequest("Give a month or a year, not both")
     first = month_bounds(month)[0] if month else None
+    tracker_year: int | None = None
+    if tracker_id is None:
+        if period is not None:
+            raise Unprocessable("A period belongs to a tracker's list")
+    else:
+        if month is not None or year is not None or view != "all" or rule_id is not None:
+            raise Unprocessable("A tracker's list takes a period, not a month, year, view or rule")
+        if tracker_id not in (await tracker_facts.get(session, household_id)).kinds:
+            raise NotFound("Tracker not found")
+        if period not in (None, "all"):
+            tracker_year = int(period)
     f = tx.TxFilter(
         household_id,
         None,
@@ -192,6 +205,8 @@ async def transaction_page(
         month=first,
         include_booked_elsewhere=include_booked_elsewhere,
         year=year,
+        tracker_id=tracker_id,
+        reporting_year=tracker_year,
     )
     older = newer = None
     if cursor:

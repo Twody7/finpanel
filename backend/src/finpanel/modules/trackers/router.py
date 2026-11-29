@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
@@ -12,11 +12,13 @@ from finpanel.modules.banking import service as banking
 from finpanel.modules.categories import service as categories
 from finpanel.modules.categories.router import _out as category_out
 from finpanel.modules.categories.schemas import CategoryOut
-from finpanel.modules.trackers import service
+from finpanel.modules.expenses.schemas import PERIOD_PATTERN
+from finpanel.modules.trackers import figures, service
 from finpanel.modules.trackers.models import Tracker
 from finpanel.modules.trackers.schemas import (
     OrderIn,
     TrackerCategoryIn,
+    TrackerFiguresOut,
     TrackerIn,
     TrackerOut,
     TrackerPatch,
@@ -162,3 +164,16 @@ async def add_category(
     )
     await db.commit()
     return category_out(cat)
+
+
+@router.get("/{tracker_id}/figures", response_model=TrackerFiguresOut)
+async def tracker_figures(
+    tracker_id: uuid.UUID,
+    period: str = Query("all", pattern=PERIOD_PATTERN),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> TrackerFiguresOut:
+    """A tracker's totals and chart series for All time or a counts-in year. An archived
+    tracker still answers."""
+    t = await service.get(db, user.household_id, tracker_id)
+    return await figures.build(db, user.household_id, t, period)
