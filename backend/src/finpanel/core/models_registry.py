@@ -33,4 +33,5 @@ def import_all_models() -> None:
     import finpanel.modules.networth.models  # noqa: F401
     import finpanel.modules.plan.models  # noqa: F401
     import finpanel.modules.settings.models  # noqa: F401
+    import finpanel.modules.trackers.models  # noqa: F401
     import finpanel.modules.utilities.models  # noqa: F401
