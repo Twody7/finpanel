@@ -48,15 +48,6 @@ import { TD, TH, TR } from "@/shared/ui/Table";
 import { EmojiPicker } from "@/shared/ui/EmojiPicker";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 
-// The table's cells measure the box the table scrolls in (a container), not the window: in
-// a narrow one (a phone, beside nothing) they tighten so a tracker's five columns fit
-// without a sideways scroll; from 30rem they keep the shared rhythm. The base padding is
-// replaced, never stacked, so the stylesheet's order can't pick the wrong one. Written out
-// in full: Tailwind only builds the classes it finds whole in the source.
-const CELL_X = "px-1 [@container(min-width:30rem)]:px-3";
-const HEAD = TH.replace("px-3", CELL_X);
-const CELL = TD.replace("px-3", CELL_X);
-
 type Props = {
   /** Every category, archived ones included; the editor splits them itself. */
   categories: Category[];
@@ -294,40 +285,37 @@ export function CategoryEditor({
           {/* Six columns do not fit a phone; scroll the table rather than the page body.
               Positioned, so the sr-only headers (absolute) stay inside the scroll box
               instead of widening the page. */}
-          <div className="relative -mx-3 overflow-x-auto [container-type:inline-size]">
+          <div className="relative -mx-3 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left">
-                  <th scope="col" className={`${HEAD} w-10`}>
+                  <th scope="col" className={`${TH} w-10`}>
                     <span className="sr-only">{t("categories.order")}</span>
                   </th>
-                  <th scope="col" className={`${HEAD} w-14`}>
+                  <th scope="col" className={`${TH} w-14`}>
                     {t("categories.emoji")}
                   </th>
-                  <th
-                    scope="col"
-                    className={`${HEAD} w-full min-w-[4.5rem] [@container(min-width:30rem)]:min-w-[10rem]`}
-                  >
+                  <th scope="col" className={`${TH} w-full min-w-[10rem]`}>
                     {t("categories.name")}
                   </th>
                   {onDetails && (
-                    <th scope="col" className={`${HEAD} w-10 xl:hidden`}>
+                    <th scope="col" className={`${TH} w-10 xl:hidden`}>
                       <span className="sr-only">
                         {t("categories.detailsColumn")}
                       </span>
                     </th>
                   )}
                   {!oneKind && (
-                    <th scope="col" className={HEAD}>
+                    <th scope="col" className={TH}>
                       {t("categories.kind")}
                     </th>
                   )}
                   {utility && (
-                    <th scope="col" className={`${HEAD} min-w-[9.5rem]`}>
+                    <th scope="col" className={`${TH} min-w-[9.5rem]`}>
                       {t("categories.utility")}
                     </th>
                   )}
-                  <th scope="col" className={HEAD}>
+                  <th scope="col" className={TH}>
                     <span className="sr-only">{t("categories.actions")}</span>
                   </th>
                 </tr>
@@ -509,7 +497,7 @@ function SortableRow({
             : "hover:bg-surface-subtle/60"
       }`}
     >
-      <td className={`${CELL} py-2`}>
+      <td className={`${TD} py-2`}>
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -522,21 +510,21 @@ function SortableRow({
           <GripVertical aria-hidden="true" className="h-4 w-4" />
         </button>
       </td>
-      <td className={`${CELL} py-2`}>
+      <td className={`${TD} py-2`}>
         <EmojiPicker
           label={t("categories.changeEmoji", { name: c.name })}
           value={c.emoji}
           onChange={(emoji) => onUpdate(c.id, { emoji })}
         />
       </td>
-      <td className={`${CELL} py-2`}>
+      <td className={`${TD} py-2`}>
         <NameCell
           name={c.name}
           onCommit={(name) => name !== c.name && onUpdate(c.id, { name })}
         />
       </td>
       {onDetails && (
-        <td className={`${CELL} py-2 xl:hidden`}>
+        <td className={`${TD} py-2 xl:hidden`}>
           <IconButton
             size="sm"
             label={t("categories.details.button", { name: c.name })}
@@ -546,7 +534,7 @@ function SortableRow({
         </td>
       )}
       {showKind && (
-        <td className={`${CELL} whitespace-nowrap py-2`}>
+        <td className={`${TD} whitespace-nowrap py-2`}>
           <div className="relative w-fit">
             <select
               aria-label={t("categories.kind")}
@@ -559,7 +547,7 @@ function SortableRow({
               }
               // Quiet until pointed at, like the name cell: a column of outlined boxes would
               // drown the names.
-              className="min-h-9 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent pl-1.5 pr-8 text-sm text-text transition-colors hover:border-input focus-visible:border-primary [@container(min-width:30rem)]:pl-2 [@container(min-width:30rem)]:pr-9"
+              className="min-h-9 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent pl-2 pr-9 text-sm text-text transition-colors hover:border-input focus-visible:border-primary"
             >
               <option value="expense">{t("categories.expense")}</option>
               {/* A utility is an expense: the server refuses the change; this keeps the
@@ -580,7 +568,7 @@ function SortableRow({
         </td>
       )}
       {showUtility && (
-        <td className={`${CELL} whitespace-nowrap py-2`}>
+        <td className={`${TD} whitespace-nowrap py-2`}>
           {/* An income row has no switch: a utility is an expense. */}
           {c.kind === "expense" && (
             <div className="inline-flex items-center gap-2">
@@ -603,7 +591,7 @@ function SortableRow({
           )}
         </td>
       )}
-      <td className={`${CELL} whitespace-nowrap py-2 text-right`}>
+      <td className={`${TD} whitespace-nowrap py-2 text-right`}>
         <div className="flex justify-end gap-1">
           {/* Delete comes first, so Archive - on every row - keeps one column. */}
           {onDelete && !c.in_use && (

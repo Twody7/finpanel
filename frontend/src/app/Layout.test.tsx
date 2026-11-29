@@ -457,7 +457,7 @@ describe("Trackers in the menu", () => {
     ).not.toHaveAttribute("tabindex", "-1");
   });
 
-  test("on a short window the nav scrolls: no item of its column shrinks to make room", async () => {
+  test("on a short window the page links scroll, each at its height, and the footer stays put", async () => {
     server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
     showTrackers("/");
     const parent = await screen.findByRole("link", { name: "Trackers" });
@@ -470,5 +470,15 @@ describe("Trackers in the menu", () => {
     const items = [...column.children];
     expect(items).toContain(parent.parentElement);
     for (const item of items) expect(item).toHaveClass("shrink-0");
+    // Hide amounts, Notifications and Admin sit outside the scrolling links, pinned at the
+    // bottom: opening the rail (sub-items appearing) never moves them from under the pointer.
+    const admin = screen.getByRole("link", { name: "Admin" });
+    expect(column).not.toContainElement(admin);
+    expect(column).not.toContainElement(
+      screen.getByRole("button", { name: "Hide amounts" }),
+    );
+    const footer = admin.closest(".shrink-0:not(a)")!;
+    expect(footer.parentElement).toBe(column.parentElement);
+    expect(footer.previousElementSibling).toBe(column);
   });
 });

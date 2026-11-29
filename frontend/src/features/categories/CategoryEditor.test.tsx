@@ -420,29 +420,17 @@ test("the table scrolls inside its own box, which holds its sr-only headers too"
   expect(within(table).getByText("Actions")).toHaveClass("sr-only");
 });
 
-test("in a narrow box the table tightens its cells and the name's floor, wide it keeps them", () => {
+test("on a phone the names keep their width and the table scrolls in its box instead", () => {
   setup();
   const table = screen.getByRole("table");
-  // The scroller is the container its cells measure, so the same editor fits a phone
-  // and keeps its wide layout beside a list or on a laptop.
-  expect(table.parentElement!.className).toContain(
-    "[container-type:inline-size]",
+  // Tightening the cells to fit a phone cut the names to a few letters while the table
+  // still scrolled: a readable name and a scrolling table are the better trade.
+  expect(within(table).getByRole("columnheader", { name: "Name" })).toHaveClass(
+    "min-w-[10rem]",
   );
-  const wide = "[@container(min-width:30rem)]:px-3";
-  const cells = [
+  for (const cell of [
     ...within(table).getAllByRole("columnheader"),
     ...within(table).getAllByRole("cell"),
-  ];
-  for (const cell of cells) {
-    const classes = cell.className.split(/\s+/);
-    expect(classes).toContain("px-1");
-    expect(classes).toContain(wide);
-    // Only one base padding, so the stylesheet's order can't pick the wrong one.
-    expect(classes).not.toContain("px-3");
-  }
-  const name = within(table).getByRole("columnheader", { name: "Name" });
-  expect(name).toHaveClass(
-    "min-w-[4.5rem]",
-    "[@container(min-width:30rem)]:min-w-[10rem]",
-  );
+  ])
+    expect(cell).toHaveClass("px-3");
 });

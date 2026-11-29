@@ -501,7 +501,13 @@ export function Layout({ children }: { children: ReactNode }) {
                   PAGE_ICONS[p.key],
                 ),
           )}
-          <div className="mt-auto flex shrink-0 flex-col gap-1 border-t border-border pt-3">
+        </div>
+
+        {/* Pinned under the scrolling links, outside them: as the rail opens and the
+            tracker names appear, Hide amounts, Notifications and Admin stay under the
+            pointer. */}
+        <div className="shrink-0 px-3 pb-2">
+          <div className="flex flex-col gap-1 border-t border-border pt-3">
             {desktop && (
               <>
                 <RailButton
