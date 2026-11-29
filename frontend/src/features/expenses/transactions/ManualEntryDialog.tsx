@@ -11,6 +11,8 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/Input";
+import { useTrackers } from "@/features/trackers/api";
+import { groupedOptions } from "@/features/trackers/grouping";
 import { Select } from "@/shared/ui/Select";
 import { useSummary, type Txn } from "../api";
 import {
@@ -99,9 +101,16 @@ function EntryForm({
   tracker,
 }: Props & { accounts: Account[]; ownIds: string[] }) {
   const { t } = useTranslation();
-  const household = useCategories().data;
+  // Expenses: the household's categories and every active tracker's, in groups.
+  const household = useCategories(false, { includeTrackers: !tracker }).data;
+  const trackers = useTrackers(false, { enabled: !tracker }).data;
   const categories = (tracker?.categories ?? household ?? []).filter(
     (c) => !c.archived_at,
+  );
+  const choices = groupedOptions(
+    categories,
+    tracker ? undefined : (trackers ?? []),
+    (c) => ({ value: c.id, label: `${c.emoji} ${c.name}` }),
   );
   const imported =
     useSummary(month, !tracker).data?.source === "imported" && !tracker;
@@ -359,11 +368,9 @@ function EntryForm({
                     ? t("expenses.picker.choose")
                     : t("expenses.manual.noCategory"),
                 },
-                ...categories.map((c) => ({
-                  value: c.id,
-                  label: `${c.emoji} ${c.name}`,
-                })),
+                ...choices.options,
               ]}
+              groups={choices.groups}
             />
           )}
         </div>

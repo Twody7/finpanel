@@ -229,17 +229,17 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
         >
           {p.quiet ? (
             <>
-              {p.mark && (
-                <span aria-hidden="true" className="emoji items-center">
-                  {p.mark}
-                </span>
-              )}
               {p.prefix && (
                 <span
                   className="min-w-0 max-w-[45%] truncate"
                   title={p.displayTitle}
                 >
                   {p.prefix} ›
+                </span>
+              )}
+              {p.mark && (
+                <span aria-hidden="true" className="emoji items-center">
+                  {p.mark}
                 </span>
               )}
               <span className="min-w-0 truncate" title={p.displayTitle}>

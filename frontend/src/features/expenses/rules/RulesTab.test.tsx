@@ -450,4 +450,40 @@ describe("a rule into a tracker's category", () => {
     });
     expect(within(group).getByRole("option", { name: "🧱 Clay" })).toBeTruthy();
   });
+
+  test("editing a rule in an archived tracker's category keeps that category selected", async () => {
+    withTrackers();
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([
+          tracker({
+            id: "tr-cabin",
+            name: "Cabin build",
+            account_ids: [],
+            archived_at: "2026-01-01T00:00:00Z",
+          }),
+        ]),
+      ),
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json(
+          [...CATEGORIES, ...TRACKER_CATEGORIES].map((c) =>
+            c.id === "c-timber"
+              ? { ...c, archived_at: "2026-01-01T00:00:00Z" }
+              : c,
+          ),
+        ),
+      ),
+    );
+    const { user } = renderExpenses("/expenses/rules?month=2026-09");
+    const table = await screen.findByRole("table", { name: "Rules" });
+    await within(table).findByText(/Cabin build ›/);
+    await user.click(
+      within(table).getByRole("button", { name: /sawmill|Actions/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const category = await screen.findByRole("combobox", { name: "Category" });
+    await waitFor(() =>
+      expect(category).toHaveDisplayValue("Cabin build › 🪵 Timber (archived)"),
+    );
+  });
 });

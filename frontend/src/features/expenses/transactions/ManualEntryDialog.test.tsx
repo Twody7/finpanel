@@ -1,10 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { problem, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
 import type { Txn } from "../api";
-import { summary, txn } from "../fixtures";
+import { CATEGORIES, summary, txn } from "../fixtures";
+import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 
 const account = (o: Record<string, unknown>) => ({
@@ -419,4 +426,34 @@ test("the date starts today in a month that was imported as totals", async () =>
   await waitFor(() =>
     expect(screen.getByLabelText("Date")).toHaveValue("2026-10-14"),
   );
+});
+
+test("in Expenses the category select groups each active tracker's categories under its name", async () => {
+  server.use(
+    http.get("/api/v1/trackers", () =>
+      HttpResponse.json([
+        tracker({ id: "tr-pottery", name: "Pottery stall" }),
+        tracker({
+          id: "tr-cabin",
+          name: "Cabin build",
+          sort_order: 1,
+          archived_at: "2026-01-01T00:00:00Z",
+        }),
+      ]),
+    ),
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+    ),
+  );
+  renderDialog();
+  const select = await screen.findByLabelText("Category");
+  const group = await within(select).findByRole("group", {
+    name: "Pottery stall",
+  });
+  expect(within(group).getByRole("option", { name: "🧱 Clay" })).toBeTruthy();
+  // An archived tracker's categories are not offered.
+  expect(
+    within(select).queryByRole("option", { name: /Timber/ }),
+  ).not.toBeInTheDocument();
+  expect(within(select).getByRole("option", { name: /Food/ })).toBeTruthy();
 });

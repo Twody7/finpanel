@@ -69,8 +69,7 @@ test("a tracker's category reads with its tracker's name in front, and says wher
   const box = await within(grid).findByRole("combobox", {
     name: /Category for Sawmill/,
   });
-  expect(box).toHaveTextContent("Cabin build ›");
-  expect(box).toHaveTextContent("Timber");
+  expect(box).toHaveTextContent(/^Cabin build ›\s*🪵\s*Timber$/);
   // The whole outcome in words, and the household category the side counts under.
   expect(
     within(box).getAllByTitle(/^Cabin build › Timber · counts under/),

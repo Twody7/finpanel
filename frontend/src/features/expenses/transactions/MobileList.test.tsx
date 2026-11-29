@@ -828,7 +828,7 @@ test("on the phone, a tracker's entry names its tracker and an uncounted side sa
   renderExpenses("/expenses?month=2026-09&view=all");
   const market = await screen.findByRole("button", { name: /Market day/ });
   expect(within(market).getByText("Not counted")).toBeInTheDocument();
-  expect(within(market).getByText(/Pottery stall ›/)).toBeInTheDocument();
+  expect(market).toHaveTextContent(/Pottery stall ›\s*🏺\s*Sales/);
   const kiln = screen.getByRole("button", { name: /Kiln hire/ });
   expect(within(kiln).getByText(/Pottery stall/)).toBeInTheDocument();
 });

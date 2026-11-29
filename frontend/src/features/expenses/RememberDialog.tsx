@@ -272,7 +272,8 @@ export function RememberDialog({
   // tracker's category (its options sit in a group named for the tracker).
   const allCategories =
     useCategories(false, { includeTrackers: true }).data ?? [];
-  const trackers = useTrackers().data ?? [];
+  const everyTracker = useTrackers(true).data ?? [];
+  const trackers = everyTracker.filter((tr) => !tr.archived_at);
   const categories = allCategories.filter((c) => !c.archived_at);
   const linkMode = isLinkMode(mode) ? mode : null;
   const [start] = useState(() => initial(mode));
@@ -533,7 +534,22 @@ export function RememberDialog({
     value: c.id,
     label: `${c.emoji} ${c.name}`,
   }));
-  const categoryOptions = choices.options;
+  // A saved rule's category that is no longer offered (archived, or in an archived tracker)
+  // stays an option, named so: the select must never show, and save, another category.
+  const kept = start.categoryIds
+    .map((id) => allCategories.find((c) => c.id === id))
+    .filter(
+      (c): c is NonNullable<typeof c> =>
+        !!c && !categories.some((k) => k.id === c.id),
+    )
+    .map((c) => {
+      const tr = everyTracker.find((x) => x.id === c.tracker_id);
+      return {
+        value: c.id,
+        label: `${tr ? `${tr.name} › ` : ""}${c.emoji} ${t("expenses.outcome.archived", { name: c.name })}`,
+      };
+    });
+  const categoryOptions = [...choices.options, ...kept];
   const prefixed = (o: { value: string; label: string }) => ({
     ...o,
     value: `c:${o.value}`,
