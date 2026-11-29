@@ -9,6 +9,7 @@
     "investments": "Investments",
     "networth": "Net worth",
     "utilities": "Utilities",
+    "trackers": "Trackers",
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
@@ -3352,6 +3353,10 @@
     "removeTitle": "Remove {{username}}?",
     "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
     "removed": "{{username}} removed."
+  },
+  "trackers": {
+    "archived": "Tracker archived",
+    "menuHint": "Shows once a tracker exists"
   },
   "utilities": {
     "title": "Utilities",

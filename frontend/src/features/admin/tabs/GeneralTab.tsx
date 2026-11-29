@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_PAGES, PAGES, PAGE_ICONS } from "@/app/navigation";
 import { Alert } from "@/shared/ui/Alert";
 import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
+import { useTrackers } from "@/features/trackers/api";
 import { Switch } from "@/shared/ui/Switch";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { HouseholdForm } from "@/features/household/HouseholdForm";
@@ -23,6 +24,8 @@ export function GeneralTab() {
     DEFAULT_PAGES,
   );
   const setSetting = useSetSetting();
+  // The Trackers switch says why it can be on with no entry in the sidebar.
+  const noTracker = !useTrackers().data?.length;
   const [error, setError] = useState<string | null>(null);
 
   async function toggle(key: string, checked: boolean) {
@@ -105,6 +108,11 @@ export function GeneralTab() {
                     <Switch
                       label={t(p.labelKey)}
                       icon={PAGE_ICONS[p.key]}
+                      description={
+                        p.key === "trackers" && noTracker
+                          ? t("trackers.menuHint")
+                          : undefined
+                      }
                       checked={enabledPages.includes(p.key)}
                       onChange={(checked) => void toggle(p.key, checked)}
                     />

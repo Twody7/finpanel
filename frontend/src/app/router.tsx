@@ -51,6 +51,10 @@ const ChildrenPage = named(
   () => import("@/features/children/ChildrenPage"),
   "ChildrenPage",
 );
+const TrackersPage = named(
+  () => import("@/features/trackers/TrackersPage"),
+  "TrackersPage",
+);
 const AdminPage = named(
   () => import("@/features/admin/AdminPage"),
   "AdminPage",
@@ -202,6 +206,8 @@ const utilitiesRoute = protectedRoute("/utilities/{-$tab}", UtilitiesPage, {
 });
 // Its tab is a child's id; the page shows its own notice while Children's savings is off.
 const childrenRoute = protectedRoute("/children/{-$tab}", ChildrenPage);
+// Its tab is a tracker's id.
+const trackersRoute = protectedRoute("/trackers/{-$tab}", TrackersPage);
 // The bank sends the browser back here after a connection attempt via a full page load,
 // carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
 // them with a replacing navigation, so they must survive typed search validation.
@@ -239,6 +245,7 @@ export const routeTree = rootRoute.addChildren([
     netWorthRoute,
     utilitiesRoute,
     childrenRoute,
+    trackersRoute,
     adminRoute,
   ]),
 ]);

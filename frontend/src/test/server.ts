@@ -75,6 +75,8 @@ export const handlers = [
       },
     ]),
   ),
+  // No trackers, unless a test says otherwise.
+  http.get("/api/v1/trackers", () => HttpResponse.json([])),
   // Children's savings off, with no children, unless a test says otherwise.
   http.get("/api/v1/household/children", () =>
     HttpResponse.json({ enabled: false, children: [] }),
