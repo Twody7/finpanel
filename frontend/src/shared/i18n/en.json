@@ -3445,8 +3445,8 @@
         "both": "Shows money in, money out and the result."
       },
       "kindLocked": {
-        "in": "Money in only: archive or delete its expense categories first.",
-        "out": "Money out only: archive or delete its income categories first."
+        "in": "Money in only: it still has expense categories, archived ones included.",
+        "out": "Money out only: it still has income categories, archived ones included."
       },
       "summaryKind": {
         "in": "Money in",

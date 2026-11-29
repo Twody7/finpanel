@@ -151,6 +151,8 @@ export function AddTrackerDialog({
 
 type DetailsProps = {
   tracker: Tracker;
+  /** Why the last archive or restore failed, shown in the card. */
+  error?: string | null;
   /** The tracker's own categories, archived ones included. */
   categories: Category[];
   onArchive: (tracker: Tracker) => void;
@@ -162,11 +164,13 @@ function DetailsCard({
   tracker,
   actions,
   footer,
+  error,
   children,
 }: {
   tracker: Tracker;
   actions?: ReactNode;
   footer: ReactNode;
+  error?: string | null;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -177,6 +181,11 @@ function DetailsCard({
     >
       <SectionHeader titleId={titleId} title={tracker.name} actions={actions} />
       {children}
+      {error && (
+        <Alert tone="danger" role="alert">
+          {error}
+        </Alert>
+      )}
       {footer}
     </section>
   );
@@ -207,6 +216,7 @@ function DeleteButton({ onClick }: { onClick: () => void }) {
 function ActiveDetails({
   tracker,
   categories,
+  error,
   onArchive,
   onDelete,
 }: DetailsProps) {
@@ -243,10 +253,11 @@ function ActiveDetails({
   };
 
   const kind = kindOf(tracker);
-  const active = categories.filter((c) => !c.archived_at);
+  // Archived categories hold the kind too: the server refuses while any category of the
+  // dropped kind exists (they keep their entries, which would land on a side it lacks).
   const locked = {
-    in: active.some((c) => c.kind === "expense"),
-    out: active.some((c) => c.kind === "income"),
+    in: categories.some((c) => c.kind === "expense"),
+    out: categories.some((c) => c.kind === "income"),
   };
   const changeKind = (next: TrackerKind) => {
     if (next === kind) return;
@@ -267,6 +278,7 @@ function ActiveDetails({
   return (
     <DetailsCard
       tracker={tracker}
+      error={error}
       actions={
         <Link
           to="/trackers/{-$tab}"
@@ -330,11 +342,17 @@ function ActiveDetails({
 }
 
 /** Read-only: an archived tracker is changed only once restored. */
-function ArchivedDetails({ tracker, onDelete, onRestore }: DetailsProps) {
+function ArchivedDetails({
+  tracker,
+  error,
+  onDelete,
+  onRestore,
+}: DetailsProps) {
   const { t } = useTranslation();
   return (
     <DetailsCard
       tracker={tracker}
+      error={error}
       actions={
         <Button
           variant="secondary"

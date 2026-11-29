@@ -7,6 +7,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { useToast } from "@/shared/ui/Toast";
+import { errorMessage } from "@/shared/api/errorMessage";
 import type { components } from "@/shared/api/schema";
 
 type S = components["schemas"];
@@ -173,7 +174,12 @@ export function useTrackerMutations() {
           message: t("trackers.admin.archived", { name: archived.name }),
           action: {
             label: t("common.undo"),
-            onClick: () => restore.mutate(id),
+            // From a toast, so a refusal is a toast too.
+            onClick: () =>
+              restore.mutate(id, {
+                onError: (e) =>
+                  toast.push({ kind: "error", message: errorMessage(e, t) }),
+              }),
           },
         });
         refresh();

@@ -396,9 +396,83 @@ test("a kind that would drop a side with categories is held, and says why", asyn
   ).not.toHaveAttribute("aria-disabled");
   expect(
     screen.getByText(
-      /Money out only: archive or delete its income categories first\./,
+      /Money out only: it still has income categories, archived ones included\./,
     ),
   ).toBeInTheDocument();
+});
+
+test("an archived category holds the kind too, as the server does", async () => {
+  const { user } = renderTab("/admin/trackers", {
+    trackers: [tracker({ account_ids: [] })],
+    categories: [
+      ...HOUSEHOLD,
+      cat({
+        id: "c-clay",
+        name: "Clay",
+        kind: "expense",
+        tracker_id: "tr-pottery",
+        archived_at: "2026-02-01T00:00:00Z",
+      }),
+    ],
+  });
+  const kind = await screen.findByRole("radiogroup", {
+    name: "Money it follows",
+  });
+  const moneyIn = within(kind).getByRole("radio", { name: "Money in" });
+  expect(moneyIn).toHaveAttribute("aria-disabled", "true");
+  expect(
+    screen.getByText(
+      /Money in only: it still has expense categories, archived ones included\./,
+    ),
+  ).toBeInTheDocument();
+  await user.click(moneyIn);
+  expect(writes).toEqual([]);
+});
+
+test("a refused archive says why and keeps the tracker selected", async () => {
+  const { router, user } = renderTab("/admin/trackers?tracker=tr-pottery", {
+    trackers: [
+      tracker({ account_ids: [] }),
+      tracker({ id: "tr-cabin", name: "Cabin build", sort_order: 1 }),
+    ],
+  });
+  server.use(
+    http.post("/api/v1/trackers/:id/archive", () =>
+      problem(409, "conflict", "That tracker is busy"),
+    ),
+  );
+  const details = await screen.findByRole("region", { name: "Pottery stall" });
+  await user.click(within(details).getByRole("button", { name: "Archive" }));
+  expect(
+    await within(details).findByText("That tracker is busy"),
+  ).toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ tracker: "tr-pottery" });
+  expect(
+    screen.getByRole("region", { name: "Pottery stall" }),
+  ).toBeInTheDocument();
+});
+
+test("a refused reorder says why in the list", async () => {
+  const { user } = renderTab("/admin/trackers", {
+    trackers: [
+      tracker({ account_ids: [] }),
+      tracker({ id: "tr-cabin", name: "Cabin build", sort_order: 1 }),
+    ],
+  });
+  server.use(
+    http.put("/api/v1/trackers/order", () =>
+      problem(409, "conflict", "The list changed"),
+    ),
+  );
+  const handle = await screen.findByRole("button", {
+    name: "Reorder Cabin build",
+  });
+  handle.focus();
+  await user.keyboard("[Space]");
+  await user.keyboard("[ArrowUp]");
+  await user.keyboard("[Space]");
+  const list = screen.getByRole("region", { name: "Trackers" });
+  expect(await within(list).findByText("The list changed")).toBeInTheDocument();
 });
 
 test("switching a side on asks for the category it counts under before saving", async () => {

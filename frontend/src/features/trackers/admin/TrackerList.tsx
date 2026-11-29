@@ -25,6 +25,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -41,6 +42,8 @@ type Props = {
   onReorder: (ids: string[]) => void;
   onRestore: (tracker: Tracker) => void;
   onDelete: (tracker: Tracker) => void;
+  /** Why the last reorder or restore failed. */
+  error?: string | null;
 };
 
 /** Admin → Trackers' list: the menu's order (drag to change it), each tracker's kind and
@@ -52,6 +55,7 @@ export function TrackerList({
   onReorder,
   onRestore,
   onDelete,
+  error,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -124,6 +128,11 @@ export function TrackerList({
             {t("trackers.admin.dragHint")}
           </p>
         </DndContext>
+      )}
+      {error && (
+        <Alert tone="danger" role="alert">
+          {error}
+        </Alert>
       )}
       {archived.length > 0 && (
         <details className="border-t border-border pt-3 text-sm">

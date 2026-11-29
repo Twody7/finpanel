@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useContentAtLeast } from "@/shared/contentWidth";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useTrackerMutations, useTrackers, type Tracker } from "../api";
@@ -42,6 +43,17 @@ export function TrackersTab() {
   const [deleting, setDeleting] = useState<Tracker | null>(null);
   const addCategoryRef = useRef<HTMLButtonElement>(null);
   const [focusAddFor, setFocusAddFor] = useState<string>();
+  // Why the list's last reorder or restore failed, and the editor's last archive or restore.
+  const [listError, setListError] = useState<string | null>(null);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const listHandlers = {
+    onSuccess: () => setListError(null),
+    onError: (e: unknown) => setListError(errorMessage(e, t)),
+  };
+  const detailsHandlers = {
+    onSuccess: () => setDetailsError(null),
+    onError: (e: unknown) => setDetailsError(errorMessage(e, t)),
+  };
 
   const all = [...(trackers.data ?? [])].sort(
     (a, b) => a.sort_order - b.sort_order,
@@ -50,6 +62,9 @@ export function TrackersTab() {
   const picked = all.find((tr) => tr.id === linked);
   // Wide, never an empty editor: the first active tracker until another is picked.
   const selected = picked ?? (wide ? active[0] : undefined);
+
+  // An error belongs to the tracker it happened on.
+  useEffect(() => setDetailsError(null), [selected?.id]);
 
   // A new tracker's next step is its first category.
   useEffect(() => {
@@ -86,9 +101,10 @@ export function TrackersTab() {
       trackers={all}
       selectedId={wide ? selected?.id : undefined}
       onAdd={() => setAdding(true)}
-      onReorder={(ids) => reorder.mutate(ids)}
-      onRestore={(tr) => restore.mutate(tr.id)}
+      onReorder={(ids) => reorder.mutate(ids, listHandlers)}
+      onRestore={(tr) => restore.mutate(tr.id, listHandlers)}
       onDelete={setDeleting}
+      error={listError}
     />
   );
 
@@ -111,11 +127,18 @@ export function TrackersTab() {
         categories={(categories.data ?? []).filter(
           (c) => c.tracker_id === selected.id,
         )}
-        onArchive={(tr) => {
-          handOff(tr);
-          archive.mutate(tr.id);
-        }}
-        onRestore={(tr) => restore.mutate(tr.id)}
+        error={detailsError}
+        // The editor moves on only once the archive is done: a refusal keeps it, and says why.
+        onArchive={(tr) =>
+          archive.mutate(tr.id, {
+            onSuccess: () => {
+              setDetailsError(null);
+              handOff(tr);
+            },
+            onError: detailsHandlers.onError,
+          })
+        }
+        onRestore={(tr) => restore.mutate(tr.id, detailsHandlers)}
         onDelete={setDeleting}
       />
       {!selected.archived_at && (
