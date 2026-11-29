@@ -3501,7 +3501,14 @@
       "nothing": "Moves no entries or rules.",
       "stays": "{{category}} stays in Categories, for imported months.",
       "keep": "Keep counting it in Expenses",
-      "keepOn": "Its entries count under {{category}} as before, so Expenses' figures don't change.",
+      "keepOn": {
+        "income": "This tracker's income will count under {{category}} in Expenses. It has no other income yet, so Expenses' figures don't change.",
+        "spending": "This tracker's spending will count under {{category}} in Expenses. It has no other spending yet, so Expenses' figures don't change."
+      },
+      "keepOnAll": {
+        "income": "All of this tracker's income will count under {{category}} in Expenses, not just these entries.",
+        "spending": "All of this tracker's spending will count under {{category}} in Expenses, not just these entries."
+      },
       "keepOff": "Its entries leave Expenses' totals. {{category}} stays, empty, for you to archive.",
       "alreadyCounted": {
         "income": "Its income already counts under {{under}}, so these entries will count there instead of under {{category}}.",

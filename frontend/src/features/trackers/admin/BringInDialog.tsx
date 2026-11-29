@@ -72,6 +72,19 @@ export function BringInDialog({
   const side = category ? sideOfCategory(category.kind) : undefined;
   const counted = side ? tracker[countedField(side)] : null;
   const under = categories.find((c) => c.id === counted);
+  // Ticked, the category becomes the side's counted-in, so all of the tracker's spending (or
+  // income) counts under it, not just these entries. Expenses' figures only stay as they are
+  // when it has nothing else on that side: no own account (its entries count, categorised or
+  // not) and no other category of that kind in use.
+  const others =
+    !!side &&
+    (tracker.account_ids.length > 0 ||
+      categories.some(
+        (c) =>
+          c.tracker_id === tracker.id &&
+          c.in_use &&
+          sideOfCategory(c.kind) === side,
+      ));
   const ready = !!category && preview.isSuccess && !preview.isFetching;
 
   const moves = (p: { entries: number; rules: number }) =>
@@ -176,7 +189,7 @@ export function BringInDialog({
                 <p id={keepHintId} className="pl-6 text-xs text-text-muted">
                   {t(
                     keep
-                      ? "trackers.bringIn.keepOn"
+                      ? `trackers.bringIn.${others ? "keepOnAll" : "keepOn"}.${side}`
                       : "trackers.bringIn.keepOff",
                     {
                       category: label(category),

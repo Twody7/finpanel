@@ -686,6 +686,87 @@ test("bringing in a household category shows what moves and sends the choice", a
   ).toBeInTheDocument();
 });
 
+describe("Keep counting it in Expenses says what will count", () => {
+  async function openOn(s: Setup, category: string) {
+    const { user } = renderTab("/admin/trackers", s);
+    await user.click(
+      await screen.findByRole("button", { name: "Bring in from household" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Bring in a household category",
+    });
+    await user.selectOptions(
+      within(dialog).getByLabelText("Household category"),
+      category,
+    );
+    await within(dialog).findByText(/^Moves 126 entries/);
+    return within(dialog).getByRole("checkbox", {
+      name: "Keep counting it in Expenses",
+    });
+  }
+
+  test("with nothing else on that side, Expenses' figures don't change", async () => {
+    const keep = await openOn(
+      { trackers: [tracker({ account_ids: [] })] },
+      "c-crafts",
+    );
+    expect(keep).toHaveAccessibleDescription(
+      "This tracker's spending will count under 🎨 Crafts in Expenses. It has no other spending yet, so Expenses' figures don't change.",
+    );
+  });
+
+  test("with another category of that side in use, all its spending counts there, no promise", async () => {
+    const keep = await openOn(
+      {
+        trackers: [tracker({ account_ids: [] })],
+        categories: [
+          ...HOUSEHOLD,
+          cat({
+            id: "c-clay",
+            name: "Clay",
+            tracker_id: "tr-pottery",
+            in_use: true,
+          }),
+        ],
+      },
+      "c-crafts",
+    );
+    expect(keep).toHaveAccessibleDescription(
+      "All of this tracker's spending will count under 🎨 Crafts in Expenses, not just these entries.",
+    );
+  });
+
+  test("a category of the other side in use changes nothing on this one", async () => {
+    const keep = await openOn(
+      {
+        trackers: [tracker({ account_ids: [] })],
+        categories: [
+          ...HOUSEHOLD,
+          cat({
+            id: "c-sales",
+            name: "Sales",
+            kind: "income",
+            tracker_id: "tr-pottery",
+            in_use: true,
+          }),
+        ],
+      },
+      "c-crafts",
+    );
+    expect(keep).toHaveAccessibleDescription(/no other spending yet/);
+  });
+
+  test("with an own account, whose entries count too, all its income counts there", async () => {
+    const keep = await openOn(
+      { trackers: [tracker({ account_ids: ["a-pottery"] })] },
+      "c-freelance",
+    );
+    expect(keep).toHaveAccessibleDescription(
+      "All of this tracker's income will count under 💼 Freelance in Expenses, not just these entries.",
+    );
+  });
+});
+
 test("Delete is offered only while nothing uses the tracker", async () => {
   const { user } = renderTab("/admin/trackers", {
     trackers: [
