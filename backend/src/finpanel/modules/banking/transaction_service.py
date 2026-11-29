@@ -5,10 +5,11 @@ categories are income, or how totals are presented. That meaning lives in module
 which reaches this table only through these functions.
 
 Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
-month stats, sorted counts, rule usage, a bill's link candidates) sees only the accounts shown
-in Expenses (`account.in_expenses`). Everything else here (lookups by id, rule candidates and
-previews, transfer candidates, the plan's outgoing rows and rule totals, import month counts,
-deletes) sees every account.
+month stats, sorted counts, rule usage, a bill's link candidates) sees `in_expenses`: the
+accounts shown in Expenses (`account.in_expenses`) plus what a tracker's counted side adds
+(`TrackerFacts`, fetched once per call). Everything else here (lookups by id, rule candidates
+and previews, transfer candidates, the plan's outgoing rows and rule totals, import month
+counts, deletes) sees every account.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from __future__ import annotations
 import typing
 import uuid
 from calendar import monthrange
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -46,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import TrackerFacts, tracker_facts
 from finpanel.modules.banking.models import Account, BankTransaction, is_wallet
 
 View = Literal["triage", "rule", "all"]
@@ -172,7 +174,8 @@ def shown_in_expenses(household_id: uuid.UUID) -> ColumnElement[bool]:
 
     A subquery rather than a join, so every caller (including `_count`, which selects from
     the bare table) can add it as one more condition. The reporting-month index still serves
-    the month filter beside it.
+    the month filter beside it. `in_expenses` is the whole Expenses scope; this is its part
+    that knows nothing of trackers.
     """
     return T.account_id.in_(
         select(Account.id).where(
@@ -181,28 +184,105 @@ def shown_in_expenses(household_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+def _own_sides(
+    facts: TrackerFacts, counts_under: Callable[[uuid.UUID], bool]
+) -> ColumnElement[bool] | None:
+    """Uncategorised booked entries on trackers' own accounts whose side counts in Expenses
+    under a household category `counts_under` accepts; None when there are none.
+
+    The side is the entry's sign (`OwnCounted`): money in by `positive_to`, money out by
+    `negative_to`. A zero amount has no side.
+    """
+    positive = sorted(
+        a
+        for a, o in facts.own_counted.items()
+        if o.positive_to is not None and counts_under(o.positive_to)
+    )
+    negative = sorted(
+        a
+        for a, o in facts.own_counted.items()
+        if o.negative_to is not None and counts_under(o.negative_to)
+    )
+    sides = [
+        *([and_(T.account_id.in_(positive), T.amount > 0)] if positive else []),
+        *([and_(T.account_id.in_(negative), T.amount < 0)] if negative else []),
+    ]
+    if not sides:
+        return None
+    return and_(_UNSORTED, or_(*sides))
+
+
+def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[bool]:
+    """The entries household Expenses lists: every Expenses-scoped query's scope.
+
+    The accounts shown in Expenses, plus every entry in a tracker category whose side counts
+    in Expenses (`facts.rollup`) whatever its account, plus the uncategorised booked entries
+    on a tracker's own accounts whose side counts. So a counted category's total and its
+    filtered list are the same set. Without trackers it is exactly `shown_in_expenses`.
+    """
+    shown = shown_in_expenses(household_id)
+    if facts.empty:
+        return shown
+    terms = [shown]
+    if facts.rollup:
+        terms.append(T.category_id.in_(sorted(facts.rollup)))
+    own = _own_sides(facts, lambda _target: True)
+    if own is not None:
+        terms.append(own)
+    return or_(*terms) if len(terms) > 1 else shown
+
+
+def expenses_unsorted(facts: TrackerFacts) -> ColumnElement[bool]:
+    """What Expenses offers to categorise: unsorted entries, never a tracker's own account's
+    (they are the tracker's whether or not they have a category)."""
+    if not facts.account_tracker:
+        return _UNSORTED
+    return and_(_UNSORTED, T.account_id.not_in(sorted(facts.account_tracker)))
+
+
+def _decided(facts: TrackerFacts) -> ColumnElement[bool]:
+    """Booked entries Expenses counts as sorted: the complement of `expenses_unsorted`, so
+    booked = sorted + unsorted holds."""
+    if not facts.account_tracker:
+        return T.classification.is_not(None)
+    return or_(T.classification.is_not(None), T.account_id.in_(sorted(facts.account_tracker)))
+
+
+def _counted_under(
+    category_ids: Collection[uuid.UUID], facts: TrackerFacts
+) -> tuple[list[uuid.UUID], ColumnElement[bool] | None]:
+    """What Expenses counts under these categories: the categories themselves plus the
+    tracker categories rolling into them, and (second) the own-account uncategorised entries
+    whose side counts under one of them, or None."""
+    wanted = set(category_ids)
+    rolled = sorted(c for c, target in facts.rollup.items() if target in wanted)
+    return [*category_ids, *rolled], _own_sides(facts, lambda target: target in wanted)
+
+
 def in_year(year: int) -> ColumnElement[bool]:
     """Entries whose effective date falls in `year` (not their counts-in month)."""
     return T.effective_date.between(date(year, 1, 1), date(year, 12, 31))
 
 
-def _rule_conditions(household_id: uuid.UUID) -> list[ColumnElement[bool]]:
-    """The entries any rule matched, in the accounts Expenses shows: every rule list's base."""
+def _rule_conditions(household_id: uuid.UUID, facts: TrackerFacts) -> list[ColumnElement[bool]]:
+    """The entries any rule matched, in Expenses' scope: every rule list's base."""
     return [
         T.household_id == household_id,
-        shown_in_expenses(household_id),
+        in_expenses(household_id, facts),
         T.rule_id.is_not(None),
     ]
 
 
-def rule_year_conditions(household_id: uuid.UUID, year: int) -> list[ColumnElement[bool]]:
+def rule_year_conditions(
+    household_id: uuid.UUID, year: int, facts: TrackerFacts
+) -> list[ColumnElement[bool]]:
     """The entries any rule matched in `year`: what the Rules tab counts per rule.
 
     The list its link opens (`TxFilter(rule_id=R, year=year)`) is built from these very
     conditions plus `rule_id == R` (see `_conditions`), so the figure and the list cannot
-    disagree. Like every Expenses list, it leaves out accounts hidden from Expenses.
+    disagree. Like every Expenses list, it is `in_expenses`' scope.
     """
-    return [*_rule_conditions(household_id), in_year(year)]
+    return [*_rule_conditions(household_id, facts), in_year(year)]
 
 
 async def rule_years(
@@ -218,9 +298,10 @@ async def rule_years(
     """
     if not ids:
         return {}
+    facts = await tracker_facts.get(session, household_id)
     year = extract("year", T.effective_date)
     stmt = select(year, T.id).where(
-        *_rule_conditions(household_id), T.rule_id == rule_id, T.id.in_(list(ids))
+        *_rule_conditions(household_id, facts), T.rule_id == rule_id, T.id.in_(list(ids))
     )
     out: dict[int, list[uuid.UUID]] = {}
     for y, tid in (await session.execute(stmt)).all():
@@ -233,22 +314,25 @@ async def rule_year_listed(
 ) -> int:
     """The total of the rule's list for `year`: what `GET /transactions?rule_id=&year=` lists
     (`_conditions` of that very filter), whatever save put each entry there."""
-    return await _count(session, _conditions(TxFilter(household_id, rule_id=rule_id, year=year)))
+    facts = await tracker_facts.get(session, household_id)
+    return await _count(
+        session, _conditions(TxFilter(household_id, rule_id=rule_id, year=year), facts)
+    )
 
 
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
+def _conditions(f: TxFilter, facts: TrackerFacts) -> list[ColumnElement[bool]]:
     if f.rule_id is not None and f.year is not None:
         # The Rules tab's count link: the very conditions `rule_usage` counts with.
         c: list[ColumnElement[bool]] = [
-            *rule_year_conditions(f.household_id, f.year),
+            *rule_year_conditions(f.household_id, f.year, facts),
             T.rule_id == f.rule_id,
         ]
     else:
-        c = [T.household_id == f.household_id, shown_in_expenses(f.household_id)]
+        c = [T.household_id == f.household_id, in_expenses(f.household_id, facts)]
         if f.year is not None:
             c.append(in_year(f.year))
         if f.rule_id is not None:
@@ -266,11 +350,18 @@ def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
             else counts_here
         )
     if f.view == "triage":
-        c.append(_UNSORTED)
+        c.append(expenses_unsorted(facts))
     elif f.view == "rule":
         c.append(T.triage_source.in_(("rule", "transfer_match")))
     if f.category_id is not None:
-        c.append(T.category_id == f.category_id)
+        # Everything a category's total sums, so the list a total links to is that set.
+        categories, own = _counted_under([f.category_id], facts)
+        match = (
+            T.category_id == f.category_id
+            if len(categories) == 1
+            else T.category_id.in_(categories)
+        )
+        c.append(match if own is None else or_(match, own))
     if f.account_id is not None:
         c.append(T.account_id == f.account_id)
     if f.q and f.q.strip():
@@ -307,7 +398,7 @@ async def list_transactions(
     `older_than` / `newer_than` are positions in time, whichever way the list runs: newest
     first, the next page is older than the last row; oldest first, it is newer.
     """
-    conds = _conditions(f)
+    conds = _conditions(f, await tracker_facts.get(session, f.household_id))
     q = _select().where(*conds)
     asc = (T.effective_date.asc(), T.id.asc())
     desc = (T.effective_date.desc(), T.id.desc())
@@ -336,11 +427,12 @@ async def list_transactions(
 async def count_views(
     session: AsyncSession, household_id: uuid.UUID, month: date | None
 ) -> dict[str, int]:
-    conds = _conditions(TxFilter(household_id, month=month, include_booked_elsewhere=False))
+    facts = await tracker_facts.get(session, household_id)
+    conds = _conditions(TxFilter(household_id, month=month, include_booked_elsewhere=False), facts)
     triage, rule, total = (
         await session.execute(
             select(
-                func.count().filter(_UNSORTED),
+                func.count().filter(expenses_unsorted(facts)),
                 func.count().filter(T.triage_source.in_(("rule", "transfer_match"))),
                 func.count(),
             ).where(*conds)
@@ -350,10 +442,13 @@ async def count_views(
 
 
 async def latest_unsorted_date(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    facts = await tracker_facts.get(session, household_id)
     value: date | None = (
         await session.execute(
             select(func.max(REPORTING_MONTH)).where(
-                T.household_id == household_id, shown_in_expenses(household_id), _UNSORTED
+                T.household_id == household_id,
+                in_expenses(household_id, facts),
+                expenses_unsorted(facts),
             )
         )
     ).scalar_one()
@@ -388,12 +483,13 @@ async def booked_rows(
 async def month_money_out(
     session: AsyncSession, household_id: uuid.UUID, month: date
 ) -> list[TxRow]:
-    """Booked money out that counts in `month` (a first day), in the accounts Expenses shows,
-    newest first."""
+    """Booked money out that counts in `month` (a first day), in Expenses' scope, newest
+    first."""
+    facts = await tracker_facts.get(session, household_id)
     return await _rows(
         session,
         T.household_id == household_id,
-        shown_in_expenses(household_id),
+        in_expenses(household_id, facts),
         REPORTING_MONTH == month,
         T.status == "booked",
         T.amount < 0,
@@ -1153,24 +1249,41 @@ class MonthStats:
 
 
 def _reporting_in(
-    household_id: uuid.UUID, date_from: date, date_to: date
+    household_id: uuid.UUID, date_from: date, date_to: date, facts: TrackerFacts
 ) -> list[ColumnElement[bool]]:
     return [
         T.household_id == household_id,
-        shown_in_expenses(household_id),
+        in_expenses(household_id, facts),
         REPORTING_MONTH >= date_from.replace(day=1),
         REPORTING_MONTH <= date_to,
     ]
 
 
+def _totalled(facts: TrackerFacts) -> ColumnElement[bool]:
+    """Booked entries a category total sums, whatever their currency: categorised ones
+    outside an uncounted tracker side, and own-account uncategorised ones of a counted side."""
+    categorised: ColumnElement[bool] = T.classification == "categorised"
+    if facts.uncounted:
+        categorised = and_(categorised, T.category_id.not_in(sorted(facts.uncounted)))
+    own = _own_sides(facts, lambda _target: True)
+    return categorised if own is None else or_(categorised, own)
+
+
 async def category_totals(
     session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
 ) -> list[CategoryTotal]:
+    """Signed booked totals per (counts-in month, household category), in `currency`.
+
+    Household categories only: an uncounted tracker side's categories are left out, a
+    counted side's are summed into the household category it counts in, and so are the
+    uncategorised entries on a tracker's own accounts that count on that side.
+    """
+    facts = await tracker_facts.get(session, household_id)
     month = REPORTING_MONTH.label("month")
     stmt = (
         select(month, T.category_id, func.sum(T.amount))
         .where(
-            *_reporting_in(household_id, date_from, date_to),
+            *_reporting_in(household_id, date_from, date_to, facts),
             T.status == "booked",
             T.classification == "categorised",
             T.currency == currency,
@@ -1178,21 +1291,50 @@ async def category_totals(
         .group_by(month, T.category_id)
         .order_by(month, T.category_id)
     )
-    return [
+    totals = [
         CategoryTotal(m, cid, Decimal(total))
         for m, cid, total in (await session.execute(stmt)).all()
         if cid is not None
     ]
+    if facts.empty:
+        return totals
+    sums: dict[tuple[date, uuid.UUID], Decimal] = {}
+    for t in totals:
+        if t.category_id in facts.uncounted:
+            continue
+        key = (t.month, facts.rollup.get(t.category_id, t.category_id))
+        sums[key] = sums.get(key, Decimal("0")) + t.total
+    own = _own_sides(facts, lambda _target: True)
+    if own is not None:
+        positive = (T.amount > 0).label("positive")
+        own_stmt = (
+            select(month, T.account_id, positive, func.sum(T.amount))
+            .where(
+                T.household_id == household_id,
+                REPORTING_MONTH >= date_from.replace(day=1),
+                REPORTING_MONTH <= date_to,
+                own,
+                T.currency == currency,
+            )
+            .group_by(month, T.account_id, positive)
+        )
+        for m, account_id, is_positive, total in (await session.execute(own_stmt)).all():
+            side = facts.own_counted[account_id]
+            target = side.positive_to if is_positive else side.negative_to
+            if target is not None:
+                sums[(m, target)] = sums.get((m, target), Decimal("0")) + Decimal(total)
+    return [CategoryTotal(m, cid, total) for (m, cid), total in sorted(sums.items())]
 
 
 async def booked_counts_by_month(
     session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date
 ) -> dict[date, int]:
     """Booked entries per counts-in month: `month_stats(...).booked`, for every month at once."""
+    facts = await tracker_facts.get(session, household_id)
     month = REPORTING_MONTH.label("month")
     stmt = (
         select(month, func.count())
-        .where(*_reporting_in(household_id, date_from, date_to), T.status == "booked")
+        .where(*_reporting_in(household_id, date_from, date_to, facts), T.status == "booked")
         .group_by(month)
     )
     return {m: int(n) for m, n in (await session.execute(stmt)).all()}
@@ -1201,18 +1343,21 @@ async def booked_counts_by_month(
 async def first_reporting_month(
     session: AsyncSession, household_id: uuid.UUID, category_ids: Collection[uuid.UUID]
 ) -> date | None:
-    """The earliest counts-in month with a booked, categorised entry in these categories.
+    """The earliest counts-in month with a booked entry counted under these categories.
 
-    Same conditions as `category_totals` (in-Expenses accounts only), any currency.
+    Same conditions as `category_totals` (Expenses' scope, tracker categories rolling into
+    these and own-account entries counting under them), any currency.
     """
     if not category_ids:
         return None
+    facts = await tracker_facts.get(session, household_id)
+    categories, own = _counted_under(list(category_ids), facts)
+    in_categories = [T.classification == "categorised", T.category_id.in_(categories)]
     stmt = select(func.min(REPORTING_MONTH)).where(
         T.household_id == household_id,
-        shown_in_expenses(household_id),
+        in_expenses(household_id, facts),
         T.status == "booked",
-        T.classification == "categorised",
-        T.category_id.in_(list(category_ids)),
+        *(in_categories if own is None else [or_(and_(*in_categories), own)]),
     )
     return (await session.execute(stmt)).scalar_one()
 
@@ -1220,18 +1365,18 @@ async def first_reporting_month(
 async def month_stats(
     session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
 ) -> MonthStats:
+    facts = await tracker_facts.get(session, household_id)
     booked = T.status == "booked"
+    unsorted = expenses_unsorted(facts)
     zero = Decimal("0")
     row = (
         await session.execute(
             select(
                 func.count().filter(booked),
-                func.count().filter(and_(booked, T.classification.is_not(None))),
-                func.count().filter(_UNSORTED),
+                func.count().filter(and_(booked, _decided(facts))),
+                func.count().filter(unsorted),
                 func.coalesce(
-                    func.sum(T.amount).filter(
-                        and_(_UNSORTED, T.amount < 0, T.currency == currency)
-                    ),
+                    func.sum(T.amount).filter(and_(unsorted, T.amount < 0, T.currency == currency)),
                     zero,
                 ),
                 func.count().filter(T.status == "pending"),
@@ -1239,10 +1384,8 @@ async def month_stats(
                     func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
                     zero,
                 ),
-                func.count().filter(
-                    and_(booked, T.classification == "categorised", T.currency != currency)
-                ),
-            ).where(*_reporting_in(household_id, date_from, date_to))
+                func.count().filter(and_(booked, _totalled(facts), T.currency != currency)),
+            ).where(*_reporting_in(household_id, date_from, date_to, facts))
         )
     ).one()
     return MonthStats(
@@ -1260,13 +1403,14 @@ async def month_stats(
 async def sorted_counts_by_month(
     session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[int, int]:
+    facts = await tracker_facts.get(session, household_id)
     month = extract("month", REPORTING_MONTH).label("m")
     stmt = (
         select(month, func.count())
         .where(
-            *_reporting_in(household_id, date(year, 1, 1), date(year, 12, 31)),
+            *_reporting_in(household_id, date(year, 1, 1), date(year, 12, 31), facts),
             T.status == "booked",
-            T.classification.is_not(None),
+            _decided(facts),
         )
         .group_by(month)
     )
@@ -1394,9 +1538,10 @@ async def rule_usage(
     session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[uuid.UUID, tuple[int, date]]:
     """Per rule: how many entries it matched in `year`, and the latest one's effective date."""
+    facts = await tracker_facts.get(session, household_id)
     stmt = (
         select(T.rule_id, func.count(), func.max(T.effective_date))
-        .where(*rule_year_conditions(household_id, year))
+        .where(*rule_year_conditions(household_id, year, facts))
         .group_by(T.rule_id)
     )
     return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}
