@@ -14,6 +14,7 @@ import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
 import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
+import { tracker } from "@/features/trackers/fixtures";
 import { AccountsList } from "./AccountsList";
 import { useSyncTracking } from "./useSyncTracking";
 
@@ -61,7 +62,8 @@ const connection = {
   aspsp_name: "Mock ASPSP",
   aspsp_country: "PT",
   status: "active",
-  valid_until: "2026-12-12T00:00:00Z",
+  // Far enough ahead that the "access ends soon" alert never shows, whatever day this runs.
+  valid_until: new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
   authorized_at: "2026-09-14T10:00:00Z",
   account_count: 1,
   last_error: null,
@@ -1721,4 +1723,43 @@ describe("a crypto wallet's row", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(asked).toBe(false);
   });
+});
+
+test("a tracker's account says whose it is, in place of Not in Expenses", async () => {
+  planLists([
+    planAccountFixture({ account_id: "a1", kind: "bank", role: "everyday" }),
+  ]);
+  server.use(
+    http.get("/api/v1/trackers", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("include_archived") === "true"
+          ? [tracker({ archived_at: "2026-10-01T00:00:00Z" })]
+          : [],
+      ),
+    ),
+  );
+  show(
+    [{ ...bankAccount, in_expenses: false, tracker_id: "tr-pottery" }],
+    [connection],
+  );
+  const row = await rowOf("Current account");
+  const badge = await within(row).findByText("Pottery stall");
+  expect(badge.parentElement).toHaveTextContent("Belongs to Pottery stall");
+  expect(within(row).queryByText("Not in Expenses")).not.toBeInTheDocument();
+  // After the owner badge and before the role.
+  const text = row.textContent ?? "";
+  expect(text.indexOf("Belongs to Pottery stall")).toBeGreaterThan(-1);
+  expect(text.indexOf("Belongs to Pottery stall")).toBeLessThan(
+    text.indexOf("Role: Everyday"),
+  );
+});
+
+test("an account with no tracker keeps its Not in Expenses badge", async () => {
+  show(
+    [{ ...bankAccount, in_expenses: false, tracker_id: null }],
+    [connection],
+  );
+  const row = await rowOf("Current account");
+  expect(within(row).getByText("Not in Expenses")).toBeInTheDocument();
+  expect(within(row).queryByText(/Belongs to/)).not.toBeInTheDocument();
 });

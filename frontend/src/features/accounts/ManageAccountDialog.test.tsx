@@ -6,6 +6,7 @@ import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
 import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
+import { tracker } from "@/features/trackers/fixtures";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 import { resetRoleWrites } from "./roleWrites";
 
@@ -1337,4 +1338,59 @@ describe("a crypto wallet's settings", () => {
       "It holds coins, not money: record them on Mira's page with Buy, Sell or Edit units.",
     );
   });
+});
+
+test("a tracker's account keeps the switch off and says where to change it", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
+  server.use(
+    http.get("/api/v1/trackers", () =>
+      HttpResponse.json([tracker({ archived_at: "2026-10-01T00:00:00Z" })]),
+    ),
+  );
+  const patches: unknown[] = [];
+  server.use(
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      patches.push(await request.json());
+      return HttpResponse.json(bank);
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, in_expenses: false, tracker_id: "tr-pottery" }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const toggle = screen.getByRole("switch", { name: "Show in Expenses" });
+  expect(toggle).toBeDisabled();
+  expect(toggle).not.toBeChecked();
+  await waitFor(() =>
+    expect(toggle).toHaveAccessibleDescription(
+      "Belongs to Pottery stall, so its entries show on its page.",
+    ),
+  );
+  expect(
+    screen.getByRole("link", { name: "Change in Admin → Trackers" }),
+  ).toHaveAttribute("href", "/admin/trackers?tracker=tr-pottery");
+  await user.click(toggle);
+  expect(patches).toEqual([]);
+});
+
+test("an account with no tracker has no link to Trackers", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, tracker_id: null }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  await screen.findByRole("combobox", { name: /^role$/i });
+  expect(
+    screen.getByRole("switch", { name: "Show in Expenses" }),
+  ).toBeEnabled();
+  expect(
+    screen.queryByRole("link", { name: /Trackers/ }),
+  ).not.toBeInTheDocument();
 });

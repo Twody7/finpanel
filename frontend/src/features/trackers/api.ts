@@ -84,6 +84,10 @@ export const useTrackers = (
       ),
   });
 
+/** A tracker's name by id, archived ones included; undefined until known. Asks nothing without an id. */
+export const useTrackerName = (id: string | null | undefined) =>
+  useTrackers(true, { enabled: !!id }).data?.find((tr) => tr.id === id)?.name;
+
 export function readLastTracker(): string | null {
   try {
     return localStorage.getItem(lastTrackerKey);

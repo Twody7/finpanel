@@ -659,6 +659,9 @@
       "doneDeleteOnly_other": "Deleted {{count}} accounts from {{bank}}."
     },
     "notInExpenses": "Not in Expenses",
+    "tracker": {
+      "srPrefix": "Belongs to "
+    },
     "role": {
       "srPrefix": "Role: ",
       "expensesNote": "Changing the role also sets Show in Expenses: on for Everyday, off for Savings and Investing.",
@@ -677,7 +680,10 @@
     },
     "inExpenses": {
       "label": "Show in Expenses",
-      "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
+      "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected.",
+      "tracker": "Belongs to {{name}}, so its entries show on its page.",
+      "trackerFallback": "a tracker",
+      "trackerLink": "Change in Admin → Trackers"
     },
     "newRoles": {
       "title_one": "Name your new account and give it a role",
