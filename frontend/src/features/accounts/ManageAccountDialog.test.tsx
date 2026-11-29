@@ -1354,14 +1354,20 @@ test("a tracker's account keeps the switch off and says where to change it", asy
       return HttpResponse.json(bank);
     }),
   );
+  const owned = { ...bank, in_expenses: false, tracker_id: "tr-pottery" };
+  server.use(http.get("/api/v1/accounts", () => HttpResponse.json([owned])));
+  const navigate = vi.fn();
   const user = userEvent.setup();
-  render(
-    <ManageAccountDialog
-      account={{ ...bank, in_expenses: false, tracker_id: "tr-pottery" }}
-      onClose={() => {}}
-    />,
-    { wrapper: TestProviders },
-  );
+  render(<ManageAccountDialog account={owned} onClose={() => {}} />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <TestProviders navigate={navigate}>{children}</TestProviders>
+    ),
+  });
+  // A role change never turns the switch on for a tracker account: no note saying it does.
+  await screen.findByRole("combobox", { name: /^role$/i });
+  expect(
+    screen.queryByText(/also sets Show in Expenses/),
+  ).not.toBeInTheDocument();
   const toggle = screen.getByRole("switch", { name: "Show in Expenses" });
   expect(toggle).toBeDisabled();
   expect(toggle).not.toBeChecked();
@@ -1375,6 +1381,16 @@ test("a tracker's account keeps the switch off and says where to change it", asy
   ).toHaveAttribute("href", "/admin/trackers?tracker=tr-pottery");
   await user.click(toggle);
   expect(patches).toEqual([]);
+  await user.click(
+    screen.getByRole("link", { name: "Change in Admin → Trackers" }),
+  );
+  expect(navigate).toHaveBeenCalledTimes(1);
+  const arg = (navigate.mock.calls[0] as unknown[])[0] as {
+    to: string;
+    search: () => Record<string, string>;
+  };
+  expect(arg.to).toBe("/admin/trackers");
+  expect(arg.search()).toEqual({ tracker: "tr-pottery" });
 });
 
 test("an account with no tracker has no link to Trackers", async () => {

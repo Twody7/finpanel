@@ -27,7 +27,7 @@ export function AccountPlanSection({ account }: { account: Account }) {
   const live = useAccounts().data?.find((a) => a.id === account.id) ?? account;
   const plan = settings.data?.accounts.find((a) => a.account_id === account.id);
   const roleBusy = useRoleBusy(account.id);
-  const trackerName = useTrackerName(account.tracker_id);
+  const trackerName = useTrackerName(live.tracker_id);
 
   let role = null;
   if (settings.isPending) {
@@ -65,7 +65,7 @@ export function AccountPlanSection({ account }: { account: Account }) {
     <>
       {role}
       {/* A Kraken account has no entries: Expenses never concerns it. */}
-      {account.kind !== "exchange" && account.tracker_id && (
+      {account.kind !== "exchange" && live.tracker_id && (
         // A tracker's account is the tracker's to place: its entries show on its page, and the
         // server refuses the switch.
         <div className="flex flex-col gap-1.5">
@@ -79,14 +79,15 @@ export function AccountPlanSection({ account }: { account: Account }) {
             onChange={() => {}}
           />
           <AppLink
-            to={`/admin/trackers?tracker=${account.tracker_id}`}
+            to="/admin/trackers"
+            search={{ tracker: live.tracker_id }}
             className="link text-sm"
           >
             {t("accounts.inExpenses.trackerLink")}
           </AppLink>
         </div>
       )}
-      {account.kind !== "exchange" && !account.tracker_id && (
+      {account.kind !== "exchange" && !live.tracker_id && (
         <Switch
           checked={live.in_expenses}
           label={t("accounts.inExpenses.label")}
