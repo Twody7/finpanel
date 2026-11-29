@@ -13,6 +13,8 @@ type S = components["schemas"];
 export type Tracker = S["TrackerOut"];
 export type TrackerIn = S["TrackerIn"];
 export type TrackerPatch = S["TrackerPatch"];
+export type TrackerCategoryIn = S["TrackerCategoryIn"];
+export type TrackerKind = TrackerIn["kind"];
 export type TrackerFigures = S["TrackerFiguresOut"];
 /** What a tracker's page shows: All time, or one counts-in year. */
 export type TrackerPeriod = "all" | number;
@@ -137,8 +139,16 @@ export function useTrackerMutations() {
     create: useMutation({
       mutationFn: async (b: TrackerIn) =>
         unwrap(await api.POST("/trackers", { body: b })),
-      onSuccess: done,
+      onSuccess: (made) => {
+        toast.push({
+          kind: "success",
+          message: t("trackers.admin.added", { name: made.name }),
+        });
+        refresh();
+      },
     }),
+    // No toast of its own: Admin's Details card says "Saved", the counting switches say it
+    // to a screen reader only (the switch is the feedback).
     update: useMutation({
       mutationFn: async ({ id, patch }: { id: string; patch: TrackerPatch }) =>
         unwrap(
@@ -147,7 +157,7 @@ export function useTrackerMutations() {
             body: patch,
           }),
         ),
-      onSuccess: done,
+      onSuccess: refresh,
     }),
     archive: useMutation({
       mutationFn: async (id: string) =>
@@ -157,10 +167,10 @@ export function useTrackerMutations() {
           }),
         ),
       // Reversible, so an Undo in the toast rather than a confirm dialog.
-      onSuccess: (_data, id) => {
+      onSuccess: (archived, id) => {
         toast.push({
           kind: "success",
-          message: t("trackers.archived"),
+          message: t("trackers.admin.archived", { name: archived.name }),
           action: {
             label: t("common.undo"),
             onClick: () => restore.mutate(id),
@@ -177,6 +187,7 @@ export function useTrackerMutations() {
         showInExpenses = true,
       }: {
         id: string;
+        name: string;
         showInExpenses?: boolean;
       }) => {
         await api.DELETE("/trackers/{tracker_id}", {
@@ -186,12 +197,119 @@ export function useTrackerMutations() {
           },
         });
       },
-      onSuccess: done,
+      onSuccess: (_data, { name }) => {
+        toast.push({
+          kind: "success",
+          message: t("trackers.admin.deleted", { name }),
+        });
+        refresh();
+      },
     }),
     reorder: useMutation({
       mutationFn: async (ids: string[]) => {
         await api.PUT("/trackers/order", { body: { ids } });
       },
+      onSuccess: refresh,
+    }),
+  };
+}
+
+/** What giving `accountId` to the tracker would clear: its entries in other categories. */
+export async function fetchAccountPreview(
+  trackerId: string,
+  accountId: string,
+) {
+  return unwrap(
+    await api.GET("/trackers/{tracker_id}/accounts/{account_id}/preview", {
+      params: { path: { tracker_id: trackerId, account_id: accountId } },
+    }),
+  );
+}
+
+/** How many entries and rules bringing `categoryId` in would move; off until one is chosen. */
+export const useBringInPreview = (trackerId: string, categoryId: string) =>
+  useQuery({
+    enabled: !!categoryId,
+    queryKey: [...trackerKeys.all, trackerId, "bring-in", categoryId],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/trackers/{tracker_id}/bring-in/{category_id}", {
+          params: {
+            path: { tracker_id: trackerId, category_id: categoryId },
+          },
+        }),
+      ),
+  });
+
+/** Admin's writes to a tracker's categories and own accounts. Each refreshes the trackers
+ *  (their counts), the categories, the accounts and Expenses' reads, which all move with it. */
+export function useTrackerSetup(trackerId: string) {
+  const qc = useQueryClient();
+  const refresh = () => {
+    for (const key of [
+      trackerKeys.all,
+      ["categories"],
+      ["accounts"],
+      ["expenses"],
+    ])
+      void qc.invalidateQueries({ queryKey: key });
+  };
+  return {
+    refresh,
+    addCategory: useMutation({
+      mutationFn: async (b: Omit<TrackerCategoryIn, "tracker_id">) =>
+        unwrap(
+          await api.POST("/trackers/{tracker_id}/categories", {
+            params: { path: { tracker_id: trackerId } },
+            body: b,
+          }),
+        ),
+      onSuccess: refresh,
+    }),
+    reorderCategories: useMutation({
+      mutationFn: async (ids: string[]) => {
+        await api.PUT("/categories/order", {
+          params: { query: { tracker_id: trackerId } },
+          body: { ids },
+        });
+      },
+      onSuccess: refresh,
+    }),
+    addAccount: useMutation({
+      mutationFn: async (accountId: string) =>
+        unwrap(
+          await api.POST("/trackers/{tracker_id}/accounts", {
+            params: { path: { tracker_id: trackerId } },
+            body: { account_id: accountId },
+          }),
+        ),
+      onSuccess: refresh,
+    }),
+    removeAccount: useMutation({
+      mutationFn: async ({
+        accountId,
+        showInExpenses,
+      }: {
+        accountId: string;
+        showInExpenses: boolean;
+      }) => {
+        await api.DELETE("/trackers/{tracker_id}/accounts/{account_id}", {
+          params: {
+            path: { tracker_id: trackerId, account_id: accountId },
+            query: { show_in_expenses: showInExpenses },
+          },
+        });
+      },
+      onSuccess: refresh,
+    }),
+    bringIn: useMutation({
+      mutationFn: async (b: { category_id: string; keep_counting: boolean }) =>
+        unwrap(
+          await api.POST("/trackers/{tracker_id}/bring-in", {
+            params: { path: { tracker_id: trackerId } },
+            body: b,
+          }),
+        ),
       onSuccess: refresh,
     }),
   };

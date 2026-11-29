@@ -6,6 +6,7 @@ import {
   CalendarClock,
   DatabaseBackup,
   Landmark,
+  Layers,
   Plug,
   ScrollText,
   ShieldCheck,
@@ -23,6 +24,7 @@ import { AuditTab } from "./tabs/AuditTab";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
 import { PlanTab } from "@/features/plan/PlanTab";
 import { BackupsTab } from "@/features/backup/BackupsTab";
+import { TrackersTab } from "@/features/trackers/admin/TrackersTab";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 
 // Security carries the password-strength dictionaries (most of the app's code by weight),
@@ -39,6 +41,7 @@ const TAB_KEYS = [
   "backups",
   "integrations",
   "categories",
+  "trackers",
   "jobs",
   "audit",
 ] as const;
@@ -50,7 +53,10 @@ function isTabKey(v: string | undefined): v is TabKey {
 
 // What the household itself owns, then the machinery that keeps finpanel running.
 const GROUPS: { key: "household" | "system"; tabs: TabKey[] }[] = [
-  { key: "household", tabs: ["general", "accounts", "plan", "categories"] },
+  {
+    key: "household",
+    tabs: ["general", "accounts", "plan", "categories", "trackers"],
+  },
   {
     key: "system",
     tabs: ["security", "backups", "integrations", "jobs", "audit"],
@@ -62,6 +68,7 @@ const ICONS: Record<TabKey, LucideIcon> = {
   accounts: Landmark,
   plan: CalendarCheck,
   categories: Tags,
+  trackers: Layers,
   security: ShieldCheck,
   backups: DatabaseBackup,
   integrations: Plug,
@@ -189,6 +196,7 @@ export function AdminPage() {
           {active === "categories" && (
             <CategoriesTab linkedId={linkedCategory} />
           )}
+          {active === "trackers" && <TrackersTab />}
           {active === "jobs" && <JobsTab />}
           {active === "audit" && <AuditTab />}
         </section>

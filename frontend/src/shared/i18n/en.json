@@ -1185,6 +1185,7 @@
       "backups": "Backups",
       "integrations": "Integrations",
       "categories": "Categories",
+      "trackers": "Trackers",
       "jobs": "Jobs",
       "audit": "Audit",
       "plan": "Monthly plan"
@@ -3361,7 +3362,6 @@
     "removed": "{{username}} removed."
   },
   "trackers": {
-    "archived": "Tracker archived",
     "menuHint": "Shows once a tracker exists",
     "title": "Trackers",
     "docTitle": "{{name}} · Trackers",
@@ -3425,6 +3425,125 @@
       "title": "{{name}} is archived",
       "body": "Restore it in Admin to see its page and menu entry again.",
       "action": "Go to Trackers in Admin"
+    },
+    "admin": {
+      "list": "Trackers",
+      "add": "Add tracker",
+      "addTitle": "Add a tracker",
+      "name": "Name",
+      "nameError": "Enter a name.",
+      "nameTaken": "There's already a tracker called “{{name}}”.",
+      "kind": "Money it follows",
+      "kinds": {
+        "in": "Money in",
+        "out": "Money out",
+        "both": "Both"
+      },
+      "kindHint": {
+        "in": "Counts what it brings in, like a side business.",
+        "out": "Counts what it costs, like a build.",
+        "both": "Shows money in, money out and the result."
+      },
+      "kindLocked": {
+        "in": "Money in only: archive or delete its expense categories first.",
+        "out": "Money out only: archive or delete its income categories first."
+      },
+      "summaryKind": {
+        "in": "Money in",
+        "out": "Money out",
+        "both": "Money in and out"
+      },
+      "categoriesCount_one": "{{count}} category",
+      "categoriesCount_other": "{{count}} categories",
+      "accountsCount_one": "{{count}} account",
+      "accountsCount_other": "{{count}} accounts",
+      "reorder": "Reorder {{name}}",
+      "dragHint": "Drag, or press Space then the arrow keys, to change the menu's order.",
+      "archivedCount": "Archived ({{count}})",
+      "added": "Added {{name}}",
+      "openPage": "Open page",
+      "archive": "Archive",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "delete": "Delete",
+      "deleteNamed": "Delete {{name}}",
+      "deleted": "Deleted {{name}}",
+      "inUse": "In use, so it can be archived, not deleted.",
+      "archived": "Archived {{name}}",
+      "archivedNote": "Archived: it has no page or menu entry. Restore it to change it.",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "Its categories are deleted too.",
+      "deleteBodyAccounts": "Its categories are deleted too. Its own accounts stay, and show in Expenses again.",
+      "allTrackers": "All trackers",
+      "categories": "Categories",
+      "categoriesEmpty": "No categories yet",
+      "categoriesEmptyBody": "Entries join {{name}} when they're categorised into one of its categories."
+    },
+    "bringIn": {
+      "button": "Bring in from household",
+      "title": "Bring in a household category",
+      "category": "Household category",
+      "choose": "Choose…",
+      "categoryHint": "Utilities and categories another tracker counts in can't be brought in.",
+      "utility": "· utility",
+      "countedIn": "· counted in {{name}}",
+      "moves": "Moves {{entries}} and {{rules}} to {{name}}.",
+      "entries_one": "{{count}} entry",
+      "entries_other": "{{count}} entries",
+      "rules_one": "{{count}} rule",
+      "rules_other": "{{count}} rules",
+      "nothing": "Moves no entries or rules.",
+      "stays": "{{category}} stays in Categories, for imported months.",
+      "keep": "Keep counting it in Expenses",
+      "keepOn": "Its entries count under {{category}} as before, so Expenses' figures don't change.",
+      "keepOff": "Its entries leave Expenses' totals. {{category}} stays, empty, for you to archive.",
+      "alreadyCounted": {
+        "income": "Its income already counts under {{under}}, so these entries will count there instead of under {{category}}.",
+        "spending": "Its spending already counts under {{under}}, so these entries will count there instead of under {{category}}."
+      },
+      "submit": "Bring in",
+      "done": "Brought in {{category}}: {{entries}}, {{rules}}"
+    },
+    "accounts": {
+      "title": "Own accounts",
+      "description": "Everything on these accounts belongs to {{name}}.",
+      "none": "None. Its entries come from categorising them anywhere.",
+      "add": "Add an account",
+      "choose": "Choose…",
+      "addButton": "Add",
+      "hint": "Bank or hand-kept accounts that aren't a child's or another tracker's.",
+      "remove": "Remove",
+      "removeNamed": "Remove {{account}} from {{name}}",
+      "addTitle": "Add {{account}} to {{name}}?",
+      "becomes_one": "Its {{count}} entry becomes {{name}}'s.",
+      "becomes_other": "Its {{count}} entries become {{name}}'s.",
+      "cleared_one": "{{count}} entry categorised in Expenses or another tracker loses that category, and rules run on it again.",
+      "cleared_other": "{{count}} entries categorised in Expenses or another tracker lose that category, and rules run on them again.",
+      "leavesExpenses": "It stops showing in Expenses.",
+      "addConfirm": "Add account",
+      "added": "{{account}} added to {{name}}",
+      "open": "Open {{name}}",
+      "removeTitle": "Remove {{account}} from {{name}}?",
+      "removeKeeps": "Entries already categorised stay in {{name}}.",
+      "showAgain": "Show it in Expenses again",
+      "showAgainOn": "Its entries list in Expenses again; those with no category wait in To categorise.",
+      "removeHidden": "It stays out of Expenses. To list it there, turn on Show in Expenses in its settings on Accounts.",
+      "removed": "{{account}} removed from {{name}}",
+      "kind": {
+        "bank": "Bank",
+        "manual": "Tracked by hand"
+      }
+    },
+    "counting": {
+      "title": "In household Expenses",
+      "description": "Off: its entries stay out of Expenses' totals, like transfers.",
+      "income": "Count its income in household Expenses",
+      "spending": "Count its spending in household Expenses",
+      "under": "Under",
+      "choose": "Choose…",
+      "required": "Choose a category, or switch this off.",
+      "hint": "Changes Expenses' totals in every month. Closed months show as changed.",
+      "saved": "Saved"
     }
   },
   "utilities": {
