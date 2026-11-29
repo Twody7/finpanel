@@ -306,9 +306,13 @@ export function TriageTable({
   const rules = useRules().data;
   const bills = usePlannedBills().data;
   const [linkRow, setLinkRow] = useState<Txn>();
-  // Never on a tracker's page: linking puts the bill's household category on the entry,
-  // which takes it off the tracker (or is refused on its own account).
-  const linkable = (row: Txn) => !tracker && canLinkBill(row, bills, rules);
+  // Never on a tracker's page, nor on a tracker's own account in Expenses: linking puts the
+  // bill's household category on the entry, which takes it off the tracker (and is refused
+  // on its own account).
+  const linkable = (row: Txn) =>
+    !tracker &&
+    !trackerList.some((tr) => tr.account_ids.includes(row.account_id)) &&
+    canLinkBill(row, bills, rules);
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);

@@ -1017,3 +1017,27 @@ async def test_a_merge_keeps_the_bills_planned_amount_until_undone(
         row = await s.get(CategorisationRule, rule.id)
         assert row is not None
         assert (row.planned_amount, row.planned_currency) == (None, None)
+
+
+async def test_candidates_leave_out_a_trackers_own_account(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """A tracker's own account takes no household category, so no bill's payment sits there,
+    even while its spending counts in Expenses."""
+    from finpanel.modules.trackers.models import Tracker
+
+    bill = await _bill(logged_in)
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        own = await bank_account(household, s, name="Cabin account", uid="uid-cabin")
+        counted = await category(s, household, "Home")
+        t = Tracker(household_id=household.id, name="Cabin build", kind="out")
+        s.add(t)
+        await s.flush()
+        t.spending_counted_in = counted
+        own.tracker_id = t.id
+        own.in_expenses = False
+        keep = await add_tx(s, a, "-470.00", date(2027, 3, 2))
+        await add_tx(s, own, "-480.00", date(2027, 3, 3))
+    r = await logged_in.get(f"/api/v1/rules/bills/{bill}/candidates", params={"month": "2027-03"})
+    assert [i["id"] for i in r.json()] == [str(keep.id)]

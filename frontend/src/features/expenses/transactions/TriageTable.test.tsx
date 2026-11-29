@@ -14,6 +14,7 @@ import {
 } from "../fixtures";
 import { renderExpenses } from "../testing";
 import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
+import { tracker } from "@/features/trackers/fixtures";
 
 // jsdom lays nothing out: the toolbar's measured width is set here, wide by default.
 const toolbarWidth = vi.hoisted(() => ({ px: 4000 }));
@@ -2328,6 +2329,31 @@ describe("link to recurring bill", () => {
     expect(
       within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
     ).toBeNull();
+  });
+
+  test("is hidden on a tracker's own account, which takes no household category", async () => {
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([tracker({ account_ids: ["a-pottery"] })]),
+      ),
+    );
+    const own = txn({
+      id: "t-own",
+      description: "Kiln hire",
+      amount: "-35.0000",
+      account_id: "a-pottery",
+    });
+    const { user } = setup([own, ...rows]);
+    const menu = await menuOf(user, "Kiln hire");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    // Another account's entry still offers it.
+    const other = await menuOf(user, "Corner Grocer");
+    expect(
+      within(other).getByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeInTheDocument();
   });
 
   test("is hidden when the entry's rule is already a recurring bill", async () => {

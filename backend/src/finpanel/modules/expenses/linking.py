@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, service
@@ -55,8 +56,8 @@ async def candidates(
     """The payments `month` (a first day) may hold for the bill, likeliest first (R3).
 
     Booked money out counting in that month, in the accounts Expenses shows, that is no
-    transfer, no excluded entry and no recurring rule's: closest to the bill's estimate
-    first, then newest.
+    transfer, no excluded entry, no recurring rule's and not on a tracker's own account (it
+    takes no household category): closest to the bill's estimate first, then newest.
     """
     bill = await rules.planned_bill(session, household_id, bill_id)
     expected = next(
@@ -68,10 +69,13 @@ async def candidates(
         bill.planned_amount or Decimal(0),
     )
     others = await _recurring_ids(session, household_id)
+    own = (await tracker_facts.get(session, household_id)).account_tracker
     rows = [
         r
         for r in await tx.month_money_out(session, household_id, month)
-        if r.classification in (None, "categorised") and r.rule_id not in others
+        if r.classification in (None, "categorised")
+        and r.rule_id not in others
+        and r.account_id not in own
     ]
     # Newest first already: a stable sort keeps that order among equally close amounts.
     rows.sort(key=lambda r: abs(abs(r.amount) - expected))
