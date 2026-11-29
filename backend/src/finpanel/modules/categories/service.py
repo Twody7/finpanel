@@ -41,6 +41,16 @@ async def list_categories(session: AsyncSession, include_archived: bool = False)
     )
 
 
+async def tracker_categories(session: AsyncSession) -> list[tuple[uuid.UUID, uuid.UUID, str]]:
+    """Every tracker category, archived too: (id, tracker_id, kind)."""
+    rows = await session.execute(
+        select(Category.id, Category.tracker_id, Category.kind).where(
+            Category.tracker_id.is_not(None)
+        )
+    )
+    return [(cid, tid, kind) for cid, tid, kind in rows.all() if tid is not None]
+
+
 async def _check_name_free(
     session: AsyncSession, household_id: uuid.UUID, name: str, exclude: uuid.UUID | None
 ) -> None:

@@ -1529,3 +1529,15 @@ async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> Sy
         else:
             accounts.append(account)
     return SyncAllTargets(accounts, skipped)
+
+
+async def tracker_accounts(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Every account that belongs to a tracker (archived too), keyed to its tracker."""
+    rows = await session.execute(
+        select(Account.id, Account.tracker_id).where(
+            Account.household_id == household_id, Account.tracker_id.is_not(None)
+        )
+    )
+    return {aid: tid for aid, tid in rows.all() if tid is not None}

@@ -54,6 +54,7 @@ from finpanel.modules.investments.service import (
 from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.modules.trackers import descriptors as trackers_descriptors
 from finpanel.worker import maintenance
 
 # The one route under /auth/ that skips the sign-in limit, for GET only: every page load reads it.
@@ -81,6 +82,7 @@ plan_descriptors.register()
 backup_descriptors.register()
 gdrive_descriptors.register()
 investments_descriptors.register()
+trackers_descriptors.register()
 
 
 @asynccontextmanager

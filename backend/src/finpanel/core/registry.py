@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
@@ -505,3 +505,59 @@ class ExternalSyncRegistry:
 
 
 external_sync = ExternalSyncRegistry()
+
+
+@dataclass(frozen=True)
+class OwnCounted:
+    """Where an own account's uncategorised money counts in household Expenses."""
+
+    positive_to: uuid.UUID | None  # household category money in counts under; None = not counted
+    negative_to: uuid.UUID | None  # household category money out counts under
+
+
+@dataclass(frozen=True)
+class TrackerFacts:
+    """What banking, categories and expenses need to know about trackers, as one value.
+
+    The trackers module builds it (`trackers.facts.build`); nobody else reads its models.
+    """
+
+    category_tracker: Mapping[uuid.UUID, uuid.UUID]  # every tracker category (archived too)
+    account_tracker: Mapping[uuid.UUID, uuid.UUID]  # every own account -> tracker
+    uncounted: frozenset[uuid.UUID]  # tracker categories whose side isn't counted
+    rollup: Mapping[uuid.UUID, uuid.UUID]  # counted tracker category -> household category
+    own_counted: Mapping[uuid.UUID, OwnCounted]  # own account -> where its uncategorised counts
+    kinds: Mapping[uuid.UUID, str]  # tracker -> "in" | "out" | "both"
+
+    def allows(self, category_id: uuid.UUID, account_id: uuid.UUID) -> bool:
+        """A category may sit on an account when their trackers match (None is the household's);
+        a shared account accepts any category."""
+        account = self.account_tracker.get(account_id)
+        if account is None:
+            return True
+        return self.category_tracker.get(category_id) == account
+
+    @property
+    def empty(self) -> bool:
+        return not self.category_tracker and not self.account_tracker
+
+
+EMPTY_FACTS = TrackerFacts({}, {}, frozenset(), {}, {}, {})
+
+TrackerFactsProvider = Callable[["AsyncSession", uuid.UUID], Awaitable[TrackerFacts]]
+
+
+class TrackerFactsRegistry:
+    def __init__(self) -> None:
+        self._provider: TrackerFactsProvider | None = None
+
+    def register(self, provider: TrackerFactsProvider) -> None:
+        self._provider = provider
+
+    async def get(self, session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
+        if self._provider is None:
+            return EMPTY_FACTS
+        return await self._provider(session, household_id)
+
+
+tracker_facts = TrackerFactsRegistry()
