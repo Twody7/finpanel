@@ -34,6 +34,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export type TrackerEntryScope = {
   id: string;
   name: string;
+  /** A tracker counting one side only adds that side: the direction isn't offered. */
+  kind: "in" | "out" | "both";
   ownAccountIds: string[];
   /** The tracker's categories; archived ones are not offered. */
   categories: Category[];
@@ -136,8 +138,14 @@ function EntryForm({
   const [start] = useState(() =>
     entry ? directionAndAmount(entry.amount) : null,
   );
+  // A money-in or money-out tracker adds its own side only. Editing an entry that went the
+  // other way (a refund) still offers the choice, so it can be corrected.
+  const oneSide: Direction | null =
+    tracker && tracker.kind !== "both" ? tracker.kind : null;
+  const offerDirection =
+    !oneSide || (start !== null && start.direction !== oneSide);
   const [direction, setDirection] = useState<Direction>(
-    start?.direction ?? "out",
+    start?.direction ?? oneSide ?? "out",
   );
   const [amount, setAmount] = useState(start?.amount ?? "");
   // What the person typed (stored as the counterparty), not the list's cleaned-up text: a
@@ -236,6 +244,85 @@ function EntryForm({
     }
   }
 
+  // Both choices in view and one tap apart, like the table's view presets.
+  const directionField = (
+    <div className="flex flex-col gap-1.5">
+      <span id={dirId} className="text-sm font-medium text-text">
+        {t("expenses.manual.direction")}
+      </span>
+      <div
+        role="group"
+        aria-labelledby={dirId}
+        className="flex h-10 gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
+      >
+        {(["out", "in"] as const).map((d) => (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={direction === d}
+            onClick={() => setDirection(d)}
+            className={`flex flex-1 items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${direction === d ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+          >
+            {t(`expenses.manual.${d}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  const amountField = (
+    <Input
+      ref={amountRef}
+      label={t("expenses.manual.amount", { currency })}
+      hint={t("expenses.manual.amountHint")}
+      error={errors.amount}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      value={amount}
+      onChange={(e) => {
+        setAmount(e.target.value);
+        setErrors((x) => ({ ...x, amount: undefined }));
+      }}
+    />
+  );
+  const dateField = (
+    <Input
+      ref={dateRef}
+      type="date"
+      label={t("expenses.manual.date")}
+      max={todayIso()}
+      error={errors.day}
+      value={day}
+      onChange={(e) => {
+        setTypedDay(e.target.value);
+        setErrors((x) => ({ ...x, day: undefined }));
+      }}
+    />
+  );
+  // A row's category has its own picker: only a new entry sets one here.
+  const categoryField = !entry && (
+    <Select
+      ref={categoryRef}
+      label={t("expenses.manual.category")}
+      value={categoryId}
+      error={errors.category}
+      onChange={(e) => {
+        setCategoryId(e.target.value);
+        setErrors((x) => ({ ...x, category: undefined }));
+      }}
+      options={[
+        {
+          value: "",
+          label: categoryRequired
+            ? t("expenses.picker.choose")
+            : t("expenses.manual.noCategory"),
+        },
+        ...choices.options,
+      ]}
+      groups={choices.groups}
+    />
+  );
+
   const accountName = entry ? entry.account_name : account?.display_name;
   return (
     <Dialog
@@ -298,82 +385,27 @@ function EntryForm({
             setErrors((x) => ({ ...x, description: undefined }));
           }}
         />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* Both choices in view and one tap apart, like the table's view presets. */}
-          <div className="flex flex-col gap-1.5">
-            <span id={dirId} className="text-sm font-medium text-text">
-              {t("expenses.manual.direction")}
-            </span>
-            <div
-              role="group"
-              aria-labelledby={dirId}
-              className="flex h-10 gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
-            >
-              {(["out", "in"] as const).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={direction === d}
-                  onClick={() => setDirection(d)}
-                  className={`flex flex-1 items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${direction === d ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
-                >
-                  {t(`expenses.manual.${d}`)}
-                </button>
-              ))}
+        {offerDirection ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {directionField}
+              {amountField}
             </div>
-          </div>
-          <Input
-            ref={amountRef}
-            label={t("expenses.manual.amount", { currency })}
-            hint={t("expenses.manual.amountHint")}
-            error={errors.amount}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value);
-              setErrors((x) => ({ ...x, amount: undefined }));
-            }}
-          />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            ref={dateRef}
-            type="date"
-            label={t("expenses.manual.date")}
-            max={todayIso()}
-            error={errors.day}
-            value={day}
-            onChange={(e) => {
-              setTypedDay(e.target.value);
-              setErrors((x) => ({ ...x, day: undefined }));
-            }}
-          />
-          {/* A row's category has its own picker: only a new entry sets one here. */}
-          {!entry && (
-            <Select
-              ref={categoryRef}
-              label={t("expenses.manual.category")}
-              value={categoryId}
-              error={errors.category}
-              onChange={(e) => {
-                setCategoryId(e.target.value);
-                setErrors((x) => ({ ...x, category: undefined }));
-              }}
-              options={[
-                {
-                  value: "",
-                  label: categoryRequired
-                    ? t("expenses.picker.choose")
-                    : t("expenses.manual.noCategory"),
-                },
-                ...choices.options,
-              ]}
-              groups={choices.groups}
-            />
-          )}
-        </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {dateField}
+              {categoryField}
+            </div>
+          </>
+        ) : (
+          // One side only: the amount pairs with the date, so no half row is left empty.
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {amountField}
+              {dateField}
+            </div>
+            {categoryField}
+          </>
+        )}
         {failure && (
           <Alert tone="danger" role="alert">
             {failure}

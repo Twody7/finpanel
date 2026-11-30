@@ -36,10 +36,18 @@ export function TrackerEntries({
       id: tracker.id,
       name: tracker.name,
       period,
+      kind: tracker.kind,
       ownAccountIds: tracker.account_ids,
       onShowYear,
     }),
-    [tracker.id, tracker.name, tracker.account_ids, period, onShowYear],
+    [
+      tracker.id,
+      tracker.name,
+      tracker.kind,
+      tracker.account_ids,
+      period,
+      onShowYear,
+    ],
   );
   return (
     <section aria-labelledby={headingId}>

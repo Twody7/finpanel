@@ -258,6 +258,7 @@ function NothingYet({
           tracker={{
             id: tracker.id,
             name: tracker.name,
+            kind: tracker.kind,
             ownAccountIds: tracker.account_ids,
             categories,
             showYear: onShowYear,

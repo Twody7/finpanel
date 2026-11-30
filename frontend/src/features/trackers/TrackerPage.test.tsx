@@ -446,6 +446,64 @@ describe("TrackersPage entries", () => {
 });
 
 describe("TrackersPage add transaction", () => {
+  test.each([
+    ["out", "-60.00"],
+    ["in", "60.00"],
+  ] as const)(
+    "a money-%s tracker offers no direction and adds its own side",
+    async (kind, signed) => {
+      const posted: { amount?: string }[] = [];
+      server.use(
+        http.post("/api/v1/transactions", async ({ request }) => {
+          posted.push((await request.json()) as { amount?: string });
+          return HttpResponse.json(ownRow({ id: "t-new", source: "manual" }), {
+            status: 201,
+          });
+        }),
+      );
+      const { user } = renderTracker("/trackers/tr-pottery", {
+        trackers: [tracker({ kind })],
+        rows: [ownRow()],
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Add transaction" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).queryByRole("group", { name: "Direction" }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(dialog).queryByRole("button", { name: "Money in" }),
+      ).not.toBeInTheDocument();
+      await user.type(
+        within(dialog).getByRole("textbox", { name: /Description/ }),
+        "Kiln repair",
+      );
+      await user.type(
+        within(dialog).getByRole("textbox", { name: /Amount/ }),
+        "60",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Add transaction" }),
+      );
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(Number(posted[0]?.amount)).toBe(Number(signed));
+    },
+  );
+
+  test("a tracker counting both ways keeps the direction choice", async () => {
+    const { user } = renderTracker("/trackers/tr-pottery", {
+      rows: [ownRow()],
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Add transaction" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("group", { name: "Direction" }),
+    ).toBeInTheDocument();
+  });
+
   test("off its own accounts a category is required; on them it can wait", async () => {
     const posted: unknown[] = [];
     server.use(

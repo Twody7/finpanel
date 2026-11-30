@@ -5991,8 +5991,11 @@ export interface components {
       id: string;
       /** Name */
       name: string;
-      /** Kind */
-      kind: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "in" | "out" | "both";
       /** Income Counted In */
       income_counted_in: string | null;
       /** Spending Counted In */

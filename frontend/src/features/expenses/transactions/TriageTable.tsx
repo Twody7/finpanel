@@ -80,6 +80,7 @@ export type TrackerScope = {
   name: string;
   /** "all" or a counts-in year. */
   period: "all" | number;
+  kind: "in" | "out" | "both";
   ownAccountIds: string[];
   /** Switches the page to another year (an entry added there: its toast's Show). */
   onShowYear: (year: number) => void;
@@ -1084,6 +1085,7 @@ export function TriageTable({
   const entryScope = tracker && {
     id: tracker.id,
     name: tracker.name,
+    kind: tracker.kind,
     ownAccountIds: tracker.ownAccountIds,
     categories: scopeCategories,
     year: tracker.period === "all" ? undefined : tracker.period,

@@ -45,7 +45,7 @@ class TrackerPatch(BaseModel):
 class TrackerOut(BaseModel):
     id: uuid.UUID
     name: str
-    kind: str
+    kind: Kind
     income_counted_in: uuid.UUID | None
     spending_counted_in: uuid.UUID | None
     sort_order: int
