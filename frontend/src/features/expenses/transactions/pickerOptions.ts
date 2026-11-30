@@ -2,6 +2,8 @@ import type { Category } from "@/features/categories/useCategories";
 import { sign } from "@/shared/decimal";
 import type { TFunction } from "i18next";
 import { formatMoney } from "@/shared/format";
+import { trackerGroups } from "@/features/trackers/grouping";
+import type { Tracker } from "@/features/trackers/api";
 import type { Outcome, Txn } from "../api";
 
 /** `current`: the row already has this outcome, so picking it again changes nothing. */
@@ -13,7 +15,10 @@ export type PickerOption = { current?: boolean } & (
       categoryId: string;
       emoji: string;
       label: string;
-      group: "shortlist" | "match" | "other";
+      group: "shortlist" | "match" | "other" | "tracker";
+      /** A tracker's category: the tracker it belongs to (a group in the list). */
+      trackerId?: string;
+      trackerName?: string;
       /**
        * The category's kind runs against the money's direction: money in under an expense
        * counts as a refund, money out under income as a reversal. Allowed, and said so.
@@ -26,6 +31,8 @@ export type PickerOption = { current?: boolean } & (
 
 type Input = {
   categories: Category[];
+  /** Every tracker, for naming and grouping their categories; archived ones are not offered. */
+  trackers?: Tracker[];
   amount: string;
   shortlist: string[];
   possibleTransfer: { id: string; label: string } | null;
@@ -35,11 +42,17 @@ type Input = {
 /**
  * The picker's options in the order the UX review settled: the strongest suggestion first,
  * then the rule's shortlist (never a restriction: every category stays reachable below it),
- * then categories whose kind fits the money's direction, then the rest.
+ * then categories whose kind fits the money's direction, then the rest, then each active
+ * tracker's categories as a group (in the tracker's order; within it, those fitting the
+ * direction first, each side in its own order).
  */
 export function buildOptions(i: Input): PickerOption[] {
+  const groups = trackerGroups(i.categories, i.trackers ?? []);
+  const trackerOf = new Map(
+    groups.flatMap((g) => g.categories.map((c) => [c.id, g.tracker] as const)),
+  );
   const active = i.categories
-    .filter((c) => !c.archived_at)
+    .filter((c) => !c.archived_at && (!c.tracker_id || trackerOf.has(c.id)))
     .sort((a, b) => a.sort_order - b.sort_order);
   const byId = new Map(active.map((c) => [c.id, c]));
   const short = i.shortlist
@@ -48,7 +61,7 @@ export function buildOptions(i: Input): PickerOption[] {
   const shortIds = new Set(short.map((c) => c.id));
   const direction = sign(i.amount);
   const wanted = direction < 0 ? "expense" : "income";
-  const rest = active.filter((c) => !shortIds.has(c.id));
+  const rest = active.filter((c) => !shortIds.has(c.id) && !c.tracker_id);
   const against = (c: Category) =>
     direction > 0 && c.kind === "expense"
       ? ("refund" as const)
@@ -57,9 +70,10 @@ export function buildOptions(i: Input): PickerOption[] {
         : undefined;
   const cat = (
     c: Category,
-    group: "shortlist" | "match" | "other",
+    group: "shortlist" | "match" | "other" | "tracker",
   ): PickerOption => {
     const a = against(c);
+    const tr = trackerOf.get(c.id);
     return {
       kind: "category",
       key: `c:${c.id}`,
@@ -67,6 +81,7 @@ export function buildOptions(i: Input): PickerOption[] {
       emoji: c.emoji,
       label: c.name,
       group,
+      ...(tr ? { trackerId: tr.id, trackerName: tr.name } : {}),
       ...(a ? { against: a } : {}),
     };
   };
@@ -84,6 +99,15 @@ export function buildOptions(i: Input): PickerOption[] {
     ...short.map((c) => cat(c, "shortlist")),
     ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
     ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
+    // Within each tracker too, the categories fitting the direction first: the list lands
+    // on its first option, which must not file a cost as a reversal of income.
+    ...groups.flatMap((g) => {
+      const left = g.categories.filter((c) => !shortIds.has(c.id));
+      return [
+        ...left.filter((c) => c.kind === wanted),
+        ...left.filter((c) => c.kind !== wanted),
+      ].map((c) => cat(c, "tracker"));
+    }),
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];
@@ -103,9 +127,28 @@ export function filterOptions(
   for (const o of options) {
     const label = fold(o.label);
     if (label.startsWith(q)) prefix.push(o);
-    else if (label.includes(q)) contains.push(o);
+    // A category also answers to its tracker's name.
+    else if (
+      label.includes(q) ||
+      (o.kind === "category" &&
+        o.trackerName &&
+        fold(o.trackerName).includes(q))
+    )
+      contains.push(o);
   }
-  return [...prefix, ...contains];
+  // A tracker's options stay together under one label, wherever their best match falls:
+  // each sits where its tracker's first match does.
+  const found = [...prefix, ...contains];
+  const own = (o: PickerOption) =>
+    o.kind === "category" && o.group === "tracker" ? o.trackerId : undefined;
+  const seen = new Set<string>();
+  return found.flatMap((o) => {
+    const id = own(o);
+    if (!id) return [o];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return found.filter((x) => own(x) === id);
+  });
 }
 
 export function outcomeOf(o: PickerOption): Outcome {
@@ -124,6 +167,7 @@ export function outcomeOf(o: PickerOption): Outcome {
 type RowOptionsInput = {
   row: Txn;
   categories: Category[];
+  trackers?: Tracker[];
   locale: string;
   t: TFunction;
 };
@@ -155,10 +199,17 @@ export const landingOption = (options: PickerOption[]) =>
  * The options for one row, with the possible-transfer peer labelled in the household's format
  * and the row's current outcome marked.
  */
-export function optionsForRow({ row, categories, locale, t }: RowOptionsInput) {
+export function optionsForRow({
+  row,
+  categories,
+  trackers,
+  locale,
+  t,
+}: RowOptionsInput) {
   const peer = row.possible_transfer;
   const options = buildOptions({
     categories,
+    trackers,
     amount: row.amount,
     shortlist: row.shortlist,
     possibleTransfer: peer

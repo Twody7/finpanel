@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  type Ref,
   useId,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import {
   BarChart3,
   Trash2,
   GripVertical,
+  Import,
   Plus,
   Tags,
 } from "lucide-react";
@@ -78,7 +80,32 @@ type Props = {
   onDetails?: (id: string) => void;
   /** A row to scroll into view and, when it is a utility, put the cursor in its unit. */
   focusUnitId?: string;
+  /** False where categories can't be utilities (a tracker's): no Utility column, no unit
+   *  hint. */
+  utility?: boolean;
+  /** The kinds a category here may have (a tracker's kind decides). With one, the Kind
+   *  column and its hint go and the Add form makes that kind. */
+  kinds?: CategoryKind[];
+  /** A button before Add that fills the list from elsewhere (a tracker's "Bring in from
+   *  household"). */
+  bringIn?: { label: string; onClick: () => void };
+  /** Add's look; primary by default where framed. Secondary where the screen has its own
+   *  primary (Admin → Trackers' Add tracker). */
+  addVariant?: "primary" | "secondary";
+  /** The list's heading; "Category list" by default. */
+  title?: string;
+  /** Replaces the empty state's title and body. */
+  emptyTitle?: string;
+  emptyBody?: string;
+  /** With no category yet, Add moves into the empty state as its one next step (primary)
+   *  and leaves the header. Ignored when `emptyAction` is given. */
+  emptyAdd?: boolean;
+  /** Whichever Add button shows, for a host that moves focus to it. */
+  addButtonRef?: Ref<HTMLButtonElement>;
 };
+
+type CategoryKind = "expense" | "income";
+const BOTH_KINDS: CategoryKind[] = ["expense", "income"];
 
 export function CategoryEditor({
   categories,
@@ -95,6 +122,15 @@ export function CategoryEditor({
   onSelect,
   onDetails,
   focusUnitId,
+  utility = true,
+  kinds = BOTH_KINDS,
+  bringIn,
+  addVariant,
+  title,
+  emptyTitle,
+  emptyBody,
+  emptyAdd = false,
+  addButtonRef,
 }: Props) {
   const { t } = useTranslation();
   const listId = useId();
@@ -106,9 +142,10 @@ export function CategoryEditor({
   const [draft, setDraft] = useState<CategoryIn>({
     name: "",
     emoji: "🏷️",
-    kind: "expense",
+    kind: kinds[0] ?? "expense",
     is_utility: false,
   });
+  const oneKind = kinds.length === 1 ? kinds[0] : undefined;
   const active = categories.filter((c) => c.archived_at === null);
   const archived = categories.filter((c) => c.archived_at !== null);
   const anyLocked = active.some(incomeLocked);
@@ -131,14 +168,30 @@ export function CategoryEditor({
 
   const card = framed ? `${CARD} ${CARD_PADDING}` : "";
 
-  const addButton = !adding && (
+  const addInEmpty = emptyAdd && !emptyAction && active.length === 0;
+  const add = (variant: "primary" | "secondary") => (
     <Button
-      variant={framed ? "primary" : "secondary"}
+      ref={addButtonRef}
+      variant={variant}
       className="w-fit"
       icon={<Plus aria-hidden="true" className="h-4 w-4" />}
       onClick={() => setAdding(true)}
     >
       {t("categories.add")}
+    </Button>
+  );
+  const addButton =
+    !adding &&
+    !addInEmpty &&
+    add(addVariant ?? (framed ? "primary" : "secondary"));
+  const bringInButton = bringIn && (
+    <Button
+      variant="secondary"
+      className="w-fit"
+      icon={<Import aria-hidden="true" className="h-4 w-4" />}
+      onClick={bringIn.onClick}
+    >
+      {bringIn.label}
     </Button>
   );
 
@@ -154,15 +207,22 @@ export function CategoryEditor({
     >
       <SectionHeader
         titleId={listId}
-        title={t("categories.title")}
-        actions={addButton}
+        title={title ?? t("categories.title")}
+        actions={
+          bringInButton || addButton ? (
+            <>
+              {bringInButton}
+              {addButton}
+            </>
+          ) : undefined
+        }
       />
       {adding && (
         <form
           className="flex flex-col gap-3 rounded-md border border-border p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            onCreate(draft);
+            onCreate(oneKind ? { ...draft, kind: oneKind } : draft);
             setAdding(false);
             setDraft({ ...draft, name: "" });
           }}
@@ -205,13 +265,16 @@ export function CategoryEditor({
           variant="inline"
           titleAs="h3"
           icon={<Tags />}
-          title={t("categories.emptyTitle")}
+          title={emptyTitle ?? t("categories.emptyTitle")}
           body={
-            emptyAction
+            emptyBody ??
+            (emptyAction
               ? t("categories.emptyBody")
-              : t("categories.emptyBodyNoDefaults")
+              : t("categories.emptyBodyNoDefaults"))
           }
-          action={emptyAction}
+          action={
+            emptyAction ?? (addInEmpty && !adding ? add("primary") : undefined)
+          }
         />
       ) : (
         <DndContext
@@ -219,8 +282,10 @@ export function CategoryEditor({
           collisionDetection={closestCenter}
           onDragEnd={onDragEnd}
         >
-          {/* Six columns do not fit a phone; scroll the table rather than the page body. */}
-          <div className="-mx-3 overflow-x-auto">
+          {/* Six columns do not fit a phone; scroll the table rather than the page body.
+              Positioned, so the sr-only headers (absolute) stay inside the scroll box
+              instead of widening the page. */}
+          <div className="relative -mx-3 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left">
@@ -240,12 +305,16 @@ export function CategoryEditor({
                       </span>
                     </th>
                   )}
-                  <th scope="col" className={TH}>
-                    {t("categories.kind")}
-                  </th>
-                  <th scope="col" className={`${TH} min-w-[9.5rem]`}>
-                    {t("categories.utility")}
-                  </th>
+                  {!oneKind && (
+                    <th scope="col" className={TH}>
+                      {t("categories.kind")}
+                    </th>
+                  )}
+                  {utility && (
+                    <th scope="col" className={`${TH} min-w-[9.5rem]`}>
+                      {t("categories.utility")}
+                    </th>
+                  )}
                   <th scope="col" className={TH}>
                     <span className="sr-only">{t("categories.actions")}</span>
                   </th>
@@ -263,6 +332,8 @@ export function CategoryEditor({
                       kindHintId={kindHintId}
                       kindLockedId={kindLockedId}
                       unitHintId={unitHintId}
+                      showKind={!oneKind}
+                      showUtility={utility}
                       focusUnit={c.id === focusUnitId}
                       onUpdate={onUpdate}
                       onArchive={onArchive}
@@ -279,11 +350,11 @@ export function CategoryEditor({
           {/* What a kind means for money moving the other way (each Kind select points
               here), and how to reorder: visible text, not only the handle's tooltip. */}
           <div className="flex flex-col gap-1 text-xs text-text-muted">
-            <p id={kindHintId}>{t("categories.kindHint")}</p>
+            {!oneKind && <p id={kindHintId}>{t("categories.kindHint")}</p>}
             {anyLocked && (
               <p id={kindLockedId}>{t("categories.kindIncomeLocked")}</p>
             )}
-            <p id={unitHintId}>{t("categories.unitHint")}</p>
+            {utility && <p id={unitHintId}>{t("categories.unitHint")}</p>}
             <p>{t("categories.dragHint")}</p>
           </div>
         </DndContext>
@@ -352,6 +423,8 @@ function SortableRow({
   kindHintId,
   kindLockedId,
   unitHintId,
+  showKind,
+  showUtility,
   focusUnit = false,
   onUpdate,
   onArchive,
@@ -364,6 +437,8 @@ function SortableRow({
   kindHintId: string;
   kindLockedId: string;
   unitHintId: string;
+  showKind: boolean;
+  showUtility: boolean;
   focusUnit?: boolean;
   selected?: boolean;
   onSelect?: () => void;
@@ -458,60 +533,64 @@ function SortableRow({
           />
         </td>
       )}
-      <td className={`${TD} whitespace-nowrap py-2`}>
-        <div className="relative w-fit">
-          <select
-            aria-label={t("categories.kind")}
-            aria-describedby={
-              incomeLocked(c) ? `${kindHintId} ${kindLockedId}` : kindHintId
-            }
-            value={c.kind}
-            onChange={(e) =>
-              onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
-            }
-            // Quiet until pointed at, like the name cell: a column of outlined boxes would
-            // drown the names.
-            className="min-h-9 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent pl-2 pr-9 text-sm text-text transition-colors hover:border-input focus-visible:border-primary"
-          >
-            <option value="expense">{t("categories.expense")}</option>
-            {/* A utility is an expense: the server refuses the change; this keeps the
+      {showKind && (
+        <td className={`${TD} whitespace-nowrap py-2`}>
+          <div className="relative w-fit">
+            <select
+              aria-label={t("categories.kind")}
+              aria-describedby={
+                incomeLocked(c) ? `${kindHintId} ${kindLockedId}` : kindHintId
+              }
+              value={c.kind}
+              onChange={(e) =>
+                onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
+              }
+              // Quiet until pointed at, like the name cell: a column of outlined boxes would
+              // drown the names.
+              className="min-h-9 cursor-pointer appearance-none rounded-md border border-transparent bg-transparent pl-2 pr-9 text-sm text-text transition-colors hover:border-input focus-visible:border-primary"
+            >
+              <option value="expense">{t("categories.expense")}</option>
+              {/* A utility is an expense: the server refuses the change; this keeps the
                 person from meeting it. The label stays "Income", so the column keeps its
                 width when Utility flips; why it is off is under the list and in a title. */}
-            <option
-              value="income"
-              disabled={incomeLocked(c)}
-              title={
-                incomeLocked(c) ? t("categories.kindIncomeLocked") : undefined
-              }
-            >
-              {t("categories.income")}
-            </option>
-          </select>
-          <SelectChevron />
-        </div>
-      </td>
-      <td className={`${TD} whitespace-nowrap py-2`}>
-        {/* An income row has no switch: a utility is an expense. */}
-        {c.kind === "expense" && (
-          <div className="inline-flex items-center gap-2">
-            <Switch
-              label={t("categories.utility")}
-              hideLabel
-              checked={c.is_utility}
-              onChange={(v) => onUpdate(c.id, { is_utility: v })}
-            />
-            {c.is_utility && (
-              <UnitCell
-                ref={unitRef}
-                name={c.name}
-                unit={c.unit ?? ""}
-                describedBy={unitHintId}
-                onCommit={(unit) => onUpdate(c.id, { unit })}
-              />
-            )}
+              <option
+                value="income"
+                disabled={incomeLocked(c)}
+                title={
+                  incomeLocked(c) ? t("categories.kindIncomeLocked") : undefined
+                }
+              >
+                {t("categories.income")}
+              </option>
+            </select>
+            <SelectChevron />
           </div>
-        )}
-      </td>
+        </td>
+      )}
+      {showUtility && (
+        <td className={`${TD} whitespace-nowrap py-2`}>
+          {/* An income row has no switch: a utility is an expense. */}
+          {c.kind === "expense" && (
+            <div className="inline-flex items-center gap-2">
+              <Switch
+                label={t("categories.utility")}
+                hideLabel
+                checked={c.is_utility}
+                onChange={(v) => onUpdate(c.id, { is_utility: v })}
+              />
+              {c.is_utility && (
+                <UnitCell
+                  ref={unitRef}
+                  name={c.name}
+                  unit={c.unit ?? ""}
+                  describedBy={unitHintId}
+                  onCommit={(unit) => onUpdate(c.id, { unit })}
+                />
+              )}
+            </div>
+          )}
+        </td>
+      )}
       <td className={`${TD} whitespace-nowrap py-2 text-right`}>
         <div className="flex justify-end gap-1">
           {/* Delete comes first, so Archive - on every row - keeps one column. */}

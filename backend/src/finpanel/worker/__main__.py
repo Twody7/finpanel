@@ -41,6 +41,7 @@ def register_registries() -> None:
     from finpanel.modules.investments import descriptors as investments_descriptors
     from finpanel.modules.plan import descriptors as plan_descriptors
     from finpanel.modules.settings.descriptors import register_all
+    from finpanel.modules.trackers import descriptors as trackers_descriptors
 
     import_all_models()
     if not settings_registry.all():
@@ -53,6 +54,7 @@ def register_registries() -> None:
     gdrive_descriptors.register()
     backup_descriptors.register()
     investments_descriptors.register()
+    trackers_descriptors.register()
 
 
 async def start(ctx: JobContext) -> None:

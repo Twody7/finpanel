@@ -9,6 +9,7 @@
     "investments": "Investments",
     "networth": "Net worth",
     "utilities": "Utilities",
+    "trackers": "Trackers",
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
@@ -658,6 +659,9 @@
       "doneDeleteOnly_other": "Deleted {{count}} accounts from {{bank}}."
     },
     "notInExpenses": "Not in Expenses",
+    "tracker": {
+      "srPrefix": "Belongs to "
+    },
     "role": {
       "srPrefix": "Role: ",
       "expensesNote": "Changing the role also sets Show in Expenses: on for Everyday, off for Savings and Investing.",
@@ -676,7 +680,10 @@
     },
     "inExpenses": {
       "label": "Show in Expenses",
-      "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
+      "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected.",
+      "tracker": "Belongs to {{name}}, so its entries show on its page.",
+      "trackerFallback": "a tracker",
+      "trackerLink": "Change in Admin → Trackers"
     },
     "newRoles": {
       "title_one": "Name your new account and give it a role",
@@ -1184,6 +1191,7 @@
       "backups": "Backups",
       "integrations": "Integrations",
       "categories": "Categories",
+      "trackers": "Trackers",
       "jobs": "Jobs",
       "audit": "Audit",
       "plan": "Monthly plan"
@@ -1972,7 +1980,9 @@
       "matchedLink_one": "Show the entry “{{name}}” matched in {{year}}",
       "matchedLink_other": "Show the {{count}} entries “{{name}}” matched in {{year}}",
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
-      "noMatch": "No rules match “{{query}}”."
+      "noMatch": "No rules match “{{query}}”.",
+      "trackerOnlyLabel": "Where are its entries?",
+      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page."
     },
     "ruleMode": {
       "title_one": "1 entry matched by “{{name}}” in {{year}}",
@@ -2052,6 +2062,7 @@
       "exclude": "Exclude",
       "possibleTransfer": "Possible transfer: {{account}} {{amount}}",
       "currentSr": ", current",
+      "inTracker": ", {{tracker}}",
       "suggestedSr": ", suggested by a rule",
       "asRefund": "as refund",
       "reducesIncome": "reduces income",
@@ -2108,6 +2119,9 @@
       "pending": "Pending",
       "sortOnceBooked": "Bank still processing",
       "archived": "{{name}} (archived)",
+      "notCounted": "Not counted",
+      "notCountedTitle": "{{amount}} · in {{tracker}} only, not in Expenses’ totals",
+      "countsUnder": "counts under {{category}}",
       "matchedAutomatically": "Matched automatically",
       "pendingHelp": "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.",
       "refund": "refund",
@@ -3352,6 +3366,198 @@
     "removeTitle": "Remove {{username}}?",
     "removeBody": "They're signed out everywhere and can't sign in again. What they entered stays.",
     "removed": "{{username}} removed."
+  },
+  "trackers": {
+    "menuHint": "Shows once a tracker exists",
+    "title": "Trackers",
+    "docTitle": "{{name}} · Trackers",
+    "edit": "Edit {{name}} in Admin",
+    "editTip": "Edit in Admin",
+    "period": {
+      "label": "Period",
+      "all": "All time"
+    },
+    "chart": {
+      "year": "{{year}}",
+      "yearSoFar": "{{year}} so far",
+      "all": "All time",
+      "since": "Since {{month}}",
+      "in": "In",
+      "out": "Out",
+      "result": "Result",
+      "soFar": "so far",
+      "month": "Month",
+      "yearColumn": "Year",
+      "caption_month": "{{name}}, {{period}}, by month",
+      "caption_year": "{{name}}, {{period}}, by year",
+      "empty": "Nothing categorised in {{period}}",
+      "emptyAll": "Nothing categorised yet"
+    },
+    "figures": {
+      "earned": "Earned",
+      "spent": "Spent",
+      "in": "In",
+      "out": "Out",
+      "result": "Result"
+    },
+    "notes": {
+      "pending": "<amount>{{amount}}</amount> pending"
+    },
+    "entries": {
+      "title": "Entries",
+      "noCategory": "No category",
+      "filtersEmpty": "No entries match",
+      "clearFilters": "Clear filters"
+    },
+    "manual": {
+      "ownAccounts": "{{name}}'s accounts",
+      "otherAccounts": "Other accounts",
+      "categoryRequired": "Choose a category, so it joins {{name}}.",
+      "addedTo": "Added “{{description}}” to {{period}}"
+    },
+    "empty": {
+      "title": "Nothing in {{name}} yet",
+      "ownAccounts": "Entries on {{accounts}} show here after its next sync. Entries on other accounts join when they're categorised into one of its categories.",
+      "categoriesOnly": "Entries join {{name}} when they're categorised into one of its categories, in Expenses, here or by a rule.",
+      "nothing": "Give {{name}} categories or an account of its own to start.",
+      "setUp": "Set it up in Admin"
+    },
+    "none": {
+      "title": "No trackers yet",
+      "body": "A tracker follows a project's money apart from your living costs, like a side business or a build.",
+      "action": "Add a tracker"
+    },
+    "archivedPage": {
+      "title": "{{name}} is archived",
+      "body": "Restore it in Admin to see its page and menu entry again.",
+      "action": "Go to Trackers in Admin"
+    },
+    "admin": {
+      "list": "Trackers",
+      "add": "Add tracker",
+      "addTitle": "Add a tracker",
+      "name": "Name",
+      "nameError": "Enter a name.",
+      "nameTaken": "There's already a tracker called “{{name}}”.",
+      "kind": "Money it follows",
+      "kinds": {
+        "in": "Money in",
+        "out": "Money out",
+        "both": "Both"
+      },
+      "kindHint": {
+        "in": "Counts what it brings in, like a side business.",
+        "out": "Counts what it costs, like a build.",
+        "both": "Shows money in, money out and the result."
+      },
+      "kindLocked": {
+        "in": "Money in only: it still has expense categories, archived ones included.",
+        "out": "Money out only: it still has income categories, archived ones included."
+      },
+      "summaryKind": {
+        "in": "Money in",
+        "out": "Money out",
+        "both": "Money in and out"
+      },
+      "categoriesCount_one": "{{count}} category",
+      "categoriesCount_other": "{{count}} categories",
+      "accountsCount_one": "{{count}} account",
+      "accountsCount_other": "{{count}} accounts",
+      "reorder": "Reorder {{name}}",
+      "dragHint": "Drag, or press Space then the arrow keys, to change the menu's order.",
+      "archivedCount": "Archived ({{count}})",
+      "added": "Added {{name}}",
+      "openPage": "Open page",
+      "archive": "Archive",
+      "restore": "Restore",
+      "restoreNamed": "Restore {{name}}",
+      "delete": "Delete",
+      "deleteNamed": "Delete {{name}}",
+      "deleted": "Deleted {{name}}",
+      "inUse": "In use, so it can be archived, not deleted.",
+      "archived": "Archived {{name}}",
+      "archivedNote": "Archived: it has no page or menu entry. Restore it to change it.",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteBody": "Its categories are deleted too.",
+      "deleteBodyAccounts": "Its categories are deleted too. Its own accounts stay, and show in Expenses again.",
+      "allTrackers": "All trackers",
+      "categories": "Categories",
+      "categoriesEmpty": "No categories yet",
+      "categoriesEmptyBody": "Entries join {{name}} when they're categorised into one of its categories."
+    },
+    "bringIn": {
+      "button": "Bring in from household",
+      "title": "Bring in a household category",
+      "category": "Household category",
+      "choose": "Choose…",
+      "categoryHint": "Utilities and categories another tracker counts in can't be brought in.",
+      "utility": "· utility",
+      "countedIn": "· counted in {{name}}",
+      "moves": "Moves {{entries}} and {{rules}} to {{name}}.",
+      "entries_one": "{{count}} entry",
+      "entries_other": "{{count}} entries",
+      "rules_one": "{{count}} rule",
+      "rules_other": "{{count}} rules",
+      "nothing": "Moves no entries or rules.",
+      "stays": "{{category}} stays in Categories, for imported months.",
+      "keep": "Keep counting it in Expenses",
+      "keepOn": {
+        "income": "This tracker's income will count under {{category}} in Expenses. It has no other income yet, so Expenses' figures don't change.",
+        "spending": "This tracker's spending will count under {{category}} in Expenses. It has no other spending yet, so Expenses' figures don't change."
+      },
+      "keepOnAll": {
+        "income": "All of this tracker's income will count under {{category}} in Expenses, not just these entries.",
+        "spending": "All of this tracker's spending will count under {{category}} in Expenses, not just these entries."
+      },
+      "keepOff": "Its entries leave Expenses' totals. {{category}} stays, empty, for you to archive.",
+      "alreadyCounted": {
+        "income": "Its income already counts under {{under}}, so these entries will count there instead of under {{category}}.",
+        "spending": "Its spending already counts under {{under}}, so these entries will count there instead of under {{category}}."
+      },
+      "submit": "Bring in",
+      "done": "Brought in {{category}}: {{entries}}, {{rules}}"
+    },
+    "accounts": {
+      "title": "Own accounts",
+      "description": "Everything on these accounts belongs to {{name}}.",
+      "none": "None. Its entries come from categorising them anywhere.",
+      "add": "Add an account",
+      "choose": "Choose…",
+      "addButton": "Add",
+      "hint": "Bank or hand-kept accounts that aren't a child's or another tracker's.",
+      "remove": "Remove",
+      "removeNamed": "Remove {{account}} from {{name}}",
+      "addTitle": "Add {{account}} to {{name}}?",
+      "becomes_one": "Its {{count}} entry becomes {{name}}'s.",
+      "becomes_other": "Its {{count}} entries become {{name}}'s.",
+      "cleared_one": "{{count}} entry categorised in Expenses or another tracker loses that category, and rules run on it again.",
+      "cleared_other": "{{count}} entries categorised in Expenses or another tracker lose that category, and rules run on them again.",
+      "leavesExpenses": "It stops showing in Expenses.",
+      "addConfirm": "Add account",
+      "added": "{{account}} added to {{name}}",
+      "open": "Open {{name}}",
+      "removeTitle": "Remove {{account}} from {{name}}?",
+      "removeKeeps": "Entries already categorised stay in {{name}}.",
+      "showAgain": "Show it in Expenses again",
+      "showAgainOn": "Its entries list in Expenses again; those with no category wait in To categorise.",
+      "removeHidden": "It stays out of Expenses. To list it there, turn on Show in Expenses in its settings on Accounts.",
+      "removed": "{{account}} removed from {{name}}",
+      "kind": {
+        "bank": "Bank",
+        "manual": "Tracked by hand"
+      }
+    },
+    "counting": {
+      "title": "In household Expenses",
+      "description": "Off: its entries stay out of Expenses' totals, like transfers.",
+      "income": "Count its income in household Expenses",
+      "spending": "Count its spending in household Expenses",
+      "under": "Under",
+      "choose": "Choose…",
+      "required": "Choose a category, or switch this off.",
+      "hint": "Changes Expenses' totals in every month. Closed months show as changed.",
+      "saved": "Saved"
+    }
   },
   "utilities": {
     "title": "Utilities",

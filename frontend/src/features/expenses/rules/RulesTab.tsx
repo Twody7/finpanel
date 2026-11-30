@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Ban, Search, Wand2 } from "lucide-react";
 import { useCategories } from "@/features/categories/useCategories";
+import { useTrackers } from "@/features/trackers/api";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { compare } from "@/shared/decimal";
@@ -11,6 +12,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { InfoTip } from "@/shared/ui/InfoTip";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import { Table } from "@/shared/ui/Table";
@@ -45,7 +47,17 @@ export function RulesTab({ month }: { month: string }) {
   const words = displayLocale(i18n.language, locale);
   const toast = useToast();
   const rules = useRules();
-  const categories = useCategories(true).data ?? [];
+  const categories = useCategories(true, { includeTrackers: true }).data ?? [];
+  const trackers = useTrackers(true).data ?? [];
+  // The tracker a rule's categories belong to: what its outcome names, and what its search
+  // answers to.
+  const trackerOf = (r: Rule) =>
+    trackers.find(
+      (tr) =>
+        tr.id ===
+        categories.find((c) => r.category_ids.includes(c.id) && c.tracker_id)
+          ?.tracker_id,
+    );
   const { update, remove } = useRuleMutations();
   const [search, setSearch] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -56,10 +68,13 @@ export function RulesTab({ month }: { month: string }) {
     const q = search.trim().toLowerCase();
     return (rules.data ?? [])
       .filter((r) =>
-        [r.pattern, r.label ?? ""].some((s) => s.toLowerCase().includes(q)),
+        [r.pattern, r.label ?? "", trackerOf(r)?.name ?? ""].some((s) =>
+          s.toLowerCase().includes(q),
+        ),
       )
       .sort(byName);
-  }, [rules.data, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- trackerOf reads these two
+  }, [rules.data, search, categories, trackers]);
 
   if (!rules.isPending && (rules.data ?? []).length === 0)
     return (
@@ -94,8 +109,12 @@ export function RulesTab({ month }: { month: string }) {
           const name = c.archived_at
             ? t("expenses.outcome.archived", { name: c.name })
             : c.name;
+          const tracker = c.tracker_id
+            ? trackers.find((tr) => tr.id === c.tracker_id)
+            : undefined;
           return (
             <Badge key={id}>
+              {tracker && `${tracker.name} › `}
               {c.emoji} {name}
             </Badge>
           );
@@ -293,7 +312,32 @@ export function RulesTab({ month }: { month: string }) {
                       {r.matched_this_year}
                     </Link>
                   ) : (
-                    <span className="tabular-nums text-text-muted">0</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="tabular-nums text-text-muted">0</span>
+                      {(() => {
+                        // A tracker's rule can work and still list nothing here: its
+                        // entries are on the tracker's accounts or in a side not counted.
+                        const tracker = trackerOf(r);
+                        return (
+                          tracker && (
+                            <InfoTip
+                              label={t("expenses.rules.trackerOnlyLabel")}
+                              tip={
+                                <Link
+                                  to="/trackers/{-$tab}"
+                                  params={{ tab: tracker.id }}
+                                  className="link"
+                                >
+                                  {t("expenses.rules.trackerOnly", {
+                                    name: tracker.name,
+                                  })}
+                                </Link>
+                              }
+                            />
+                          )
+                        );
+                      })()}
+                    </span>
                   ),
               },
               {

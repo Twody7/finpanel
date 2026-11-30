@@ -91,7 +91,7 @@ def test_the_monthly_plan_migration_round_trips_and_renames_the_page(pg_url: str
         command.upgrade(cfg, "head")
         assert _sql(
             pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
-        ) == [(["home", "plan", "expenses", "networth", "utilities"],)]
+        ) == [(["home", "plan", "expenses", "networth", "utilities", "trackers"],)]
         command.downgrade(cfg, "0004")
         assert _sql(
             pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"

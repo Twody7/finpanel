@@ -13,6 +13,7 @@ import {
   Bell,
   Eye,
   EyeOff,
+  Layers,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -22,6 +23,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useChildren } from "@/features/children/api";
+import {
+  readLastTracker,
+  trackerHref,
+  useTrackers,
+} from "@/features/trackers/api";
 import { DEFAULT_PAGES, PAGES, PAGE_ICONS, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
@@ -52,8 +58,14 @@ const CLOSE_DELAY_MS = 250;
 // background" rule, chosen by the product owner: the filled tile is a shape that marks the
 // current page on its own, and a blue row around it was one accent too many. Hover keeps a
 // grey row fill and no tile, so it never reads as selected.
+// shrink-0: in the nav's scrolling column, items keep their height and the column scrolls
+// (an overflow-hidden flex item has no floor, so many trackers squashed the page links).
 const NAV_ITEM =
-  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
+  "group flex h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
+// A tracker's name under the Trackers item: text only, under the parent's label (6px item
+// padding + 28px tile + 12px gap = 46px).
+const SUB_ITEM =
+  "group relative flex h-8 items-center overflow-hidden whitespace-nowrap rounded-md pl-[46px] pr-2 text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [@media(pointer:coarse)]:h-10";
 const NAV_TILE =
   "grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition-colors group-[.active]:bg-brand-bars";
 const NAV_ICON =
@@ -83,7 +95,18 @@ export function Layout({ children }: { children: ReactNode }) {
     "navigation.enabled_pages",
     DEFAULT_PAGES,
   );
-  const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
+  // Trackers shows only once one exists; its list is read only while the page is on.
+  const trackersOn = enabledPages.includes("trackers");
+  const activeTrackers = (
+    useTrackers(false, { enabled: trackersOn }).data ?? []
+  )
+    .filter((tr) => !tr.archived_at)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const visiblePages = PAGES.filter(
+    (p) =>
+      enabledPages.includes(p.key) &&
+      (p.key !== "trackers" || activeTrackers.length > 0),
+  );
   // "Child" for exactly one child; "Children" for none, several, or while it loads.
   const childCount = useChildren({
     enabled: enabledPages.includes("children"),
@@ -99,6 +122,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
+  const drawerId = useId();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMenuOpen(false), [pathname]);
 
@@ -213,6 +237,64 @@ export function Layout({ children }: { children: ReactNode }) {
   const onRailBlur = (e: FocusEvent<HTMLElement>) => {
     const next = e.relatedTarget as Node | null;
     if (!next || !e.currentTarget.contains(next)) setFocused(false);
+  };
+
+  const trackerNav = () => {
+    const to = trackerHref(activeTrackers, readLastTracker());
+    if (!to) return null;
+    const labelId = `${drawerId}-trackers`;
+    const onTrackerPage = pathname.startsWith("/trackers/");
+    return (
+      <div key="trackers" className="flex shrink-0 flex-col">
+        <Link
+          to="/trackers/{-$tab}"
+          params={{ tab: to.slice("/trackers/".length) }}
+          // The tile is lit on any tracker page; the current page is the name's.
+          className={`${NAV_ITEM} ${onTrackerPage ? "active" : ""}`}
+          activeProps={{ "aria-current": undefined }}
+        >
+          <span className={NAV_TILE}>
+            <Layers aria-hidden="true" className={NAV_ICON} />
+          </span>
+          <span id={labelId} className={reveal(expanded)}>
+            {t("nav.trackers")}
+          </span>
+        </Link>
+        <ul
+          aria-labelledby={labelId}
+          // Visually hidden while the rail is closed, but still in the tab order: focus
+          // landing on a name opens the rail.
+          className={`relative mt-0.5 flex flex-col gap-0.5 ${
+            desktop && !expanded ? "sr-only" : ""
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-1 left-[19.5px] w-px bg-border"
+          />
+          {activeTrackers.map((tr) => (
+            <li key={tr.id}>
+              <Link
+                to="/trackers/{-$tab}"
+                params={{ tab: tr.id }}
+                className={SUB_ITEM}
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-1.5 left-[19px] hidden w-0.5 rounded-full bg-primary group-[.active]:block"
+                />
+                <span
+                  className={`min-w-0 truncate ${reveal(expanded)}`}
+                  title={tr.name}
+                >
+                  {tr.name}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   };
 
   const navLink = (
@@ -410,14 +492,22 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <div className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
           {visiblePages.map((p) =>
-            navLink(
-              p.key,
-              p.path,
-              pageLabel(p.key, p.labelKey),
-              PAGE_ICONS[p.key],
-            ),
+            p.key === "trackers"
+              ? trackerNav()
+              : navLink(
+                  p.key,
+                  p.path,
+                  pageLabel(p.key, p.labelKey),
+                  PAGE_ICONS[p.key],
+                ),
           )}
-          <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+        </div>
+
+        {/* Pinned under the scrolling links, outside them: as the rail opens and the
+            tracker names appear, Hide amounts, Notifications and Admin stay under the
+            pointer. */}
+        <div className="shrink-0 px-3 pb-2">
+          <div className="flex flex-col gap-1 border-t border-border pt-3">
             {desktop && (
               <>
                 <RailButton

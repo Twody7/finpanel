@@ -13,6 +13,7 @@ const cats = [
     unit: null,
     sort_order: 0,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
   {
@@ -24,6 +25,7 @@ const cats = [
     unit: null,
     sort_order: 1,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
   {
@@ -35,6 +37,7 @@ const cats = [
     unit: null,
     sort_order: 2,
     archived_at: "2026-09-10T00:00:00Z",
+    tracker_id: null,
     in_use: false,
   },
 ];
@@ -257,6 +260,7 @@ const withUnit = (unit: string | null) => [
     unit: null,
     sort_order: 3,
     archived_at: null,
+    tracker_id: null,
     in_use: false,
   },
 ];
@@ -403,4 +407,30 @@ test("a unit changed elsewhere shows in the input while it is not focused", () =
   const { view, ui } = setupUnit("m3");
   view.rerender(ui(withUnit("L") as unknown as typeof cats));
   expect(screen.getByLabelText("Unit for Water")).toHaveValue("L");
+});
+
+test("the table scrolls inside its own box, which holds its sr-only headers too", () => {
+  setup();
+  const table = screen.getByRole("table");
+  const scroller = table.parentElement!;
+  expect(scroller).toHaveClass("overflow-x-auto");
+  // An sr-only header is absolutely positioned: without a positioned scroller it escapes
+  // the scroll box and widens the page itself on a phone.
+  expect(scroller).toHaveClass("relative");
+  expect(within(table).getByText("Actions")).toHaveClass("sr-only");
+});
+
+test("on a phone the names keep their width and the table scrolls in its box instead", () => {
+  setup();
+  const table = screen.getByRole("table");
+  // Tightening the cells to fit a phone cut the names to a few letters while the table
+  // still scrolled: a readable name and a scrolling table are the better trade.
+  expect(within(table).getByRole("columnheader", { name: "Name" })).toHaveClass(
+    "min-w-[10rem]",
+  );
+  for (const cell of [
+    ...within(table).getAllByRole("columnheader"),
+    ...within(table).getAllByRole("cell"),
+  ])
+    expect(cell).toHaveClass("px-3");
 });

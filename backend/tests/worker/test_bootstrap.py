@@ -195,7 +195,7 @@ def test_the_worker_entrypoint_registers_the_child_dependents() -> None:
     )
     assert result.stdout.strip().splitlines() == [
         "banking,investments",
-        "investments",
+        "investments,trackers",
         "investments",
     ]
 
@@ -304,3 +304,19 @@ def test_the_worker_entrypoint_registers_the_kraken_sync_all_targets() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
     assert result.stdout.strip() == "investments.kraken"
+
+
+def test_the_worker_entrypoint_registers_the_tracker_facts_provider() -> None:
+    """Every module reads trackers through `tracker_facts`; without the provider the worker's
+    sync hooks would see no trackers and treat tracker entries as household ones."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import tracker_facts; "
+        "register_registries(); "
+        "print(tracker_facts.provider_name())"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert result.stdout.strip() == "finpanel.modules.trackers.facts"

@@ -8,13 +8,24 @@ export type Category = components["schemas"]["CategoryOut"];
 export type CategoryIn = components["schemas"]["CategoryIn"];
 export type CategoryPatch = components["schemas"]["CategoryPatch"];
 
-export const useCategories = (includeArchived = false) =>
+/** The household's categories; with `includeTrackers`, every tracker's too (`tracker_id`). */
+export const useCategories = (
+  includeArchived = false,
+  { includeTrackers = false }: { includeTrackers?: boolean } = {},
+) =>
   useQuery({
-    queryKey: ["categories", includeArchived],
+    queryKey: includeTrackers
+      ? ["categories", includeArchived, "trackers"]
+      : ["categories", includeArchived],
     queryFn: async () =>
       unwrap(
         await api.GET("/categories", {
-          params: { query: { include_archived: includeArchived } },
+          params: {
+            query: {
+              include_archived: includeArchived,
+              ...(includeTrackers ? { include_trackers: true } : {}),
+            },
+          },
         }),
       ),
   });

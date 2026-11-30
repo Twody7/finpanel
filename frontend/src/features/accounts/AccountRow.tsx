@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronUp,
   Info,
+  Layers,
   PiggyBank,
   RefreshCw,
   Settings2,
@@ -22,6 +23,7 @@ import {
   useAccountWorth,
   useInvestmentsPageOn,
 } from "@/features/investments/api";
+import { useTrackerName } from "@/features/trackers/api";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
 import { linkSentence } from "@/shared/linkSentence";
@@ -133,6 +135,7 @@ function AccountRow({
   const syncRow = syncState(a);
   // Absent while the plan's settings load or fail: the account's dialog says why.
   const role = useAccountRoles().get(a.id)?.role;
+  const trackerName = useTrackerName(a.tracker_id);
   // Whose it is, while children are on: a child's account lives on their page.
   const children = useActiveChildren();
   const owner = a.owner_child_id
@@ -201,6 +204,14 @@ function AccountRow({
               {owner}
             </Badge>
           )}
+          {/* A tracker's account says where its entries go; "Not in Expenses" would be half
+              true once the tracker counts a side in Expenses. */}
+          {trackerName && (
+            <Badge icon={<Layers aria-hidden="true" className="h-3 w-3" />}>
+              <span className="sr-only">{t("accounts.tracker.srPrefix")}</span>
+              {trackerName}
+            </Badge>
+          )}
           {role && (
             <Badge>
               <span className="sr-only">{t("accounts.role.srPrefix")}</span>
@@ -209,9 +220,10 @@ function AccountRow({
           )}
           {/* An exchange account or a crypto wallet has no entries: Expenses never concerns
               it. */}
-          {!a.in_expenses && a.kind !== "exchange" && !isWallet(a) && (
-            <Badge>{t("accounts.notInExpenses")}</Badge>
-          )}
+          {!a.in_expenses &&
+            !a.tracker_id &&
+            a.kind !== "exchange" &&
+            !isWallet(a) && <Badge>{t("accounts.notInExpenses")}</Badge>}
         </div>
       </div>
 

@@ -50,6 +50,7 @@ test("the sections are links in a named nav, not a tab strip", async () => {
     "Accounts",
     "Monthly plan",
     "Categories",
+    "Trackers",
     "Security",
     "Backups",
     "Integrations",

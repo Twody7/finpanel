@@ -6,6 +6,7 @@ import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
 import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
+import { tracker } from "@/features/trackers/fixtures";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 import { resetRoleWrites } from "./roleWrites";
 
@@ -1337,4 +1338,75 @@ describe("a crypto wallet's settings", () => {
       "It holds coins, not money: record them on Mira's page with Buy, Sell or Edit units.",
     );
   });
+});
+
+test("a tracker's account keeps the switch off and says where to change it", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
+  server.use(
+    http.get("/api/v1/trackers", () =>
+      HttpResponse.json([tracker({ archived_at: "2026-10-01T00:00:00Z" })]),
+    ),
+  );
+  const patches: unknown[] = [];
+  server.use(
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      patches.push(await request.json());
+      return HttpResponse.json(bank);
+    }),
+  );
+  const owned = { ...bank, in_expenses: false, tracker_id: "tr-pottery" };
+  server.use(http.get("/api/v1/accounts", () => HttpResponse.json([owned])));
+  const navigate = vi.fn();
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={owned} onClose={() => {}} />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <TestProviders navigate={navigate}>{children}</TestProviders>
+    ),
+  });
+  // A role change never turns the switch on for a tracker account: no note saying it does.
+  await screen.findByRole("combobox", { name: /^role$/i });
+  expect(
+    screen.queryByText(/also sets Show in Expenses/),
+  ).not.toBeInTheDocument();
+  const toggle = screen.getByRole("switch", { name: "Show in Expenses" });
+  expect(toggle).toBeDisabled();
+  expect(toggle).not.toBeChecked();
+  await waitFor(() =>
+    expect(toggle).toHaveAccessibleDescription(
+      "Belongs to Pottery stall, so its entries show on its page.",
+    ),
+  );
+  expect(
+    screen.getByRole("link", { name: "Change in Admin → Trackers" }),
+  ).toHaveAttribute("href", "/admin/trackers?tracker=tr-pottery");
+  await user.click(toggle);
+  expect(patches).toEqual([]);
+  await user.click(
+    screen.getByRole("link", { name: "Change in Admin → Trackers" }),
+  );
+  expect(navigate).toHaveBeenCalledTimes(1);
+  const arg = (navigate.mock.calls[0] as unknown[])[0] as {
+    to: string;
+    search: () => Record<string, string>;
+  };
+  expect(arg.to).toBe("/admin/trackers");
+  expect(arg.search()).toEqual({ tracker: "tr-pottery" });
+});
+
+test("an account with no tracker has no link to Trackers", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, tracker_id: null }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  await screen.findByRole("combobox", { name: /^role$/i });
+  expect(
+    screen.getByRole("switch", { name: "Show in Expenses" }),
+  ).toBeEnabled();
+  expect(
+    screen.queryByRole("link", { name: /Trackers/ }),
+  ).not.toBeInTheDocument();
 });

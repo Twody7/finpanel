@@ -36,6 +36,7 @@ class CategoryIn(BaseModel):
     kind: Literal["expense", "income"] = "expense"
     is_utility: bool = False
     unit: str | None = None
+    tracker_id: uuid.UUID | None = None
 
     @field_validator("emoji")
     @classmethod
@@ -76,6 +77,7 @@ class CategoryOut(BaseModel):
     unit: str | None
     sort_order: int
     archived_at: datetime | None
+    tracker_id: uuid.UUID | None
     # Something (a transaction, a rule, an imported total) points at it: archive, not delete.
     in_use: bool = False
 

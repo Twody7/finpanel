@@ -342,3 +342,143 @@ test("the menu leaves Net worth out once it is switched off", async () => {
     ).not.toBeInTheDocument(),
   );
 });
+
+describe("Trackers in the menu", () => {
+  const tracker = (
+    id: string,
+    name: string,
+    sort_order: number,
+    extra = {},
+  ) => ({
+    id,
+    name,
+    kind: "both",
+    income_counted_in: null,
+    spending_counted_in: null,
+    sort_order,
+    archived_at: null,
+    category_count: 0,
+    account_ids: [],
+    in_use: false,
+    ...extra,
+  });
+  const listed = [
+    tracker("t2", "Cabin build", 2),
+    tracker("t1", "Pottery stall", 1),
+    tracker("t3", "Old stall", 0, { archived_at: "2026-01-01T00:00:00Z" }),
+  ];
+
+  function showTrackers(path: string) {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <TestProviders>
+          <Layout>
+            <p>content</p>
+          </Layout>
+        </TestProviders>
+      ),
+    });
+    const page = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/trackers/{-$tab}",
+    });
+    const home = createRoute({ getParentRoute: () => rootRoute, path: "/" });
+    render(
+      <RouterProvider
+        router={createRouter({
+          routeTree: rootRoute.addChildren([page, home]),
+          history: createMemoryHistory({ initialEntries: [path] }),
+        })}
+      />,
+    );
+  }
+
+  beforeEach(() => localStorage.removeItem("finpanel.lastTracker"));
+
+  test("there is no entry while no active tracker exists", async () => {
+    server.use(
+      http.get("/api/v1/trackers", () => HttpResponse.json([listed[2]])),
+    );
+    showTrackers("/");
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(screen.queryByRole("link", { name: "Trackers" })).toBeNull();
+  });
+
+  test("the active names are listed in order, the current one marked", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/trackers/t2");
+    const list = await screen.findByRole("list", { name: "Trackers" });
+    const links = within(list).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Pottery stall",
+      "Cabin build",
+    ]);
+    expect(links[1]).toHaveAttribute("aria-current", "page");
+    expect(links[0]).not.toHaveAttribute("aria-current");
+    // The parent is lit on any tracker page but is not itself the current page.
+    const parent = screen.getByRole("link", { name: "Trackers" });
+    expect(parent).toHaveClass("active");
+    expect(parent).not.toHaveAttribute("aria-current");
+  });
+
+  test("the Trackers link opens the first tracker, else the last one viewed", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    const parent = await screen.findByRole("link", { name: "Trackers" });
+    expect(parent).toHaveAttribute("href", "/trackers/t1");
+  });
+
+  test("the last-viewed tracker wins while it is active", async () => {
+    localStorage.setItem("finpanel.lastTracker", "t2");
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    expect(
+      await screen.findByRole("link", { name: "Trackers" }),
+    ).toHaveAttribute("href", "/trackers/t2");
+  });
+
+  test("an archived last-viewed tracker is ignored", async () => {
+    localStorage.setItem("finpanel.lastTracker", "t3");
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    expect(
+      await screen.findByRole("link", { name: "Trackers" }),
+    ).toHaveAttribute("href", "/trackers/t1");
+  });
+
+  test("the names stay in the DOM and reachable while the rail is closed", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    const list = await screen.findByRole("list", { name: "Trackers" });
+    // Visually hidden, not removed: still in the tab order.
+    expect(list).toHaveClass("sr-only");
+    expect(
+      within(list).getByRole("link", { name: "Cabin build" }),
+    ).not.toHaveAttribute("tabindex", "-1");
+  });
+
+  test("on a short window the page links scroll, each at its height, and the footer stays put", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/");
+    const parent = await screen.findByRole("link", { name: "Trackers" });
+    const column = screen
+      .getByRole("link", { name: "Dashboard" })
+      .closest(".overflow-y-auto")!;
+    expect(column).toBeTruthy();
+    // A flex column's children shrink before it overflows (and an overflow-hidden link
+    // has no floor), so the page links squashed to 18px rows instead of scrolling.
+    const items = [...column.children];
+    expect(items).toContain(parent.parentElement);
+    for (const item of items) expect(item).toHaveClass("shrink-0");
+    // Hide amounts, Notifications and Admin sit outside the scrolling links, pinned at the
+    // bottom: opening the rail (sub-items appearing) never moves them from under the pointer.
+    const admin = screen.getByRole("link", { name: "Admin" });
+    expect(column).not.toContainElement(admin);
+    expect(column).not.toContainElement(
+      screen.getByRole("button", { name: "Hide amounts" }),
+    );
+    const footer = admin.closest(".shrink-0:not(a)")!;
+    expect(footer.parentElement).toBe(column.parentElement);
+    expect(footer.previousElementSibling).toBe(column);
+  });
+});

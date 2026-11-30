@@ -36,6 +36,7 @@ export default defineConfig({
         "networth.spec.ts",
         "investments.spec.ts",
         "utilities.spec.ts",
+        "trackers.spec.ts",
         // Restores over the shared instance: its own project below, run last by e2e.sh.
         "restore.spec.ts",
         // `make screenshots` captures, on their own demo stack (playwright.shots.config.ts).
@@ -84,6 +85,15 @@ export default defineConfig({
       name: "utilities",
       testMatch: "utilities.spec.ts",
       dependencies: ["investments"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+    // Adds a cash account, a household category and a tracker with entries to the shared
+    // instance, and turns a tracker's spending on in Expenses: it runs after every spec that
+    // asserts on accounts, Home or Expenses' figures.
+    {
+      name: "trackers",
+      testMatch: "trackers.spec.ts",
+      dependencies: ["utilities"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
     // The fresh-install restore: ./scripts/e2e.sh runs it on its own (`--project restore`),

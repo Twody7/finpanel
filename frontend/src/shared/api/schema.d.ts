@@ -2405,6 +2405,226 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/trackers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List */
+    get: operations["list__api_v1_trackers_get"];
+    put?: never;
+    /** Create */
+    post: operations["create_api_v1_trackers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Order */
+    put: operations["order_api_v1_trackers_order_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete
+     * @description Delete a tracker and its categories when nothing uses them (409: archive it instead).
+     *     Its own accounts are freed first, shown in Expenses again unless `show_in_expenses=false`.
+     */
+    delete: operations["delete_api_v1_trackers__tracker_id__delete"];
+    options?: never;
+    head?: never;
+    /** Patch */
+    patch: operations["patch_api_v1_trackers__tracker_id__patch"];
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Archive */
+    post: operations["archive_api_v1_trackers__tracker_id__archive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore */
+    post: operations["restore_api_v1_trackers__tracker_id__restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add Category */
+    post: operations["add_category_api_v1_trackers__tracker_id__categories_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/accounts/{account_id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Preview Account
+     * @description What giving the account to this tracker would clear: entries in other categories.
+     */
+    get: operations["preview_account_api_v1_trackers__tracker_id__accounts__account_id__preview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add Account */
+    post: operations["add_account_api_v1_trackers__tracker_id__accounts_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/accounts/{account_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove Account */
+    delete: operations["remove_account_api_v1_trackers__tracker_id__accounts__account_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/figures": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tracker Figures
+     * @description A tracker's totals and chart series for All time or a counts-in year. An archived
+     *     tracker still answers.
+     */
+    get: operations["tracker_figures_api_v1_trackers__tracker_id__figures_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/bring-in/{category_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Preview Bring In
+     * @description How many entries and rules bringing a household category into the tracker would move.
+     */
+    get: operations["preview_bring_in_api_v1_trackers__tracker_id__bring_in__category_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/trackers/{tracker_id}/bring-in": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bring In */
+    post: operations["bring_in_api_v1_trackers__tracker_id__bring_in_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2450,6 +2670,8 @@ export interface components {
       manual_kind: string | null;
       /** In Expenses */
       in_expenses: boolean;
+      /** Tracker Id */
+      tracker_id?: string | null;
       /** Owner Child Id */
       owner_child_id: string | null;
       /** Sync Interval Hours */
@@ -2482,6 +2704,11 @@ export interface components {
       history_days?: number | null;
       /** Owner Child Id */
       owner_child_id?: string | null;
+    };
+    /** AccountPreviewOut */
+    AccountPreviewOut: {
+      /** To Clear */
+      to_clear: number;
     };
     /** AccountSyncRunOut */
     AccountSyncRunOut: {
@@ -2859,6 +3086,26 @@ export interface components {
       /** Remainder */
       remainder: string;
     };
+    /** BringInIn */
+    BringInIn: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /**
+       * Keep Counting
+       * @default true
+       */
+      keep_counting: boolean;
+    };
+    /** BringInPreviewOut */
+    BringInPreviewOut: {
+      /** Entries */
+      entries: number;
+      /** Rules */
+      rules: number;
+    };
     /**
      * BrokerImportCashIn
      * @description The statement's cash, to set as the account's balance. Its currency must be the
@@ -3160,6 +3407,8 @@ export interface components {
       is_utility: boolean;
       /** Unit */
       unit?: string | null;
+      /** Tracker Id */
+      tracker_id?: string | null;
     };
     /** CategoryOut */
     CategoryOut: {
@@ -3182,6 +3431,8 @@ export interface components {
       sort_order: number;
       /** Archived At */
       archived_at: string | null;
+      /** Tracker Id */
+      tracker_id: string | null;
       /**
        * In Use
        * @default false
@@ -3807,6 +4058,15 @@ export interface components {
       /** Planned Amount */
       planned_amount: string | null;
     };
+    /** FigureSlot */
+    FigureSlot: {
+      /** Slot */
+      slot: string;
+      /** Money In */
+      money_in: string;
+      /** Money Out */
+      money_out: string;
+    };
     /** GdriveStatusOut */
     GdriveStatusOut: {
       /** Configured */
@@ -4413,6 +4673,8 @@ export interface components {
       description: string;
       /** Category Id */
       category_id?: string | null;
+      /** Tracker Id */
+      tracker_id?: string | null;
     };
     /**
      * ManualEntryPatch
@@ -5642,6 +5904,124 @@ export interface components {
       /** Code */
       code: string;
     };
+    /** TrackerAccountIn */
+    TrackerAccountIn: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+    };
+    /**
+     * TrackerCategoryIn
+     * @description A category added to a tracker: the tracker is the one in the path.
+     */
+    TrackerCategoryIn: {
+      /** Name */
+      name: string;
+      /** Emoji */
+      emoji: string;
+      /**
+       * Kind
+       * @default expense
+       * @enum {string}
+       */
+      kind: "expense" | "income";
+      /**
+       * Is Utility
+       * @default false
+       */
+      is_utility: boolean;
+      /** Unit */
+      unit?: string | null;
+      /** Tracker Id */
+      tracker_id?: null;
+    };
+    /** TrackerFiguresOut */
+    TrackerFiguresOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "in" | "out" | "both";
+      /** Period */
+      period: string;
+      /** Years */
+      years: number[];
+      /** First Month */
+      first_month: string | null;
+      /**
+       * Granularity
+       * @enum {string}
+       */
+      granularity: "month" | "year";
+      /** Earned */
+      earned?: string | null;
+      /** Spent */
+      spent?: string | null;
+      /** Money In */
+      money_in?: string | null;
+      /** Money Out */
+      money_out?: string | null;
+      /** Result */
+      result?: string | null;
+      /** Series */
+      series: components["schemas"]["FigureSlot"][];
+      /** Pending Total */
+      pending_total: string;
+      /** Other Currency */
+      other_currency: number;
+    };
+    /** TrackerIn */
+    TrackerIn: {
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "in" | "out" | "both";
+    };
+    /** TrackerOut */
+    TrackerOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "in" | "out" | "both";
+      /** Income Counted In */
+      income_counted_in: string | null;
+      /** Spending Counted In */
+      spending_counted_in: string | null;
+      /** Sort Order */
+      sort_order: number;
+      /** Archived At */
+      archived_at: string | null;
+      /** Category Count */
+      category_count: number;
+      /** Account Ids */
+      account_ids: string[];
+      /** In Use */
+      in_use: boolean;
+    };
+    /** TrackerPatch */
+    TrackerPatch: {
+      /** Name */
+      name?: string | null;
+      /** Kind */
+      kind?: ("in" | "out" | "both") | null;
+      /** Income Counted In */
+      income_counted_in?: string | null;
+      /** Spending Counted In */
+      spending_counted_in?: string | null;
+    };
     /** TransactionOut */
     TransactionOut: {
       /**
@@ -5682,6 +6062,8 @@ export interface components {
       classification: ("categorised" | "transfer" | "excluded") | null;
       /** Category Id */
       category_id: string | null;
+      /** Tracker Id */
+      tracker_id?: string | null;
       /** Triage Source */
       triage_source: ("manual" | "rule" | "transfer_match" | "plan") | null;
       rule: components["schemas"]["RuleRefOut"] | null;
@@ -6891,6 +7273,7 @@ export interface operations {
     parameters: {
       query?: {
         include_archived?: boolean;
+        include_trackers?: boolean;
       };
       header?: never;
       path?: never;
@@ -6973,7 +7356,9 @@ export interface operations {
   };
   order_api_v1_categories_order_put: {
     parameters: {
-      query?: never;
+      query?: {
+        tracker_id?: string | null;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -8166,6 +8551,8 @@ export interface operations {
         cursor?: string | null;
         limit?: number;
         order?: "asc" | "desc";
+        tracker_id?: string | null;
+        period?: string | null;
       };
       header?: never;
       path?: never;
@@ -10633,6 +11020,463 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["UtilityImportOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list__api_v1_trackers_get: {
+    parameters: {
+      query?: {
+        include_archived?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_api_v1_trackers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrackerIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  order_api_v1_trackers_order_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OrderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_api_v1_trackers__tracker_id__delete: {
+    parameters: {
+      query?: {
+        show_in_expenses?: boolean;
+      };
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_api_v1_trackers__tracker_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrackerPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  archive_api_v1_trackers__tracker_id__archive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_api_v1_trackers__tracker_id__restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_category_api_v1_trackers__tracker_id__categories_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrackerCategoryIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CategoryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_account_api_v1_trackers__tracker_id__accounts__account_id__preview_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_account_api_v1_trackers__tracker_id__accounts_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrackerAccountIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_account_api_v1_trackers__tracker_id__accounts__account_id__delete: {
+    parameters: {
+      query?: {
+        show_in_expenses?: boolean;
+      };
+      header?: never;
+      path: {
+        tracker_id: string;
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  tracker_figures_api_v1_trackers__tracker_id__figures_get: {
+    parameters: {
+      query?: {
+        period?: string;
+      };
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrackerFiguresOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_bring_in_api_v1_trackers__tracker_id__bring_in__category_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+        category_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BringInPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  bring_in_api_v1_trackers__tracker_id__bring_in_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tracker_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BringInIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CategoryOut"];
         };
       };
       /** @description Validation Error */

@@ -19,6 +19,10 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     unit: Mapped[str | None] = mapped_column(String(16))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The tracker a category belongs to; None is the household's own (Expenses') category.
+    tracker_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tracker.id", ondelete="RESTRICT")
+    )
 
 
 # Declared after the class body so `Category.name` resolves to the mapped column (a
@@ -27,6 +31,8 @@ class Category(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 Index(
     "category_household_name_uq",
     Category.household_id,
+    Category.tracker_id,
     func.lower(Category.name),
     unique=True,
+    postgresql_nulls_not_distinct=True,
 )

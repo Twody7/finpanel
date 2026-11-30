@@ -7,21 +7,65 @@ import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { displayLocale } from "@/shared/format";
 import { Tooltip } from "@/shared/ui/Tooltip";
+import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
+import { trackerFacts } from "./trackerRows";
 import { ruleName } from "../rules/ruleName";
+
+/**
+ * A tracker's name before its category, in a chip that is a flex row. It sizes to its text
+ * and gives way first, only once the chip runs out of room (a percentage cap of a chip that
+ * sizes itself always cut it); then the category's name truncates too. Its "›" never goes,
+ * so a cut name still reads as a tracker's. A name of a few letters doesn't shrink at all.
+ */
+export function TrackerPrefix({
+  name,
+  title,
+}: {
+  name: string;
+  title?: string;
+}) {
+  return (
+    <>
+      <span
+        className={`truncate ${name.length > 3 ? "min-w-[1.5rem] shrink-[1000]" : "shrink-0"}`}
+        title={title}
+      >
+        {name}
+      </span>
+      {/* The flex gap stands for the space before it; the space is for the words. */}
+      <span className="-ml-0.5 shrink-0">{" ›"}</span>
+    </>
+  );
+}
 
 /**
  * A neutral chip for an outcome. Every outcome looks alike on purpose (Brand Kit: category
  * chips are neutral); the emoji or icon and the words tell them apart, never a colour. The
- * name truncates inside the chip, so a long one never pushes the row wider.
+ * name truncates inside the chip, so a long one never pushes the row wider; in a flex line
+ * the chip itself shrinks (`min-w-0`) rather than being cut whole.
  */
-function Chip({ mark, children }: { mark: ReactNode; children: ReactNode }) {
+function Chip({
+  mark,
+  prefix,
+  title,
+  children,
+}: {
+  mark: ReactNode;
+  prefix?: string;
+  title?: string;
+  children: ReactNode;
+}) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-surface-subtle px-2 py-0.5 align-middle text-text ring-1 ring-inset ring-border">
-      <span aria-hidden="true" className="emoji items-center">
+    <span
+      title={title}
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded bg-surface-subtle px-2 py-0.5 align-middle text-text ring-1 ring-inset ring-border"
+    >
+      {prefix && <TrackerPrefix name={prefix} />}
+      <span aria-hidden="true" className="emoji shrink-0 items-center">
         {mark}
       </span>
-      <span className="truncate">{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }
@@ -33,39 +77,64 @@ function Chip({ mark, children }: { mark: ReactNode; children: ReactNode }) {
 export function useOutcomeParts(
   row: Txn,
   categories: Category[],
-): { mark: ReactNode; text: string } | null {
+  /** Given, a tracker's category is read with its tracker's name in front; a tracker's own
+   *  page leaves it out (the page is the tracker). */
+  trackers?: Tracker[],
+): {
+  mark: ReactNode;
+  text: string;
+  /** The tracker's name, shown before the category. */
+  prefix?: string;
+  /** The whole outcome in words, for a chip that truncates. */
+  title: string;
+} | null {
   const { t, i18n } = useTranslation();
   const locale = displayLocale(i18n.language, useLocale());
   const transferMark = <ArrowLeftRight className="h-3.5 w-3.5" />;
   if (row.classification === "transfer") {
     if (!row.transfer_peer)
-      return { mark: transferMark, text: t("expenses.outcome.transfer") };
+      return {
+        mark: transferMark,
+        text: t("expenses.outcome.transfer"),
+        title: t("expenses.outcome.transfer"),
+      };
     const date = new Intl.DateTimeFormat(locale, {
       day: "numeric",
       month: "short",
       timeZone: "UTC",
     }).format(new Date(`${row.transfer_peer.effective_date}T00:00:00Z`));
-    return {
-      mark: transferMark,
-      text: t("expenses.outcome.transferTo", {
-        from: row.account_name,
-        to: row.transfer_peer.account_name,
-        date,
-      }),
-    };
+    const text = t("expenses.outcome.transferTo", {
+      from: row.account_name,
+      to: row.transfer_peer.account_name,
+      date,
+    });
+    return { mark: transferMark, text, title: text };
   }
   if (row.classification === "excluded")
     return {
       mark: <Ban className="h-3.5 w-3.5" />,
       text: t("expenses.outcome.excluded"),
+      title: t("expenses.outcome.excluded"),
     };
   const cat = categories.find((c) => c.id === row.category_id);
   if (!cat) return null;
+  const text = cat.archived_at
+    ? t("expenses.outcome.archived", { name: cat.name })
+    : cat.name;
+  const tracker = cat.tracker_id
+    ? trackers?.find((tr) => tr.id === cat.tracker_id)
+    : undefined;
+  if (!tracker) return { mark: cat.emoji, text, title: text };
+  const under = trackerFacts(row, categories, trackers ?? []).countsUnder;
   return {
     mark: cat.emoji,
-    text: cat.archived_at
-      ? t("expenses.outcome.archived", { name: cat.name })
-      : cat.name,
+    text,
+    prefix: tracker.name,
+    title:
+      `${tracker.name} › ${text}` +
+      (under
+        ? ` · ${t("expenses.outcome.countsUnder", { category: `${under.emoji} ${under.name}` })}`
+        : ""),
   };
 }
 
@@ -73,13 +142,19 @@ export function useOutcomeParts(
 export function OutcomeLabel({
   row,
   categories,
+  trackers,
 }: {
   row: Txn;
   categories: Category[];
+  trackers?: Tracker[];
 }) {
-  const parts = useOutcomeParts(row, categories);
+  const parts = useOutcomeParts(row, categories, trackers);
   if (!parts) return null;
-  return <Chip mark={parts.mark}>{parts.text}</Chip>;
+  return (
+    <Chip mark={parts.mark} prefix={parts.prefix} title={parts.title}>
+      {parts.text}
+    </Chip>
+  );
 }
 
 export type SetBy = { description: string; tooltip: string; cell: string };

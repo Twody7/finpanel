@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.core.registry import TrackerFacts, tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
@@ -79,6 +80,13 @@ def snapshot_out(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
 
 
+def _tracker_of(facts: TrackerFacts, row: tx.TxRow) -> uuid.UUID | None:
+    """The tracker an entry counts in: its category's, else its account's."""
+    if row.category_id is not None and row.category_id in facts.category_tracker:
+        return facts.category_tracker[row.category_id]
+    return facts.account_tracker.get(row.account_id)
+
+
 async def _items(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -90,6 +98,7 @@ async def _items(
     peer_ids = [r.transfer_peer_id for r in rows if r.transfer_peer_id]
     peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
     possible = await transfers.possible_transfers(session, household_id, rows)
+    facts = await tracker_facts.get(session, household_id)
     items = []
     for r in rows:
         rule = rule_by_id.get(r.rule_id) if r.rule_id else None
@@ -117,6 +126,7 @@ async def _items(
                     Literal["categorised", "transfer", "excluded"] | None, r.classification
                 ),
                 category_id=r.category_id,
+                tracker_id=_tracker_of(facts, r),
                 triage_source=cast(
                     Literal["manual", "rule", "transfer_match", "plan"] | None, r.triage_source
                 ),
@@ -166,10 +176,23 @@ async def transaction_page(
     order: Order = "desc",
     year: int | None = None,
     include_booked_elsewhere: bool = True,
+    tracker_id: uuid.UUID | None = None,
+    period: str | None = None,
 ) -> TransactionPageOut:
     if month is not None and year is not None:
         raise BadRequest("Give a month or a year, not both")
     first = month_bounds(month)[0] if month else None
+    tracker_year: int | None = None
+    if tracker_id is None:
+        if period is not None:
+            raise Unprocessable("A period belongs to a tracker's list")
+    else:
+        if month is not None or year is not None or view != "all" or rule_id is not None:
+            raise Unprocessable("A tracker's list takes a period, not a month, year, view or rule")
+        if tracker_id not in (await tracker_facts.get(session, household_id)).kinds:
+            raise NotFound("Tracker not found")
+        if period not in (None, "all"):
+            tracker_year = int(period)
     f = tx.TxFilter(
         household_id,
         None,
@@ -182,6 +205,8 @@ async def transaction_page(
         month=first,
         include_booked_elsewhere=include_booked_elsewhere,
         year=year,
+        tracker_id=tracker_id,
+        reporting_year=tracker_year,
     )
     older = newer = None
     if cursor:
@@ -217,7 +242,7 @@ async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | No
 
 
 async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
-    for c in await categories.list_categories(session, include_archived=True):
+    for c in await categories.list_categories(session, include_archived=True, trackers="all"):
         if c.id == category_id:
             if c.archived_at is not None:
                 raise Conflict(f"'{c.name}' is archived; restore it to use it")
@@ -225,11 +250,27 @@ async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None
     raise NotFound("Category not found")
 
 
+async def check_allowed(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    category_id: uuid.UUID,
+    account_ids: Sequence[uuid.UUID],
+) -> None:
+    """A tracker's own account takes only its tracker's categories (and they only its own)."""
+    facts = await tracker_facts.get(session, household_id)
+    if any(not facts.allows(category_id, a) for a in set(account_ids)):
+        raise Conflict("This account belongs to a tracker: use one of its categories")
+
+
 async def _write(
     session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
         await usable_category(session, outcome.category_id)
+        rows = await tx.rows_by_ids(session, household_id, ids)
+        await check_allowed(
+            session, household_id, outcome.category_id, [r.account_id for r in rows]
+        )
         snaps = await tx.set_outcome(
             session,
             household_id,
@@ -305,9 +346,24 @@ async def clear(
 
 
 async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreIn) -> None:
-    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    known = {
+        c.id
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     if any(s.category_id is not None and s.category_id not in known for s in body.previous):
         raise NotFound("Category not found")
+    # An undo puts back what was there, never a household category onto a tracker's own
+    # account (or the other way round): the account may have changed hands since.
+    facts = await tracker_facts.get(session, household_id)
+    if not facts.empty:
+        accounts = {
+            r.id: r.account_id
+            for r in await tx.rows_by_ids(session, household_id, [s.id for s in body.previous])
+        }
+        for s in body.previous:
+            if s.category_id is not None and s.id in accounts:
+                if not facts.allows(s.category_id, accounts[s.id]):
+                    raise Conflict("This account belongs to a tracker: use one of its categories")
     valid_rules = set(await rules.rule_map(session, household_id))
     await tx.restore(
         session,
@@ -411,7 +467,10 @@ async def recurring_expectations(
     if not found:
         return []
     currency = (await household_service.require_household(session)).base_currency
-    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    kinds = {
+        c.id: c.kind
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     ids = [r.id for r in found]
     history = await tx.rule_month_totals(
         session,

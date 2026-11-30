@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -12,6 +13,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, Search, Zap } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
+import { groupedOptions } from "@/features/trackers/grouping";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Button, buttonClass } from "@/shared/ui/Button";
@@ -59,14 +61,36 @@ import { useManualEntries } from "./useManualEntries";
 import { remPx, useElementWidth } from "@/shared/useElementWidth";
 import { useContentAtLeast } from "@/shared/contentWidth";
 import { amountTone } from "./OutcomeTag";
+import { useAllTrackers } from "./trackerRows";
 import {
   monthChangeDrops,
   useTriageActions,
   type RuleAction,
 } from "./useTriageActions";
 
+/**
+ * A tracker's page (UX §2.6, owner choice 5): the tracker's entries for a period instead of a
+ * month's, with no views and nothing to work through. An entry on its own accounts takes its
+ * categories only; one from another account may also move to a household category (UX
+ * §2.6.3). Transfers, exclusions and pending entries step back, bills are never linked here,
+ * and Add transaction adds to it.
+ */
+export type TrackerScope = {
+  id: string;
+  name: string;
+  /** "all" or a counts-in year. */
+  period: "all" | number;
+  kind: "in" | "out" | "both";
+  ownAccountIds: string[];
+  /** Switches the page to another year (an entry added there: its toast's Show). */
+  onShowYear: (year: number) => void;
+};
+
 type Props = {
-  /** The month the page is on. In rule mode, the month its Back returns to. */
+  /**
+   * The month the page is on. In rule mode, the month its Back returns to; on a tracker's
+   * page, this month (the dialogs that need one start from it).
+   */
   month: string;
   view: ExpensesView;
   /**
@@ -85,6 +109,7 @@ type Props = {
   focusEntry?: string;
   /** Called once that focus has been placed (or the entry wasn't in the list). */
   onEntryFocused?: () => void;
+  tracker?: TrackerScope;
 };
 
 /** The outcome a sorted row currently has, in the shape the Remember dialog starts from. */
@@ -97,6 +122,9 @@ function rowOutcome(row: Txn): Outcome | null {
 }
 
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
+
+/** A stable empty list: a tracker's page starts with no accounts seen. */
+const NO_ACCOUNTS: { id: string; display_name: string }[] = [];
 
 // TH without its padding, for the columns whose padding lines the header up with a control
 // (the checkbox, the picker, the menu button) rather than with plain text.
@@ -138,6 +166,25 @@ export const ONE_ROW = {
     px0: "[@container(min-width:95rem)]:px-0",
     searchMin: "[@container(min-width:95rem)]:min-w-[11.5rem]",
   },
+  // A tracker's page has no views (derived, not measured: UX §2.6.1 ⚠): pl-4 16 + search
+  // 184 + pr-3 12 = 212px in the left cell, plus the 556px of Amount to actions = 768px,
+  // so 48rem; the account filter adds gap 12 + 176 = 956px, so 60rem.
+  48: {
+    flex: "[@container(min-width:48rem)]:flex",
+    block: "[@container(min-width:48rem)]:block",
+    contents: "[@container(min-width:48rem)]:contents",
+    hidden: "[@container(min-width:48rem)]:hidden",
+    px0: "[@container(min-width:48rem)]:px-0",
+    searchMin: "[@container(min-width:48rem)]:min-w-[11.5rem]",
+  },
+  60: {
+    flex: "[@container(min-width:60rem)]:flex",
+    block: "[@container(min-width:60rem)]:block",
+    contents: "[@container(min-width:60rem)]:contents",
+    hidden: "[@container(min-width:60rem)]:hidden",
+    px0: "[@container(min-width:60rem)]:px-0",
+    searchMin: "[@container(min-width:60rem)]:min-w-[11.5rem]",
+  },
 } as const;
 
 export function TriageTable({
@@ -149,24 +196,38 @@ export function TriageTable({
   onViewChange,
   category,
   onCategoryChange,
-  accounts,
+  accounts: accountsProp,
   focusEntry,
   onEntryFocused,
+  tracker,
 }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const qc = useQueryClient();
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
-  // What the list shows the month for; nothing in rule mode, which spans a year.
-  const listMonth = ruleMode ? undefined : month;
-  const summaryQuery = useSummary(month, !ruleMode);
+  // What the list shows the month for; nothing in rule mode, which spans a year, nor on a
+  // tracker's page, which spans a period.
+  const listMonth = ruleMode || tracker ? undefined : month;
+  // Neither has the month's views, counts or totals.
+  const monthly = !ruleMode && !tracker;
+  const summaryQuery = useSummary(month, monthly);
+  // A tracker's page lists the accounts its entries came from, as they show up: the filter
+  // and the rows' account appear once there are two.
+  const [seenAccounts, setSeenAccounts] = useState(NO_ACCOUNTS);
+  const accounts = tracker ? seenAccounts : accountsProp;
   // The table's fixed columns need ~550px with the page's padding round them. The page
   // column decides, not the window: the sidebar and a docked guide panel take from it.
   // 49rem is the narrowest column the old 1024px viewport rule gave it (sidebar pinned);
   // narrower columns, tablets included, get the touch list.
   const wide = useContentAtLeast(49, "(min-width: 1024px)");
-  const oneRowAt = accounts.length > 1 ? 95 : 83;
+  const oneRowAt = tracker
+    ? accounts.length > 1
+      ? 60
+      : 48
+    : accounts.length > 1
+      ? 95
+      : 83;
   const one = ONE_ROW[oneRowAt];
   // The same threshold, measured: Add transaction's place in the DOM follows its place on
   // screen, so the tab order is the reading order in both layouts.
@@ -178,14 +239,56 @@ export function TriageTable({
   const [adding, setAdding] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const categoryData = useCategories(true).data;
-  const categories = useMemo(() => categoryData ?? [], [categoryData]);
+  const trackerId = tracker?.id;
+  const categoryData = useCategories(true, { includeTrackers: true }).data;
+  const trackerList = useAllTrackers();
+  // Named on the rows only in Expenses: a tracker's page is the tracker.
+  const rowTrackers = trackerId ? undefined : trackerList;
+  // On a tracker's page, the household's categories and this tracker's (never another
+  // tracker's): what the rows' chips name and what an entry from a shared account may be
+  // moved to (UX §2.6.3). Expenses: the household's alone, as the API lists them.
+  const categories = useMemo(
+    () =>
+      (categoryData ?? []).filter(
+        (c) => !trackerId || !c.tracker_id || c.tracker_id === trackerId,
+      ),
+    [categoryData, trackerId],
+  );
+  // The tracker's own categories: the filter, the bulk bar and Add transaction offer
+  // nothing else, and neither does the picker on an entry from its own accounts.
+  const scopeCategories = useMemo(
+    () =>
+      trackerId
+        ? categories.filter((c) => c.tracker_id === trackerId)
+        : categories,
+    [categories, trackerId],
+  );
+  const ownAccountIds = tracker?.ownAccountIds;
+  // An entry on a tracker's own account takes that tracker's categories and nothing of the
+  // household's (the API refuses anything else); any other entry, the household's and every
+  // tracker's (a tracker's page: this one's).
+  const pickFrom = useCallback(
+    (row: Txn) => {
+      if (trackerId)
+        return ownAccountIds?.includes(row.account_id)
+          ? scopeCategories
+          : categories;
+      const own = trackerList.find((tr) =>
+        tr.account_ids.includes(row.account_id),
+      );
+      return own
+        ? categories.filter((c) => c.tracker_id === own.id)
+        : categories;
+    },
+    [trackerId, ownAccountIds, scopeCategories, categories, trackerList],
+  );
   const [categoryId, setCategoryId] = useState(category);
   // A link or Back to another category is a new filter; the person's own pick comes back
   // through here as the same value.
   useEffect(() => setCategoryId(category), [category]);
   const [accountId, setAccountId] = useState<string>();
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState<string>();
   const [grid, setGrid] = useState<GridState>(initialGrid);
@@ -204,7 +307,13 @@ export function TriageTable({
   const rules = useRules().data;
   const bills = usePlannedBills().data;
   const [linkRow, setLinkRow] = useState<Txn>();
-  const linkable = (row: Txn) => canLinkBill(row, bills, rules);
+  // Never on a tracker's page, nor on a tracker's own account in Expenses: linking puts the
+  // bill's household category on the entry, which takes it off the tracker (and is refused
+  // on its own account).
+  const linkable = (row: Txn) =>
+    !tracker &&
+    !trackerList.some((tr) => tr.account_ids.includes(row.account_id)) &&
+    canLinkBill(row, bills, rules);
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -224,6 +333,8 @@ export function TriageTable({
     accountId,
     ruleMode?.rule.id,
     ruleMode?.year,
+    tracker?.id,
+    tracker?.period,
     q,
     oldestFirst,
   ]);
@@ -242,22 +353,33 @@ export function TriageTable({
     }));
   };
 
-  const params: TxnParams = {
-    month: listMonth,
-    year: ruleMode?.year,
-    view,
-    categoryId,
-    // A category's list is what its month total sums: not the greyed rows counted elsewhere.
-    countingOnly: !!categoryId,
-    accountId,
-    ruleId: ruleMode?.rule.id,
-    q,
-    cursor,
-    order: oldestFirst ? "asc" : undefined,
-  };
+  const params: TxnParams = tracker
+    ? {
+        trackerId: tracker.id,
+        period: String(tracker.period),
+        categoryId,
+        accountId,
+        q,
+        cursor,
+        order: oldestFirst ? "asc" : undefined,
+      }
+    : {
+        month: listMonth,
+        year: ruleMode?.year,
+        view,
+        categoryId,
+        // A category's list is what its month total sums: not the greyed rows counted
+        // elsewhere.
+        countingOnly: !!categoryId,
+        accountId,
+        ruleId: ruleMode?.rule.id,
+        q,
+        cursor,
+        order: oldestFirst ? "asc" : undefined,
+      };
   const list = useTransactions(params);
   // The month's view counts; rule mode lists a year and shows neither views nor "left".
-  const countsQuery = useCounts(month, !ruleMode);
+  const countsQuery = useCounts(month, monthly);
   const labelFor = (outcome: Outcome | null, count: number, done: Txn[]) => {
     if (outcome === null) return t("expenses.undo.cleared");
     const name = outcomeName(outcome);
@@ -294,6 +416,19 @@ export function TriageTable({
     listMonth,
   );
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
+  useEffect(() => {
+    if (!trackerId) return;
+    setSeenAccounts((seen) => {
+      const added = rows
+        .filter(
+          (r, i) =>
+            !seen.some((a) => a.id === r.account_id) &&
+            rows.findIndex((x) => x.account_id === r.account_id) === i,
+        )
+        .map((r) => ({ id: r.account_id, display_name: r.account_name }));
+      return added.length ? [...seen, ...added] : seen;
+    });
+  }, [rows, trackerId]);
   const manual = useManualEntries(month);
   const [editingEntry, setEditingEntry] = useState<Txn>();
   // Set while a deleted entry is still in the list: once it leaves, the keys go to the row
@@ -328,8 +463,14 @@ export function TriageTable({
   const active: Txn | undefined = rows[grid.row];
   const options = useMemo(() => {
     if (!active) return [];
-    return optionsForRow({ row: active, categories, locale, t });
-  }, [active, categories, locale, t]);
+    return optionsForRow({
+      row: active,
+      categories: pickFrom(active),
+      trackers: trackerList,
+      locale,
+      t,
+    });
+  }, [active, pickFrom, trackerList, locale, t]);
   const filtered = useMemo(
     () => filterOptions(options, grid.query),
     [options, grid.query],
@@ -370,20 +511,31 @@ export function TriageTable({
   // The entry just added from the empty month: the button that opened its dialog left with
   // that state, so the keys land on the new row's picker, or on the table when it isn't on
   // this page. The phone list does the same for its row (below).
-  const listed = !!list.data && !list.isPlaceholderData;
+  // An entry just added from a tracker's page, while it counts in the period shown: the list
+  // re-reads with it, then it takes focus like the empty month's.
+  const [addedEntry, setAddedEntry] = useState<string>();
+  const focusTarget = focusEntry ?? addedEntry;
+  const listed =
+    !!list.data &&
+    !list.isPlaceholderData &&
+    // Not the list from before the add, still on screen while it re-reads.
+    !(addedEntry && list.isFetching);
   const entryFocused = useRef(onEntryFocused);
-  entryFocused.current = onEntryFocused;
+  entryFocused.current = () => {
+    setAddedEntry(undefined);
+    onEntryFocused?.();
+  };
   useEffect(() => {
-    if (!focusEntry || !wide || !listed) return;
+    if (!focusTarget || !wide || !listed) return;
     entryFocused.current?.();
-    const at = rows.findIndex((r) => r.id === focusEntry);
+    const at = rows.findIndex((r) => r.id === focusTarget);
     if (at === -1) {
       (tableRef.current ?? sortedRef.current)?.focus();
       return;
     }
     setGrid((g) => ({ ...g, row: at }));
     (focusRefs.current[at] ?? tableRef.current)?.focus();
-  }, [focusEntry, wide, listed, rows]);
+  }, [focusTarget, wide, listed, rows]);
 
   // Click away from an open picker closes it.
   useEffect(() => {
@@ -409,7 +561,7 @@ export function TriageTable({
     toast.push({ kind: "error", message: errorMessage(e, t) });
   const announce = (outcome: Outcome, count: number) =>
     setAnnouncement(
-      ruleMode
+      !monthly
         ? t("expenses.announce.assignedOnly", {
             outcome: outcomeName(outcome),
           })
@@ -604,13 +756,23 @@ export function TriageTable({
   const bulkBar = (
     <BulkBar
       count={grid.selected.size}
-      categories={categories}
+      categories={scopeCategories}
+      trackers={rowTrackers}
       onAssign={(o) => void assignSelected(o)}
       onClear={clearSelection}
     />
   );
   // Over their columns on the wide table, the labels are for assistive tech only and the
   // placeholder and empty options say what is shown; the phone's disclosure keeps its labels.
+  const categoryChoices = groupedOptions(scopeCategories, rowTrackers, (c) => ({
+    value: c.id,
+    // A tracker's archived categories stay, named so, for the entries they hold.
+    label: `${c.emoji} ${
+      tracker && c.archived_at
+        ? t("expenses.outcome.archived", { name: c.name })
+        : c.name
+    }`,
+  }));
   const categoryFilter = (
     <Select
       label={t("expenses.table.filters.category")}
@@ -623,11 +785,9 @@ export function TriageTable({
       }}
       options={[
         { value: "", label: t("expenses.table.filters.allCategories") },
-        ...categories.map((c) => ({
-          value: c.id,
-          label: `${c.emoji} ${c.name}`,
-        })),
+        ...categoryChoices.options,
       ]}
+      groups={categoryChoices.groups}
       className="w-full"
     />
   );
@@ -661,6 +821,7 @@ export function TriageTable({
       className={`relative ${wide ? `min-w-0 max-w-[22rem] flex-1 ${one.searchMin}` : "w-full"}`}
     >
       <Input
+        ref={searchRef}
         label={t("expenses.table.filters.search")}
         hideLabel={wide}
         type="search"
@@ -701,7 +862,7 @@ export function TriageTable({
   // Its own counts, so the link can say how much is waiting there.
   const nextCounts = useCounts(
     nextMonth,
-    nextMonth !== undefined && !ruleMode,
+    nextMonth !== undefined && monthly,
   ).data;
   // The row that had focus is gone; keep the keyboard on the card that replaced it.
   useEffect(() => {
@@ -830,6 +991,37 @@ export function TriageTable({
       <BackToMonth month={month} size={wide ? "sm" : "touch"} />
     </div>
   );
+  // What leads the toolbar: rule mode's title and Back, Expenses' views, or (a tracker's
+  // page) nothing.
+  const heading = ruleHeading || (tracker ? null : presets);
+  // A tracker's filters that match nothing: say so, and clear them in one press.
+  const filtersEmpty =
+    !!tracker &&
+    listed &&
+    !list.isFetching &&
+    rows.length === 0 &&
+    !!(categoryId || accountId || q);
+  const clearFilters = () => {
+    setCategoryId(undefined);
+    onCategoryChange?.(undefined);
+    setAccountId(undefined);
+    setSearch("");
+    setQ("");
+    if (!wide) setFiltersOpen(true);
+    // After the filters re-render: the phone's search lives in the disclosure.
+    setTimeout(() => searchRef.current?.focus());
+  };
+  const noMatch = filtersEmpty && (
+    <EmptyState
+      variant="inline"
+      title={t("trackers.entries.filtersEmpty")}
+      action={
+        <Button variant="secondary" onClick={clearFilters}>
+          {t("trackers.entries.clearFilters")}
+        </Button>
+      }
+    />
+  );
   // No entry the rule set that year is left: every one was categorised differently since, or
   // none was ever shown (a filter narrowing to nothing keeps the toolbar, so it can be undone).
   const ruleEmpty =
@@ -890,6 +1082,15 @@ export function TriageTable({
       )}
     </div>
   );
+  const entryScope = tracker && {
+    id: tracker.id,
+    name: tracker.name,
+    kind: tracker.kind,
+    ownAccountIds: tracker.ownAccountIds,
+    categories: scopeCategories,
+    year: tracker.period === "all" ? undefined : tracker.period,
+    showYear: tracker.onShowYear,
+  };
   const dialogs = (
     <>
       <div role="status" aria-live="polite" className="sr-only">
@@ -957,13 +1158,27 @@ export function TriageTable({
         />
       )}
       {adding && (
-        <ManualEntryDialog month={month} onClose={() => setAdding(false)} />
+        <ManualEntryDialog
+          month={month}
+          tracker={entryScope}
+          onAdded={
+            tracker
+              ? (entry) => {
+                  const year = Number(entry.counts_in_month.slice(0, 4));
+                  if (tracker.period === "all" || year === tracker.period)
+                    setAddedEntry(entry.id);
+                }
+              : undefined
+          }
+          onClose={() => setAdding(false)}
+        />
       )}
       {editingEntry && (
         <ManualEntryDialog
           key={editingEntry.id}
           entry={editingEntry}
           month={month}
+          tracker={entryScope}
           onClose={() => setEditingEntry(undefined)}
         />
       )}
@@ -997,10 +1212,12 @@ export function TriageTable({
     };
     return (
       <div className={`${CARD} p-4`}>
-        {ruleHeading || presets}
+        {heading}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
         {/* Not on the views' row: the three segments already take a phone's width. */}
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div
+          className={`${heading ? "mt-3" : ""} flex items-center justify-between gap-2`}
+        >
           <Button
             variant="secondary"
             className="min-h-11"
@@ -1020,7 +1237,16 @@ export function TriageTable({
                 ? t("expenses.mobile.done")
                 : t("expenses.mobile.select")}
             </Button>
-            {!ruleMode && <AddEntryButton month={month} touch />}
+            {tracker ? (
+              <AddEntryButton
+                month={month}
+                touch
+                available
+                onOpen={() => setAdding(true)}
+              />
+            ) : (
+              !ruleMode && <AddEntryButton month={month} touch />
+            )}
           </div>
         </div>
         {/* In a row's reading order: its description, its account, then its category. */}
@@ -1039,11 +1265,17 @@ export function TriageTable({
             </div>
           </Delayed>
         )}
-        {!allSorted && (
+        {noMatch}
+        {!allSorted && !filtersEmpty && (
           <MobileList
             rows={rows}
             markDone={view === "triage"}
+            recede={tracker ? "excluded-only" : "sorted"}
+            noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
             categories={categories}
+            categoriesFor={pickFrom}
+            trackers={rowTrackers}
+            pickerTrackers={trackerList}
             showAccount={accounts.length > 1}
             onPick={(row, o) => void pick(o, false, row)}
             onRemember={(row, o) => void pick(o, true, row)}
@@ -1052,8 +1284,8 @@ export function TriageTable({
             onLinkBill={setLinkRow}
             onCountMonth={setMonthRow}
             onSearch={setSearchRow}
-            focusRow={listed ? focusEntry : undefined}
-            onRowFocused={onEntryFocused}
+            focusRow={listed ? focusTarget : undefined}
+            onRowFocused={() => entryFocused.current?.()}
             onEditEntry={setEditingEntry}
             onDeleteEntry={removeEntry}
             selectMode={selectMode}
@@ -1078,7 +1310,8 @@ export function TriageTable({
               <BulkBar
                 layout="dock"
                 count={grid.selected.size}
-                categories={categories}
+                categories={scopeCategories}
+                trackers={rowTrackers}
                 onAssign={(o) => void assignSelected(o)}
                 onClear={clearSelection}
               />
@@ -1097,6 +1330,7 @@ export function TriageTable({
     <AddEntryButton
       month={month}
       className={oneRow ? "shrink-0" : "ml-auto"}
+      available={tracker ? true : undefined}
       onOpen={() => setAdding(true)}
     />
   );
@@ -1137,7 +1371,7 @@ export function TriageTable({
                 <div
                   className={`col-span-full row-start-1 flex flex-wrap items-center gap-3 px-4 ${one.contents}`}
                 >
-                  {ruleHeading || presets}
+                  {heading}
                   {hideSorted}
                   {!oneRow && addEntry}
                 </div>
@@ -1172,7 +1406,8 @@ export function TriageTable({
         </div>
       </div>
       {sortedCard}
-      {!allSorted && (
+      {noMatch}
+      {!allSorted && !filtersEmpty && (
         <table
           ref={tableRef}
           role="grid"
@@ -1284,8 +1519,13 @@ export function TriageTable({
                 keysHint={keysHint(r)}
                 selected={grid.selected.has(r.id)}
                 done={view === "triage" && r.classification !== null}
+                recede={tracker ? "excluded-only" : "sorted"}
+                noneLabel={
+                  tracker ? t("trackers.entries.noCategory") : undefined
+                }
                 showAccount={accounts.length > 1}
                 categories={categories}
+                trackers={rowTrackers}
                 options={i === grid.row ? filtered : []}
                 open={i === grid.row && grid.open}
                 query={grid.query}
@@ -1312,7 +1552,13 @@ export function TriageTable({
                     open: !(g.open && g.row === i),
                     query: "",
                     option: landing(
-                      optionsForRow({ row: r, categories, locale, t }),
+                      optionsForRow({
+                        row: r,
+                        categories: pickFrom(r),
+                        trackers: trackerList,
+                        locale,
+                        t,
+                      }),
                       "",
                     ),
                   }))

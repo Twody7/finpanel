@@ -14,6 +14,7 @@ import {
 } from "../fixtures";
 import { renderExpenses } from "../testing";
 import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
+import { tracker } from "@/features/trackers/fixtures";
 
 // jsdom lays nothing out: the toolbar's measured width is set here, wide by default.
 const toolbarWidth = vi.hoisted(() => ({ px: 4000 }));
@@ -161,6 +162,30 @@ test("a matched transfer shows an Auto badge, reads as matched automatically, wi
     .getByRole("combobox", { name: /Category for Refund/ })
     .closest("tr") as HTMLElement;
   expect(within(refund).getByText("+€12.00")).toHaveClass("text-success");
+});
+
+test("pending money in recedes: never green", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t12",
+            description: "Market takings",
+            amount: "40.0000",
+            status: "pending",
+          }),
+          txn({ id: "t13", description: "Refund", amount: "12.0000" }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  expect(await within(grid).findByText("+€40.00")).not.toHaveClass(
+    "text-success",
+  );
+  expect(within(grid).getByText("+€12.00")).toHaveClass("text-success");
 });
 
 test("presets show counts and the rows render with their outcome", async () => {
@@ -2328,6 +2353,31 @@ describe("link to recurring bill", () => {
     expect(
       within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
     ).toBeNull();
+  });
+
+  test("is hidden on a tracker's own account, which takes no household category", async () => {
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([tracker({ account_ids: ["a-pottery"] })]),
+      ),
+    );
+    const own = txn({
+      id: "t-own",
+      description: "Kiln hire",
+      amount: "-35.0000",
+      account_id: "a-pottery",
+    });
+    const { user } = setup([own, ...rows]);
+    const menu = await menuOf(user, "Kiln hire");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    // Another account's entry still offers it.
+    const other = await menuOf(user, "Corner Grocer");
+    expect(
+      within(other).getByRole("menuitem", { name: "Link to recurring bill" }),
+    ).toBeInTheDocument();
   });
 
   test("is hidden when the entry's rule is already a recurring bill", async () => {

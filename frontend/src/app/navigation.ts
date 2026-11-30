@@ -2,6 +2,7 @@ import {
   CalendarCheck,
   Gauge,
   Gem,
+  Layers,
   LayoutDashboard,
   PiggyBank,
   ReceiptText,
@@ -19,6 +20,8 @@ export const PAGES = [
   { key: "utilities", path: "/utilities/{-$tab}", labelKey: "nav.utilities" },
   // Its tab is a child's id. Only Admin → General's Children's savings switch turns it on.
   { key: "children", path: "/children/{-$tab}", labelKey: "nav.children" },
+  // Its tab is a tracker's id. The entry shows only while an active tracker exists.
+  { key: "trackers", path: "/trackers/{-$tab}", labelKey: "nav.trackers" },
 ] as const;
 
 export type PageKey = (typeof PAGES)[number]["key"];
@@ -31,6 +34,7 @@ export const DEFAULT_PAGES: PageKey[] = [
   "investments",
   "networth",
   "utilities",
+  "trackers",
 ];
 
 /** Each page's icon: the sidebar's, and the one beside its switch in Admin's Menu entries. */
@@ -42,4 +46,5 @@ export const PAGE_ICONS: Record<PageKey, LucideIcon> = {
   networth: Gem,
   utilities: Gauge,
   children: PiggyBank,
+  trackers: Layers,
 };

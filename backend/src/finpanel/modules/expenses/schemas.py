@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+# A tracker page's period: all time, or a year from 2000 to 2100.
+PERIOD_PATTERN = r"^(all|20\d\d|2100)$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
 Frequency = Literal["monthly", "quarterly", "yearly", "custom"]
 # The transaction list runs newest first by default.
@@ -417,6 +419,8 @@ class TransactionOut(BaseModel):
     remittance_information: str | None
     classification: Literal["categorised", "transfer", "excluded"] | None
     category_id: uuid.UUID | None
+    # The tracker the entry counts in: its category's, else its account's.
+    tracker_id: uuid.UUID | None = None
     triage_source: Literal["manual", "rule", "transfer_match", "plan"] | None
     rule: RuleRefOut | None
     # While unsorted: the rule whose categories `shortlist` holds, for a pick among them.
@@ -462,6 +466,8 @@ class ManualEntryIn(BaseModel):
     description: EntryText
     # A person's choice, as when they categorise any entry; without one, rules decide.
     category_id: uuid.UUID | None = None
+    # Set by a tracker's page: the entry is added for that tracker.
+    tracker_id: uuid.UUID | None = None
 
 
 class ManualEntryPatch(BaseModel):

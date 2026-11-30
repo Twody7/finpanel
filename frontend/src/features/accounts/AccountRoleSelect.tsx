@@ -252,7 +252,8 @@ export function AccountRoleSelect({
     });
   } else {
     hint = t(`admin.plan.accounts.roleHint.${value}`);
-    if (layout === "stack") hint = `${hint} ${t("accounts.role.expensesNote")}`;
+    if (layout === "stack" && !live?.tracker_id)
+      hint = `${hint} ${t("accounts.role.expensesNote")}`;
   }
 
   let planLink: string | null = null;

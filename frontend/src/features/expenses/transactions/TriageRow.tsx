@@ -6,6 +6,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Tooltip } from "@/shared/ui/Tooltip";
+import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
 import { CategoryPicker } from "./CategoryPicker";
@@ -17,6 +18,7 @@ import {
 } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
+import { NO_FACTS, trackerFacts } from "./trackerRows";
 import { rawText } from "./rawText";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { WebSearchControl } from "./WebSearchControl";
@@ -33,6 +35,12 @@ type Props = {
   done?: boolean;
   showAccount: boolean;
   categories: Category[];
+  /**
+   * Every tracker, in Expenses: a tracker's category reads with its name in front, an
+   * uncounted one says so, and an entry on a tracker's own account names the tracker. Left
+   * out on a tracker's own page, which is the tracker.
+   */
+  trackers?: Tracker[];
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -57,6 +65,15 @@ type Props = {
   onDeleteEntry?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
+  /**
+   * Which rows step back. "sorted" (Expenses): every categorised row, pending and those
+   * counted elsewhere, so the ones still to do lead. "excluded-only" (a tracker's page,
+   * where categorised rows are the content and a category is optional): only transfers,
+   * exclusions and pending entries.
+   */
+  recede?: "sorted" | "excluded-only";
+  /** What an uncategorised row's picker reads; Expenses' "Choose…" by default. */
+  noneLabel?: string;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -125,14 +142,26 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.manual.delete"),
         onSelect: p.onDeleteEntry,
       });
-    const outcome = useOutcomeParts(r, p.categories);
+    const outcome = useOutcomeParts(r, p.categories, p.trackers);
+    const facts = p.trackers
+      ? trackerFacts(r, p.categories, p.trackers)
+      : NO_FACTS;
+    const ownTracker = facts.uncategorisedIn;
     // A rule or the transfer matcher set it: the lightning in the By rule column says so,
     // and the picker's description names the rule, so the reason is heard with the outcome.
     const setBy = useSetBy(r);
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
     // An entry counted in another month steps back the same way, by text colour only.
-    const recede = (sorted || pending || r.counted_elsewhere) && !p.selected;
+    const steppedBack =
+      p.recede === "excluded-only"
+        ? pending ||
+          r.classification === "transfer" ||
+          r.classification === "excluded"
+        : sorted || pending || r.counted_elsewhere;
+    const recede = steppedBack && !p.selected;
+    // Bold marks what is still to categorise; on a tracker's page nothing has to be.
+    const bold = p.recede !== "excluded-only" && !steppedBack;
     const countsIn = useCountsIn(r, date);
     // A done row (To categorise view) wears a success fill and a check instead of the
     // checkbox; the checkbox stays in the DOM, unseen, so its label and Space still work.
@@ -148,7 +177,12 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     ]
       .filter(Boolean)
       .join(" · ");
-    const fullText = [r.description, rawText(r), meta]
+    const fullText = [
+      r.description,
+      facts.notCounted && t("expenses.outcome.notCounted"),
+      rawText(r),
+      meta,
+    ]
       .filter(Boolean)
       .join(" · ");
     const tone = amountTone(r, p.categories);
@@ -252,10 +286,16 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             title={fullText}
           >
             <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              className={`truncate ${meta || facts.notCounted ? "max-w-[65%] shrink-0" : ""} ${bold ? "font-medium" : ""} ${p.done ? "text-text" : ""}`}
             >
               {r.description}
             </span>
+            {/* Before the meta, and never truncated: the meta gives way first. */}
+            {facts.notCounted && (
+              <span className="shrink-0">
+                <Badge>{t("expenses.outcome.notCounted")}</Badge>
+              </span>
+            )}
             {meta && (
               <span className={`min-w-0 truncate text-xs ${muted}`}>
                 {meta}
@@ -265,7 +305,19 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         </td>
         <td
           role="gridcell"
-          title={amount}
+          title={
+            facts.notCounted && p.trackers
+              ? t("expenses.outcome.notCountedTitle", {
+                  amount,
+                  tracker: p.trackers.find(
+                    (tr) =>
+                      tr.id ===
+                      p.categories.find((c) => c.id === r.category_id)
+                        ?.tracker_id,
+                  )?.name,
+                })
+              : amount
+          }
           className="truncate px-3 text-right align-middle font-medium leading-5 tabular-nums"
         >
           {/* The bank's sign stays; against the category's kind, a word says what it means. */}
@@ -276,7 +328,14 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
           )}
           <span
             className={
-              tone.income && !r.counted_elsewhere ? "text-success" : ""
+              // Receded rows (pending) are never green; transfers and excluded entries
+              // are no income (`amountTone`).
+              tone.income &&
+              !pending &&
+              !r.counted_elsewhere &&
+              !facts.notCounted
+                ? "text-success"
+                : ""
             }
           >
             {amount}
@@ -312,9 +371,16 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               description={setBy?.description}
               keysHint={p.keysHint}
               mark={sorted ? outcome?.mark : undefined}
-              display={sorted ? outcome?.text : t("expenses.picker.choose")}
-              displayTitle={sorted ? outcome?.text : undefined}
-              quiet={sorted}
+              prefix={sorted ? outcome?.prefix : undefined}
+              display={
+                sorted
+                  ? outcome?.text
+                  : (ownTracker?.name ??
+                    p.noneLabel ??
+                    t("expenses.picker.choose"))
+              }
+              displayTitle={sorted ? outcome?.title : undefined}
+              quiet={sorted || !!ownTracker}
               options={p.options}
               open={p.open}
               query={p.query}

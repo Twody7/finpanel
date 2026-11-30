@@ -17,6 +17,7 @@ export function AddEntryButton({
   className,
   onAdded,
   onOpen,
+  available,
 }: {
   month: string;
   /** The phone and tablet list: a 44px target, and a square holding only the + below 640px. */
@@ -26,11 +27,16 @@ export function AddEntryButton({
   onAdded?: (entry: Txn) => void;
   /** Open a dialog the caller holds instead of the button's own, when the button may move. */
   onOpen?: () => void;
+  /**
+   * Whether there is an account to add to, when the caller knows better than Expenses'
+   * shown accounts (a tracker's page adds to its own accounts too).
+   */
+  available?: boolean;
 }) {
   const { t } = useTranslation();
   const accounts = useShownAccounts();
   const [open, setOpen] = useState(false);
-  if (!accounts?.length) return null;
+  if (!(available ?? !!accounts?.length)) return null;
   const label = t("expenses.manual.add");
   return (
     <>

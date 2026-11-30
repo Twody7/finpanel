@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, service
@@ -55,8 +56,8 @@ async def candidates(
     """The payments `month` (a first day) may hold for the bill, likeliest first (R3).
 
     Booked money out counting in that month, in the accounts Expenses shows, that is no
-    transfer, no excluded entry and no recurring rule's: closest to the bill's estimate
-    first, then newest.
+    transfer, no excluded entry, no recurring rule's and not on a tracker's own account (it
+    takes no household category): closest to the bill's estimate first, then newest.
     """
     bill = await rules.planned_bill(session, household_id, bill_id)
     expected = next(
@@ -68,10 +69,13 @@ async def candidates(
         bill.planned_amount or Decimal(0),
     )
     others = await _recurring_ids(session, household_id)
+    own = (await tracker_facts.get(session, household_id)).account_tracker
     rows = [
         r
         for r in await tx.month_money_out(session, household_id, month)
-        if r.classification in (None, "categorised") and r.rule_id not in others
+        if r.classification in (None, "categorised")
+        and r.rule_id not in others
+        and r.account_id not in own
     ]
     # Newest first already: a stable sort keeps that order among equally close amounts.
     rows.sort(key=lambda r: abs(abs(r.amount) - expected))
@@ -139,6 +143,7 @@ async def link(
         if sorter is not None and sorter.is_recurring:
             raise Conflict(f"Already the recurring bill {sorter.label or sorter.pattern}")
         raise Unprocessable("This payment is categorised by a rule: link it into that rule")
+    await service.check_allowed(session, household_id, body.category_ids[0], [entry.account_id])
     target = (
         await _merge_target(session, household_id, bill, entry, body.rule_id)
         if body.rule_id is not None
@@ -286,7 +291,10 @@ async def unlink(
             if again.household_id != household_id:
                 raise NotFound("Bill not found")
             raise Conflict("The bill is back already")
-    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    known = {
+        c.id
+        for c in await categories.list_categories(session, include_archived=True, trackers="all")
+    }
     wanted = {s.category_id for s in body.entries if s.category_id is not None}
     if not (wanted | set(merged.category_ids if merged else [])) <= known:
         raise NotFound("Category not found")

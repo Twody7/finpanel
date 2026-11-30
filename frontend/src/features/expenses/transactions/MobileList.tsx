@@ -8,11 +8,13 @@ import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
+import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
 import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { rawText } from "./rawText";
+import { NO_FACTS, trackerFacts } from "./trackerRows";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
 import {
   filterOptions,
@@ -26,6 +28,12 @@ type Props = {
   /** To categorise view only: categorised rows stay in place, marked done. */
   markDone?: boolean;
   categories: Category[];
+  /** The categories a row's sheet offers, when they differ by row (a tracker's page). */
+  categoriesFor?: (row: Txn) => Category[];
+  /** Every tracker, in Expenses: as `TriageRow`'s. Left out on a tracker's own page. */
+  trackers?: Tracker[];
+  /** Every tracker, for grouping the sheet's categories (a tracker's page too). */
+  pickerTrackers?: Tracker[];
   showAccount: boolean;
   onPick: (row: Txn, option: PickerOption) => void;
   onRemember: (row: Txn, option: PickerOption) => void;
@@ -46,6 +54,25 @@ type Props = {
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
+  /** Which rows step back: as `TriageRow`'s `recede`. */
+  recede?: "sorted" | "excluded-only";
+  /** What an uncategorised row says in place of the outcome; Expenses' hint by default. */
+  noneLabel?: string;
+};
+
+/** Whether option `n` is the first of a tracker's group. */
+const startsGroup = (options: PickerOption[], n: number) => {
+  const o = options[n];
+  const prev = options[n - 1];
+  return (
+    o?.kind === "category" &&
+    o.group === "tracker" &&
+    !(
+      prev?.kind === "category" &&
+      prev.group === "tracker" &&
+      prev.trackerId === o.trackerId
+    )
+  );
 };
 
 const optionText = (o: PickerOption) =>
@@ -59,6 +86,9 @@ export function MobileList({
   rows,
   markDone = false,
   categories,
+  categoriesFor,
+  trackers,
+  pickerTrackers,
   showAccount,
   onPick,
   onRemember,
@@ -74,6 +104,8 @@ export function MobileList({
   selectMode,
   selected,
   onToggleSelect,
+  recede = "sorted",
+  noneLabel,
 }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -85,16 +117,39 @@ export function MobileList({
   const sheetPending = sheetRow?.status === "pending";
   const sheetBankText = sheetRow && rawText(sheetRow);
   const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
-  const optionsOf = (row: Txn) => optionsForRow({ row, categories, locale, t });
+  const offered = (row: Txn) => categoriesFor?.(row) ?? categories;
+  const optionsOf = (row: Txn) =>
+    optionsForRow({
+      row,
+      categories: offered(row),
+      trackers: pickerTrackers ?? trackers,
+      locale,
+      t,
+    });
   const sheetOptions = useMemo(
     () =>
       sheetRow
         ? filterOptions(
-            optionsForRow({ row: sheetRow, categories, locale, t }),
+            optionsForRow({
+              row: sheetRow,
+              categories: categoriesFor?.(sheetRow) ?? categories,
+              trackers: pickerTrackers ?? trackers,
+              locale,
+              t,
+            }),
             query,
           )
         : [],
-    [sheetRow, categories, locale, t, query],
+    [
+      sheetRow,
+      categories,
+      categoriesFor,
+      pickerTrackers,
+      trackers,
+      locale,
+      t,
+      query,
+    ],
   );
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const rowFocused = useRef(onRowFocused);
@@ -135,7 +190,18 @@ export function MobileList({
           const isSelected = selectMode && selected.has(r.id);
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
+          const facts = trackers
+            ? trackerFacts(r, categories, trackers)
+            : NO_FACTS;
           const elsewhere = r.counted_elsewhere;
+          const steppedBack =
+            recede === "excluded-only"
+              ? pending ||
+                r.classification === "transfer" ||
+                r.classification === "excluded"
+              : sorted || pending || elsewhere;
+          // Bold marks what is still to categorise; on a tracker's page nothing has to be.
+          const bold = recede !== "excluded-only" && !steppedBack;
           // The third line: where the entry counts, and whether it was added by hand.
           const note = [
             countsInNote(r, date, words, t)?.note,
@@ -160,10 +226,16 @@ export function MobileList({
                     </>
                   )}
                   <span
-                    className={`truncate ${sorted || pending || elsewhere ? "" : "font-medium"} ${done ? "text-text" : ""}`}
+                    className={`truncate ${bold ? "font-medium" : ""} ${done ? "text-text" : ""}`}
                   >
                     {r.description}
                   </span>
+                  {/* Beside the description, never truncated. */}
+                  {facts.notCounted && (
+                    <span className="ml-2 shrink-0 self-center">
+                      <Badge>{t("expenses.outcome.notCounted")}</Badge>
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 tabular-nums">
                   {/* The bank's sign stays; against the category's kind, a word says
@@ -176,7 +248,7 @@ export function MobileList({
                     </span>
                   )}
                   <span
-                    className={`font-medium ${tone.income && !elsewhere ? "text-success" : ""}`}
+                    className={`font-medium ${tone.income && r.status !== "pending" && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
                   >
                     {amount}
                   </span>
@@ -191,28 +263,41 @@ export function MobileList({
                   {date}
                   {showAccount && ` · ${r.account_name}`}
                 </span>
-                <span className="min-w-0 truncate">
-                  {pending ? (
-                    <>
-                      <Badge tone="warning">
-                        {t("expenses.outcome.pending")}
-                      </Badge>{" "}
-                      {t("expenses.outcome.sortOnceBooked")}
-                    </>
-                  ) : sorted ? (
-                    <>
-                      <span aria-hidden="true">✓ </span>
-                      <OutcomeLabel row={r} categories={categories} />
-                    </>
-                  ) : (
-                    // A hint, in the line's own muted colour: the whole row is the
-                    // button that opens the sheet, so nothing here looks like a link.
-                    <span>
-                      {t("expenses.mobile.chooseHint")}
-                      <span aria-hidden="true"> ›</span>
+                {sorted && !pending ? (
+                  // A flex line, not a truncating text span: there the chip, one atomic
+                  // inline box, was cut whole to "✓ …"; here it shrinks and its own name
+                  // and tracker prefix truncate.
+                  <span className="flex min-w-0 items-center">
+                    <span aria-hidden="true" className="shrink-0 pr-1">
+                      ✓
                     </span>
-                  )}
-                </span>
+                    <OutcomeLabel
+                      row={r}
+                      categories={categories}
+                      trackers={trackers}
+                    />
+                  </span>
+                ) : (
+                  <span className="min-w-0 truncate">
+                    {pending ? (
+                      <>
+                        <Badge tone="warning">
+                          {t("expenses.outcome.pending")}
+                        </Badge>{" "}
+                        {t("expenses.outcome.sortOnceBooked")}
+                      </>
+                    ) : (
+                      // A hint, in the line's own muted colour: the whole row is the
+                      // button that opens the sheet, so nothing here looks like a link.
+                      <span>
+                        {facts.uncategorisedIn?.name ??
+                          noneLabel ??
+                          t("expenses.mobile.chooseHint")}
+                        <span aria-hidden="true"> ›</span>
+                      </span>
+                    )}
+                  </span>
+                )}
                 {!pending && <RuleBadge row={r} />}
               </span>
               {/* Its own line: the outcome chip above is the part that truncates. */}
@@ -264,7 +349,7 @@ export function MobileList({
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
                   // A pending row opens the sheet too: it says why the row waits.
-                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${(sorted || pending || elsewhere) && !done ? "text-text-muted" : "text-text"}`}
+                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${steppedBack && !done ? "text-text-muted" : "text-text"}`}
                 >
                   {body}
                 </button>
@@ -357,8 +442,14 @@ export function MobileList({
                   {t("expenses.picker.noMatch")}
                 </li>
               )}
-              {sheetOptions.map((o) => (
+              {sheetOptions.map((o, n) => (
                 <li key={o.key}>
+                  {/* A tracker's categories sit under its name. */}
+                  {o.kind === "category" && startsGroup(sheetOptions, n) && (
+                    <span className="block px-2 pb-1 pt-3 text-xs font-medium text-text-muted">
+                      {o.trackerName}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => choose(sheetRow, o)}

@@ -32,7 +32,11 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        // Capped at the header's width, so a wide control (a period frame that scrolls
+        // inside itself) can't push the page sideways on a phone.
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          {actions}
+        </div>
       )}
     </header>
   );

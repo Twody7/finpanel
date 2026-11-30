@@ -4,6 +4,8 @@ import { server } from "@/test/server";
 import { formatMoney } from "@/shared/format";
 import { page, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
+import { CATEGORIES } from "../fixtures";
+import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
 
 const rule = (o: Record<string, unknown> = {}) => ({
   id: "r1",
@@ -367,4 +369,121 @@ test("the Recurring column shows the schedule on two lines, and a monthly rule a
   expect(within(cell("monthly one")).getByText("Recurring")).toBeVisible();
   expect(within(cell("monthly one")).queryByText(/Every/)).toBeNull();
   expect(within(cell("plain")).queryByText("Recurring")).toBeNull();
+});
+
+describe("a rule into a tracker's category", () => {
+  const withTrackers = () =>
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([
+          tracker({ id: "tr-cabin", name: "Cabin build", account_ids: [] }),
+          tracker({ id: "tr-pottery", name: "Pottery stall", sort_order: 1 }),
+        ]),
+      ),
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+      ),
+      http.post("/api/v1/rules/preview", () =>
+        HttpResponse.json({
+          pattern: "sawmill",
+          matches: 0,
+          unsorted_in_month: 0,
+          samples: [],
+          already_sorted: 0,
+          already_sorted_samples: [],
+          overlaps: [],
+        }),
+      ),
+      http.get("/api/v1/rules", () =>
+        HttpResponse.json([
+          rule({
+            id: "r9",
+            pattern: "sawmill",
+            category_ids: ["c-timber"],
+            matched_this_year: 0,
+          }),
+          rule({ id: "r1" }),
+        ]),
+      ),
+    );
+
+  test("its outcome reads Tracker › Category, and the search answers to the tracker's name", async () => {
+    withTrackers();
+    const { user } = renderExpenses("/expenses/rules?month=2026-09");
+    const table = await screen.findByRole("table", { name: "Rules" });
+    expect(await within(table).findByText(/Cabin build ›/)).toHaveTextContent(
+      "Cabin build › 🪵 Timber",
+    );
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search rules" }),
+      "cabin",
+    );
+    expect(within(table).getByText("sawmill")).toBeInTheDocument();
+    expect(within(table).queryByText("village grocer")).not.toBeInTheDocument();
+  });
+
+  test("a tracker rule that lists nothing here points to the tracker's page", async () => {
+    withTrackers();
+    renderExpenses("/expenses/rules?month=2026-09");
+    const table = await screen.findByRole("table", { name: "Rules" });
+    await within(table).findByText(/Cabin build ›/);
+    const tip = within(table).getByRole("button", {
+      name: "Where are its entries?",
+    });
+    expect(tip).toHaveAccessibleDescription(
+      "Its entries aren’t listed in Expenses: see them on Cabin build’s page.",
+    );
+  });
+
+  test("editing a rule offers tracker categories in a group named for the tracker", async () => {
+    withTrackers();
+    const { user } = renderExpenses("/expenses/rules?month=2026-09");
+    const table = await screen.findByRole("table", { name: "Rules" });
+    await within(table).findByText(/Cabin build ›/);
+    await user.click(
+      within(table).getByRole("button", { name: /sawmill|Actions/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const outcome = await screen.findByRole("combobox", { name: "Category" });
+    const group = await within(outcome).findByRole("group", {
+      name: "Pottery stall",
+    });
+    expect(within(group).getByRole("option", { name: "🧱 Clay" })).toBeTruthy();
+  });
+
+  test("editing a rule in an archived tracker's category keeps that category selected", async () => {
+    withTrackers();
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([
+          tracker({
+            id: "tr-cabin",
+            name: "Cabin build",
+            account_ids: [],
+            archived_at: "2026-01-01T00:00:00Z",
+          }),
+        ]),
+      ),
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json(
+          [...CATEGORIES, ...TRACKER_CATEGORIES].map((c) =>
+            c.id === "c-timber"
+              ? { ...c, archived_at: "2026-01-01T00:00:00Z" }
+              : c,
+          ),
+        ),
+      ),
+    );
+    const { user } = renderExpenses("/expenses/rules?month=2026-09");
+    const table = await screen.findByRole("table", { name: "Rules" });
+    await within(table).findByText(/Cabin build ›/);
+    await user.click(
+      within(table).getByRole("button", { name: /sawmill|Actions/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const category = await screen.findByRole("combobox", { name: "Category" });
+    await waitFor(() =>
+      expect(category).toHaveDisplayValue("Cabin build › 🪵 Timber (archived)"),
+    );
+  });
 });

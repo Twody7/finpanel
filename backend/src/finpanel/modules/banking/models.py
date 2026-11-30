@@ -104,6 +104,10 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     # Archived accounts stop syncing and keep their history.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The tracker this account belongs to; None is an ordinary household account.
+    tracker_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tracker.id", ondelete="RESTRICT"), index=True
+    )
 
 
 # Unique per connection, and partial only to keep the index small: manual accounts have

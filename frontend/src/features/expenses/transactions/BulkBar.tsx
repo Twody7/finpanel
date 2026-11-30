@@ -3,11 +3,15 @@ import { X } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { Button } from "@/shared/ui/Button";
 import { Select } from "@/shared/ui/Select";
+import { groupedOptions } from "@/features/trackers/grouping";
+import type { Tracker } from "@/features/trackers/api";
 import type { Outcome } from "../api";
 
 type Props = {
   count: number;
   categories: Category[];
+  /** Given, a tracker's categories come in groups named for it. */
+  trackers?: Tracker[];
   onAssign: (o: Outcome) => void;
   onClear: () => void;
   /**
@@ -20,6 +24,7 @@ type Props = {
 export function BulkBar({
   count,
   categories,
+  trackers,
   onAssign,
   onClear,
   layout = "inline",
@@ -27,6 +32,11 @@ export function BulkBar({
   const { t } = useTranslation();
   const dock = layout === "dock";
   const touch = dock ? "min-h-11" : "";
+  const choices = groupedOptions(
+    categories.filter((c) => !c.archived_at),
+    trackers,
+    (c) => ({ value: c.id, label: `${c.emoji} ${c.name}` }),
+  );
   const assign = (
     <Select
       label={t("expenses.bulk.assign")}
@@ -38,10 +48,9 @@ export function BulkBar({
       }
       options={[
         { value: "", label: t("expenses.bulk.assignPlaceholder") },
-        ...categories
-          .filter((c) => !c.archived_at)
-          .map((c) => ({ value: c.id, label: `${c.emoji} ${c.name}` })),
+        ...choices.options,
       ]}
+      groups={choices.groups}
       // Select's className sizes the wrapper; the control itself grows to 44px on a phone.
       className={dock ? "w-full [&_select]:min-h-11" : "w-full"}
     />
