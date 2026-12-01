@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
+  ChevronDown,
   Eye,
   EyeOff,
   Layers,
@@ -23,11 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useChildren } from "@/features/children/api";
-import {
-  readLastTracker,
-  trackerHref,
-  useTrackers,
-} from "@/features/trackers/api";
+import { useTrackers } from "@/features/trackers/api";
 import { DEFAULT_PAGES, PAGES, PAGE_ICONS, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
@@ -127,7 +124,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const drawer = useRef<HTMLElement>(null);
   const drawerId = useId();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    setMenuOpen(false);
+    setHeld(false);
+  }, [pathname]);
 
   // From md up: a 64px icon rail that overlays the content at 240px while hovered or
   // focused, or a 240px column that pushes the content when pinned.
@@ -135,6 +135,12 @@ export function Layout({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  // On a rail with no hover (a touch tablet), a tap on Trackers holds it open until a page
+  // is picked, Esc, or a press outside it.
+  const [held, setHeld] = useState(false);
+  // The Trackers names: closed until Trackers is clicked, and closed again whenever the menu
+  // folds away (owner's choice: never open by default).
+  const [trackersOpen, setTrackersOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notes = useNotifications();
   const [hideAmounts, setHideAmounts] = useHideAmounts();
@@ -146,7 +152,20 @@ export function Layout({ children }: { children: ReactNode }) {
     setMenuOpen(false);
     setNotificationsOpen(true);
   };
-  const expanded = !desktop || pinned || hovered || focused || accountOpen;
+  const expanded =
+    !desktop || pinned || hovered || focused || accountOpen || held;
+  const trackersShown = trackersOpen && expanded;
+  useEffect(() => {
+    if (!expanded) setTrackersOpen(false);
+  }, [expanded]);
+  useEffect(() => {
+    if (!held) return;
+    const onDown = (e: PointerEvent) => {
+      if (!drawer.current?.contains(e.target as Node)) setHeld(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [held]);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   // After Esc the rail stays shut until the pointer leaves and comes back: the pointer that
   // is still resting on it must not reopen what the person just dismissed.
@@ -242,19 +261,33 @@ export function Layout({ children }: { children: ReactNode }) {
     if (!next || !e.currentTarget.contains(next)) setFocused(false);
   };
 
+  // On the collapsed rail a click opens the rail and the names at once.
+  const toggleTrackers = () => {
+    if (!expanded) {
+      if (canHover) {
+        clearTimeout(timer.current);
+        dismissed.current = false;
+        setHovered(true);
+      } else setHeld(true);
+      setTrackersOpen(true);
+      return;
+    }
+    setTrackersOpen((open) => !open);
+  };
+
   const trackerNav = () => {
-    const to = trackerHref(activeTrackers, readLastTracker());
-    if (!to) return null;
     const labelId = `${drawerId}-trackers`;
+    const listId = `${drawerId}-tracker-names`;
     const onTrackerPage = pathname.startsWith("/trackers/");
     return (
       <div key="trackers" className="flex shrink-0 flex-col">
-        <Link
-          to="/trackers/{-$tab}"
-          params={{ tab: to.slice("/trackers/".length) }}
+        <button
+          type="button"
+          aria-expanded={trackersShown}
+          aria-controls={listId}
+          onClick={toggleTrackers}
           // The tile is lit on any tracker page; the current page is the name's.
-          className={`${NAV_ITEM} ${onTrackerPage ? "active" : ""}`}
-          activeProps={{ "aria-current": undefined }}
+          className={`${NAV_ITEM} w-full text-left ${onTrackerPage ? "active" : ""}`}
         >
           <span className={NAV_TILE}>
             <Layers aria-hidden="true" className={NAV_ICON} />
@@ -262,14 +295,20 @@ export function Layout({ children }: { children: ReactNode }) {
           <span id={labelId} className={reveal(expanded)}>
             {t("nav.trackers")}
           </span>
-        </Link>
+          <span className={`ml-auto mr-1 flex ${reveal(expanded)}`}>
+            <ChevronDown
+              aria-hidden="true"
+              className={`h-4 w-4 text-text-muted transition-transform duration-fast group-hover:text-text ${
+                trackersShown ? "" : "-rotate-90"
+              }`}
+            />
+          </span>
+        </button>
         <ul
+          id={listId}
           aria-labelledby={labelId}
-          // Visually hidden while the rail is closed, but still in the tab order: focus
-          // landing on a name opens the rail.
-          className={`relative mt-0.5 flex flex-col gap-0.5 ${
-            desktop && !expanded ? "sr-only" : ""
-          }`}
+          hidden={!trackersShown}
+          className="relative mt-0.5 flex-col gap-0.5 [&:not([hidden])]:flex"
         >
           <span
             aria-hidden="true"
@@ -337,7 +376,10 @@ export function Layout({ children }: { children: ReactNode }) {
           label={t("nav.menu")}
           aria-expanded={menuOpen}
           aria-controls="main-nav"
-          onClick={() => setMenuOpen(true)}
+          onClick={() => {
+            setTrackersOpen(false);
+            setMenuOpen(true);
+          }}
           className="h-11 w-11"
           icon={<Menu aria-hidden="true" className="h-5 w-5" />}
         />
@@ -408,6 +450,7 @@ export function Layout({ children }: { children: ReactNode }) {
             dismissed.current = true;
             setFocused(false);
             setHovered(false);
+            setHeld(false);
           }
         }}
         // Opening glides (260ms, soft start, long settle); closing leaves quicker (180ms).

@@ -401,13 +401,41 @@ describe("Trackers in the menu", () => {
     );
     showTrackers("/");
     await screen.findByRole("link", { name: "Dashboard" });
-    expect(screen.queryByRole("link", { name: "Trackers" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trackers" })).toBeNull();
   });
 
-  test("the active names are listed in order, the current one marked", async () => {
+  // jsdom's default media: a desktop with no hover (a touch tablet), rail collapsed.
+  const trackersButton = () =>
+    screen.findByRole("button", { name: "Trackers" });
+  const namesList = () =>
+    document.getElementById(
+      screen
+        .getByRole("button", { name: "Trackers" })
+        .getAttribute("aria-controls")!,
+    )!;
+
+  test("the names are closed by default, even on a tracker page", async () => {
     server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
     showTrackers("/trackers/t2");
-    const list = await screen.findByRole("list", { name: "Trackers" });
+    const parent = await trackersButton();
+    expect(parent).toHaveAttribute("aria-expanded", "false");
+    expect(namesList()).not.toBeVisible();
+    expect(screen.queryByRole("link", { name: "Cabin build" })).toBeNull();
+    // Lit on any tracker page, but not itself the current page.
+    expect(parent).toHaveClass("active");
+    expect(parent).not.toHaveAttribute("aria-current");
+  });
+
+  test("a click on the collapsed rail opens the rail and the names, in order, the current one marked", async () => {
+    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+    showTrackers("/trackers/t2");
+    const user = userEvent.setup();
+    const parent = await trackersButton();
+    await user.click(parent);
+    expect(parent).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("main-nav")).toHaveClass("w-sidebar");
+    const list = screen.getByRole("list", { name: "Trackers" });
+    expect(list).toBe(namesList());
     const links = within(list).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([
       "Pottery stall",
@@ -415,52 +443,133 @@ describe("Trackers in the menu", () => {
     ]);
     expect(links[1]).toHaveAttribute("aria-current", "page");
     expect(links[0]).not.toHaveAttribute("aria-current");
-    // The parent is lit on any tracker page but is not itself the current page.
-    const parent = screen.getByRole("link", { name: "Trackers" });
-    expect(parent).toHaveClass("active");
-    expect(parent).not.toHaveAttribute("aria-current");
   });
 
-  test("the Trackers link opens the first tracker, else the last one viewed", async () => {
+  test("Enter and Space toggle the names, focus stays on the button and the chevron turns", async () => {
     server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
     showTrackers("/");
-    const parent = await screen.findByRole("link", { name: "Trackers" });
-    expect(parent).toHaveAttribute("href", "/trackers/t1");
+    const user = userEvent.setup();
+    const parent = await trackersButton();
+    // Tabbing in opens the rail; the names stay closed until asked for.
+    parent.focus();
+    const chevron = parent.querySelector("svg.lucide-chevron-down")!;
+    expect(chevron).toHaveClass("-rotate-90");
+    await user.keyboard("{Enter}");
+    expect(parent).toHaveAttribute("aria-expanded", "true");
+    expect(parent).toHaveFocus();
+    expect(chevron).not.toHaveClass("-rotate-90");
+    await user.keyboard(" ");
+    expect(parent).toHaveAttribute("aria-expanded", "false");
+    expect(namesList()).not.toBeVisible();
   });
 
-  test("the last-viewed tracker wins while it is active", async () => {
-    localStorage.setItem("finpanel.lastTracker", "t2");
+  test("on a touch rail, a press outside or picking a tracker folds it all away", async () => {
     server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
     showTrackers("/");
-    expect(
-      await screen.findByRole("link", { name: "Trackers" }),
-    ).toHaveAttribute("href", "/trackers/t2");
+    const user = userEvent.setup();
+    await user.click(await trackersButton());
+    const nav = document.getElementById("main-nav")!;
+    expect(nav).toHaveClass("w-sidebar");
+    fireEvent.pointerDown(screen.getByText("content"));
+    await waitFor(() => expect(nav).toHaveClass("w-rail"));
+    expect(screen.getByRole("button", { name: "Trackers" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Trackers" }));
+    await user.click(screen.getByRole("link", { name: "Cabin build" }));
+    await waitFor(() => expect(nav).toHaveClass("w-rail"));
+    expect(screen.getByRole("button", { name: "Trackers" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 
-  test("an archived last-viewed tracker is ignored", async () => {
-    localStorage.setItem("finpanel.lastTracker", "t3");
-    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
-    showTrackers("/");
-    expect(
-      await screen.findByRole("link", { name: "Trackers" }),
-    ).toHaveAttribute("href", "/trackers/t1");
+  test("with a mouse, the names close as the hover rail folds away", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = (query: string) =>
+      ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList;
+    try {
+      server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+      showTrackers("/");
+      const user = userEvent.setup();
+      const parent = await trackersButton();
+      const nav = document.getElementById("main-nav")!;
+      await user.click(parent);
+      expect(parent).toHaveAttribute("aria-expanded", "true");
+      fireEvent.mouseLeave(nav);
+      await waitFor(() => expect(nav).toHaveClass("w-rail"));
+      expect(parent).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
   });
 
-  test("the names stay in the DOM and reachable while the rail is closed", async () => {
-    server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
-    showTrackers("/");
-    const list = await screen.findByRole("list", { name: "Trackers" });
-    // Visually hidden, not removed: still in the tab order.
-    expect(list).toHaveClass("sr-only");
-    expect(
-      within(list).getByRole("link", { name: "Cabin build" }),
-    ).not.toHaveAttribute("tabindex", "-1");
+  test("while pinned, the names stay open from one tracker to the next", async () => {
+    localStorage.setItem("sidebarPinned", "true");
+    try {
+      server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+      showTrackers("/trackers/t1");
+      const user = userEvent.setup();
+      const parent = await trackersButton();
+      await user.click(parent);
+      await user.click(screen.getByRole("link", { name: "Cabin build" }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("link", { name: "Cabin build" }),
+        ).toHaveAttribute("aria-current", "page"),
+      );
+      expect(parent).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      localStorage.removeItem("sidebarPinned");
+    }
+  });
+
+  test("the phone drawer opens with the names closed", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = (query: string) =>
+      ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as MediaQueryList;
+    try {
+      server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
+      showTrackers("/");
+      const user = userEvent.setup();
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      await user.click(menu);
+      const parent = await trackersButton();
+      expect(parent).toHaveAttribute("aria-expanded", "false");
+      await user.click(parent);
+      expect(parent).toHaveAttribute("aria-expanded", "true");
+      await user.click(screen.getByRole("button", { name: "Close menu" }));
+      await user.click(menu);
+      expect(await trackersButton()).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
   });
 
   test("on a short window the page links scroll, each at its height, and the footer stays put", async () => {
     server.use(http.get("/api/v1/trackers", () => HttpResponse.json(listed)));
     showTrackers("/");
-    const parent = await screen.findByRole("link", { name: "Trackers" });
+    const parent = await screen.findByRole("button", { name: "Trackers" });
     const column = screen
       .getByRole("link", { name: "Dashboard" })
       .closest(".overflow-y-auto")!;
