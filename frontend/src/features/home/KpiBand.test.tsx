@@ -147,7 +147,7 @@ describe("the Net worth cell", () => {
     ).not.toBeNull();
   });
 
-  test("a fall keeps its minus sign in the body colour; no change is muted", () => {
+  test("a fall is red with its minus sign, as on Investments; no change is muted", () => {
     const { container, unmount } = band(
       1,
       netWorthFixture({
@@ -161,7 +161,10 @@ describe("the Net worth cell", () => {
       }),
     );
     const fall = within(cell(container)).getByText("−€75.50");
-    expect(fall.closest("span.text-text")).not.toBeNull();
+    expect(fall.closest("span.text-danger")).not.toBeNull();
+    expect(
+      within(cell(container)).getByText("0.1%").closest("span.text-danger"),
+    ).not.toBeNull();
     unmount();
     const again = band(
       1,

@@ -1,7 +1,7 @@
 import { Fragment, useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
-import { Arrow } from "@/features/investments/ChangeFigure";
+import { Arrow, toneOf } from "@/features/investments/ChangeFigure";
 import { formatPct, shortDay } from "@/features/investments/units";
 import { abs, compare, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -33,11 +33,10 @@ const FIGURE =
 /** Past this many, the left-out tip counts the rest. */
 const LEFT_OUT_SHOWN = 5;
 
-/** A rise is green; a fall keeps the body colour (its minus sign says it); none is muted. */
-const changeTone = (amount: string) => {
-  const s = sign(amount);
-  return s > 0 ? "text-success" : s < 0 ? "text-text" : "text-text-muted";
-};
+/** A rise is green, a fall red, as on Investments (the owner's Ruling 44, extended to net
+ *  worth); none is muted. Never colour alone: the amount keeps its sign, the % its arrow. */
+const changeTone = (direction: number) =>
+  direction === 0 ? "text-text-muted" : toneOf(direction);
 
 /**
  * The page's headline figures as one card of two cells, Total and Liquid, each with its
@@ -219,7 +218,9 @@ export function ChangeLine({
     <span className="text-text-muted">
       <span className="whitespace-nowrap">
         {before}
-        <span className={`font-medium tabular-nums ${changeTone(amount)}`}>
+        <span
+          className={`font-medium tabular-nums ${changeTone(sign(amount))}`}
+        >
           <Sensitive>
             {formatMoney(amount, currency, locale, {
               signDisplay: "exceptZero",
@@ -234,8 +235,7 @@ export function ChangeLine({
 }
 
 /**
- * The change as a smaller "▲ 0.5%" in the colour of its own sign (the kit's tones, not
- * Investments' red); the arrow carries the direction, a hidden word says it to a screen
+ * The change as a smaller "▲ 0.5%" in the colour of its own sign, as the amount; the arrow carries the direction, a hidden word says it to a screen
  * reader. Not blurred under Hide amounts: it gives no amount away. Nothing without a
  * percentage (its base was zero or negative).
  */
@@ -247,13 +247,7 @@ function ChangePct({ pct }: { pct: string | null }) {
   const direction = compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
   return (
     <span
-      className={`ml-1.5 text-xs font-medium tabular-nums ${
-        direction > 0
-          ? "text-success"
-          : direction < 0
-            ? "text-text"
-            : "text-text-muted"
-      }`}
+      className={`ml-1.5 text-xs font-medium tabular-nums ${changeTone(direction)}`}
     >
       {" "}
       <span className="sr-only">

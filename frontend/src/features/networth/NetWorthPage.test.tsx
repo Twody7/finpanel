@@ -95,9 +95,9 @@ test("both changes are signed amounts since their month end", async () => {
   expect(
     liquid.getByText(exactly("€0.00 Unchanged 0.0% since 31 Dec")),
   ).toBeInTheDocument();
-  // A rise is green; a fall keeps the body colour, its minus sign says it.
+  // A rise is green, a fall red, as on Investments (Ruling 44); the sign still says it.
   expect(total.getByText("+€2,100.00").closest(".text-success")).not.toBeNull();
-  expect(total.getByText("−€1,050.00").closest(".text-success")).toBeNull();
+  expect(total.getByText("−€1,050.00").closest(".text-danger")).not.toBeNull();
   expect(liquid.getByText("€0.00").closest(".text-text-muted")).not.toBeNull();
 });
 
@@ -112,10 +112,10 @@ test("each change shows its percentage after the amount, in the amount's own ton
   const line = rise.closest("span.whitespace-nowrap")!.parentElement!;
   expect(line.textContent).toMatch(/^\+€2,100\.00 Up 0\.5% since 31 Oct$/);
   expect(within(line).getByText("Up")).toHaveClass("sr-only");
-  // A fall: the body colour (not investments' red), a downward arrow, the sign dropped.
+  // A fall: red, as on Investments, a downward arrow, the sign dropped.
   const fall = total.getByText("0.3%");
-  expect(fall.closest(".text-text")).not.toBeNull();
-  expect(fall.closest(".text-danger")).toBeNull();
+  expect(fall.closest(".text-danger")).not.toBeNull();
+  expect(fall.closest(".text-success")).toBeNull();
   expect(within(fall.parentElement!).getByText("Down")).toBeInTheDocument();
   // Zero is muted, with no arrow.
   const liquid = await cellOf("Liquid");
