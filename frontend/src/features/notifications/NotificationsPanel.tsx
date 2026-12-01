@@ -6,6 +6,7 @@ import {
   CheckCheck,
   ListChecks,
   OctagonAlert,
+  Unplug,
   X,
 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
@@ -21,13 +22,15 @@ const TONE: Record<
 > = {
   critical: { Icon: OctagonAlert, colour: "text-danger" },
   warning: { Icon: AlertTriangle, colour: "text-warning" },
+  // The card's Disconnect button's icon.
+  info: { Icon: Unplug, colour: "text-info" },
   setup: { Icon: ListChecks, colour: "text-info" },
 };
 
 /**
  * The notifications drawer, sliding in from the right over the page. A modal <dialog>, so
  * focus is held inside, Esc closes it and focus goes back to the bell. Each card links to
- * where the fix happens (following it closes the drawer); warnings and setup reminders can
+ * where the fix happens (following it closes the drawer); warnings and reminders can
  * be dismissed, critical problems only clear when fixed.
  */
 export function NotificationsPanel({

@@ -41,7 +41,10 @@ import { useMediaQuery } from "@/shared/useMediaQuery";
 import { ContentWidthProvider } from "@/shared/contentWidth";
 import { useHideAmounts } from "@/shared/privacy";
 import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
-import { useNotifications } from "@/features/notifications/useNotifications";
+import {
+  useNotifications,
+  type NotificationTone,
+} from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { GuidePanelHost } from "./guide";
 
@@ -588,8 +591,9 @@ export function Layout({ children }: { children: ReactNode }) {
 type DotTone = "critical" | "warning" | "setup" | null;
 
 /** The bell's dot: red while anything critical is open, amber for warnings, blue when only
- *  setup reminders are left; none when all clear. Its meaning is also in the bell's name. */
-function dotTone(list: { tone: "critical" | "warning" | "setup" }[]): DotTone {
+ *  reminders are left (setup, a disconnected bank); none when all clear. Its meaning is
+ *  also in the bell's name. */
+function dotTone(list: { tone: NotificationTone }[]): DotTone {
   if (list.some((n) => n.tone === "critical")) return "critical";
   if (list.some((n) => n.tone === "warning")) return "warning";
   return list.length ? "setup" : null;

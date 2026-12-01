@@ -2387,6 +2387,10 @@
       "title_other": "{{bank}} access expires in {{count}} days",
       "body": "Reconnect before then to keep balances updating."
     },
+    "disconnected": {
+      "title": "{{bank}} is disconnected",
+      "body": "Its accounts keep their history but no longer update. Reconnect, or archive or delete the ones you don't need."
+    },
     "syncStale": {
       "title": "{{account}} hasn't synced since {{relative}}",
       "body": "Its balance and transactions may be out of date."
