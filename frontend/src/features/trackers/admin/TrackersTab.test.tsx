@@ -205,6 +205,23 @@ test("creates a tracker, selects it and says so", async () => {
   expect(
     within(dialog).getByText("Counts what it costs, like a build."),
   ).toBeInTheDocument();
+  const follow = within(dialog).getByRole("radiogroup", {
+    name: "Follow it by",
+  });
+  expect(
+    within(follow).getByRole("radio", { name: "Over time" }),
+  ).toBeChecked();
+  expect(
+    within(dialog).getByText(
+      "Totals by year and a chart by month, like a side business.",
+    ),
+  ).toBeInTheDocument();
+  await user.click(within(follow).getByRole("radio", { name: "Total so far" }));
+  expect(
+    within(dialog).getByText(
+      "One running total and where it went, by category. Entries you add by hand can go without a date.",
+    ),
+  ).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Add tracker" }));
 
   await waitFor(() =>
@@ -212,7 +229,7 @@ test("creates a tracker, selects it and says so", async () => {
       {
         method: "POST",
         path: "/trackers",
-        body: { name: "Cabin build", kind: "out", follow_by: "time" },
+        body: { name: "Cabin build", kind: "out", follow_by: "total" },
       },
     ]),
   );
@@ -852,5 +869,145 @@ describe("on a narrow page", () => {
       await screen.findByRole("region", { name: "Trackers" }),
     ).toBeInTheDocument();
     expect(router.state.location.search).toEqual({});
+  });
+});
+
+describe("Follow it by", () => {
+  test("is sent as time by default", async () => {
+    const { user } = renderTab("/admin/trackers", { trackers: [] });
+    await user.click(
+      (await screen.findAllByRole("button", { name: "Add tracker" }))[0]!,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Add a tracker" });
+    await user.type(within(dialog).getByLabelText("Name"), "Cabin build");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add tracker" }),
+    );
+    await waitFor(() =>
+      expect(writes[0]!.body).toEqual({
+        name: "Cabin build",
+        kind: "both",
+        follow_by: "time",
+      }),
+    );
+  });
+
+  test("Details saves on change and says so", async () => {
+    const { user } = renderTab("/admin/trackers?tracker=tr-pottery", {
+      trackers: [tracker({ account_ids: [], in_use: false })],
+    });
+    const group = await screen.findByRole("radiogroup", {
+      name: "Follow it by",
+    });
+    expect(
+      within(group).getByRole("radio", { name: "Over time" }),
+    ).toBeChecked();
+    await user.click(
+      within(group).getByRole("radio", { name: "Total so far" }),
+    );
+    await waitFor(() =>
+      expect(writes).toEqual([
+        {
+          method: "PATCH",
+          path: "/trackers/tr-pottery",
+          body: { follow_by: "total" },
+        },
+      ]),
+    );
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(
+          screen.getByRole("radiogroup", { name: "Follow it by" }),
+        ).getByRole("radio", { name: "Total so far" }),
+      ).toBeChecked(),
+    );
+  });
+
+  test("a failed save puts the old value back with an alert", async () => {
+    const { user } = renderTab("/admin/trackers?tracker=tr-pottery", {
+      trackers: [tracker({ account_ids: [], in_use: false })],
+    });
+    const group = await screen.findByRole("radiogroup", {
+      name: "Follow it by",
+    });
+    server.use(
+      http.patch("/api/v1/trackers/:id", () =>
+        problem(409, "conflict", "That tracker is busy"),
+      ),
+    );
+    await user.click(
+      within(group).getByRole("radio", { name: "Total so far" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That tracker is busy",
+    );
+    expect(
+      within(group).getByRole("radio", { name: "Over time" }),
+    ).toBeChecked();
+  });
+
+  test("Over time says where entries without a date stay", async () => {
+    const { user } = renderTab("/admin/trackers?tracker=tr-pottery", {
+      trackers: [
+        tracker({
+          account_ids: [],
+          in_use: false,
+          follow_by: "total",
+          undated: 4,
+        }),
+      ],
+    });
+    const group = await screen.findByRole("radiogroup", {
+      name: "Follow it by",
+    });
+    expect(screen.queryByText(/without a date/)).not.toHaveTextContent(
+      "stay in All time",
+    );
+    await user.click(within(group).getByRole("radio", { name: "Over time" }));
+    expect(
+      await screen.findByText(
+        /Its 4 entries without a date stay in All time, under No date\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("an archived tracker lists it, and a list row names Total so far only", async () => {
+    renderTab("/admin/trackers?tracker=tr-old", {
+      trackers: [
+        tracker({
+          id: "tr-cabin",
+          name: "Cabin build",
+          kind: "out",
+          follow_by: "total",
+          category_count: 1,
+          account_ids: [],
+        }),
+        tracker({
+          id: "tr-old",
+          name: "Old stall",
+          sort_order: 1,
+          archived_at: "2026-01-01T00:00:00Z",
+          follow_by: "total",
+        }),
+        tracker({
+          id: "tr-pottery",
+          sort_order: 2,
+          kind: "out",
+          category_count: 2,
+          account_ids: [],
+        }),
+      ],
+    });
+    const details = await screen.findByRole("region", { name: "Old stall" });
+    expect(within(details).getByText("Follow it by")).toBeInTheDocument();
+    expect(within(details).getByText("Total so far")).toBeInTheDocument();
+    const list = screen.getByRole("region", { name: "Trackers" });
+    expect(
+      within(list).getByText("Money out · total so far · 1 category"),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByText("Money out · 2 categories"),
+    ).toBeInTheDocument();
   });
 });

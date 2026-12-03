@@ -3459,6 +3459,18 @@
         "out": "Money out",
         "both": "Money in and out"
       },
+      "summaryTotal": "total so far",
+      "followBy": "Follow it by",
+      "follow": {
+        "time": "Over time",
+        "total": "Total so far"
+      },
+      "followHint": {
+        "time": "Totals by year and a chart by month, like a side business.",
+        "total": "One running total and where it went, by category. Entries you add by hand can go without a date."
+      },
+      "followUndated_one": "Its {{count}} entry without a date stays in All time, under No date.",
+      "followUndated_other": "Its {{count}} entries without a date stay in All time, under No date.",
       "categoriesCount_one": "{{count}} category",
       "categoriesCount_other": "{{count}} categories",
       "accountsCount_one": "{{count}} account",

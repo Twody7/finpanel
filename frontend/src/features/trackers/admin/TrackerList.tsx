@@ -31,7 +31,7 @@ import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { IconButton } from "@/shared/ui/IconButton";
 import type { Tracker } from "../api";
-import { kindOf } from "./kinds";
+import { followOf, kindOf } from "./kinds";
 
 type Props = {
   /** Every tracker, archived ones included, in the menu's order. */
@@ -201,6 +201,8 @@ function SortableRow({
   } = useSortable({ id: tr.id });
   const summary = [
     t(`trackers.admin.summaryKind.${kindOf(tr)}`),
+    // Over time is the default: only the other mode is named.
+    followOf(tr) === "total" && t("trackers.admin.summaryTotal"),
     t("trackers.admin.categoriesCount", { count: tr.category_count }),
     // No account of its own is left out, not written.
     tr.account_ids.length > 0 &&
