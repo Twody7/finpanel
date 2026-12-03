@@ -80,10 +80,24 @@ class FigureSlot(BaseModel):
     money_out: Decimal
 
 
+class CategoryFigure(BaseModel):
+    # None: the own accounts' entries with no category ("No category").
+    category_id: uuid.UUID | None
+    # As the totals decide it: the category's kind, else the tracker's side (by sign for
+    # "both").
+    side: Literal["in", "out"]
+    # In the base currency, signed as the side's total ("out" is what was spent, so a
+    # refund lowers it); 0 when every counted entry is in another currency.
+    amount: Decimal
+    # Its booked counted entries left out for being in another currency.
+    other_currency: int
+
+
 class TrackerFiguresOut(BaseModel):
     kind: Kind
+    follow_by: FollowBy
     period: str
-    # Counts-in years of every entry the page lists, ascending.
+    # Counts-in years of every dated entry the page lists, ascending.
     years: list[int]
     first_month: str | None
     granularity: Literal["month", "year"]
@@ -98,6 +112,13 @@ class TrackerFiguresOut(BaseModel):
     # for being in another currency, both within the period.
     pending_total: Decimal
     other_currency: int
+    # Entries without a date the page lists (All time only: a year holds none). They count
+    # in All time's totals and by_category, never in series, years or first_month.
+    undated: int
+    # The totals by category: side "in" then "out"; within a side, positive amounts largest
+    # first, then zero and negative ones, then those only in other currencies, and the
+    # "No category" line last.
+    by_category: list[CategoryFigure]
 
 
 class TrackerAccountIn(BaseModel):

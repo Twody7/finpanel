@@ -48,18 +48,25 @@ from finpanel.modules.household import service as household_service
 Direction = Literal["older", "newer"]
 
 
+# A cursor's fourth field, present only at an entry without a date (a tracker's list).
+_UNDATED = "undated"
+
+
 def encode_cursor(direction: Direction, pos: tx.Position) -> str:
-    raw = f"{direction}|{pos.effective_date.isoformat()}|{pos.id}".encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    raw = f"{direction}|{pos.effective_date.isoformat()}|{pos.id}"
+    if not pos.dated:
+        raw += f"|{_UNDATED}"
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
 
 def decode_cursor(raw: str) -> tuple[Direction, tx.Position]:
     try:
         text = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
-        direction, day, id_ = text.split("|")
-        if direction not in ("older", "newer"):
+        direction, day, id_, *rest = text.split("|")
+        if direction not in ("older", "newer") or rest not in ([], [_UNDATED]):
             raise ValueError(direction)
-        return cast(Direction, direction), tx.Position(date.fromisoformat(day), uuid.UUID(id_))
+        pos = tx.Position(date.fromisoformat(day), uuid.UUID(id_), dated=not rest)
+        return cast(Direction, direction), pos
     except (ValueError, binascii.Error) as exc:  # UnicodeDecodeError is a ValueError
         raise BadRequest("Invalid cursor") from exc
 
@@ -179,6 +186,7 @@ async def transaction_page(
     include_booked_elsewhere: bool = True,
     tracker_id: uuid.UUID | None = None,
     period: str | None = None,
+    no_category: bool = False,
 ) -> TransactionPageOut:
     if month is not None and year is not None:
         raise BadRequest("Give a month or a year, not both")
@@ -187,9 +195,13 @@ async def transaction_page(
     if tracker_id is None:
         if period is not None:
             raise Unprocessable("A period belongs to a tracker's list")
+        if no_category:
+            raise Unprocessable("No category belongs to a tracker's list")
     else:
         if month is not None or year is not None or view != "all" or rule_id is not None:
             raise Unprocessable("A tracker's list takes a period, not a month, year, view or rule")
+        if no_category and category_id is not None:
+            raise Unprocessable("Give a category or no category, not both")
         if tracker_id not in (await tracker_facts.get(session, household_id)).kinds:
             raise NotFound("Tracker not found")
         if period not in (None, "all"):
@@ -208,6 +220,7 @@ async def transaction_page(
         year=year,
         tracker_id=tracker_id,
         reporting_year=tracker_year,
+        no_category=no_category,
     )
     older = newer = None
     if cursor:

@@ -57,6 +57,9 @@ async def list_(
     # Not with month, year, view or rule_id.
     tracker_id: uuid.UUID | None = None,
     period: str | None = Query(None, pattern=PERIOD_PATTERN),
+    # With tracker_id only: its own accounts' entries with no category, no transfer and not
+    # excluded (what its figures' "No category" lines sum, plus the pending ones).
+    no_category: bool = False,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> TransactionPageOut:
@@ -76,6 +79,7 @@ async def list_(
         include_booked_elsewhere=include_booked_elsewhere,
         tracker_id=tracker_id,
         period=period,
+        no_category=no_category,
     )
 
 

@@ -3388,6 +3388,20 @@ export interface components {
       /** Delta */
       delta: string;
     };
+    /** CategoryFigure */
+    CategoryFigure: {
+      /** Category Id */
+      category_id: string | null;
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: "in" | "out";
+      /** Amount */
+      amount: string;
+      /** Other Currency */
+      other_currency: number;
+    };
     /** CategoryIn */
     CategoryIn: {
       /** Name */
@@ -5958,6 +5972,11 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
       /** Period */
       period: string;
       /** Years */
@@ -5985,6 +6004,10 @@ export interface components {
       pending_total: string;
       /** Other Currency */
       other_currency: number;
+      /** Undated */
+      undated: number;
+      /** By Category */
+      by_category: components["schemas"]["CategoryFigure"][];
     };
     /** TrackerIn */
     TrackerIn: {
@@ -8587,6 +8610,7 @@ export interface operations {
         order?: "asc" | "desc";
         tracker_id?: string | null;
         period?: string | null;
+        no_category?: boolean;
       };
       header?: never;
       path?: never;

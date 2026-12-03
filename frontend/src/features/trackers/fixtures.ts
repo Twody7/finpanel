@@ -84,6 +84,7 @@ export const CABIN_ACCOUNT = {
 
 export const figures = (o: Partial<TrackerFigures> = {}): TrackerFigures => ({
   kind: "both",
+  follow_by: "time",
   period: "all",
   years: [2024, 2025],
   first_month: "2024-03",
@@ -97,6 +98,8 @@ export const figures = (o: Partial<TrackerFigures> = {}): TrackerFigures => ({
   ],
   pending_total: "0.0000",
   other_currency: 0,
+  undated: 0,
+  by_category: [],
   ...o,
 });
 

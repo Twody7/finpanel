@@ -18,8 +18,8 @@ from __future__ import annotations
 import typing
 import uuid
 from calendar import monthrange
-from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -92,12 +92,17 @@ class TxFilter:
     # refuses it with `month`, `year`, `view` and `rule_id`.
     tracker_id: uuid.UUID | None = None
     reporting_year: int | None = None
+    # A tracker's list only: its own accounts' entries with no outcome (what its figures'
+    # "No category" lines sum, plus the pending ones).
+    no_category: bool = False
 
 
 @dataclass(frozen=True)
 class Position:
     effective_date: date
     id: uuid.UUID
+    # False for an entry without a date: a tracker's list puts those after every dated one.
+    dated: bool = True
 
 
 @dataclass(frozen=True)
@@ -130,7 +135,7 @@ class TxRow:
 
     @property
     def position(self) -> Position:
-        return Position(self.effective_date, self.id)
+        return Position(self.effective_date, self.id, self.date_known)
 
 
 @dataclass(frozen=True)
@@ -361,9 +366,17 @@ def _conditions(f: TxFilter, facts: TrackerFacts) -> list[ColumnElement[bool]]:
     if f.tracker_id is not None:
         tc = [T.household_id == f.household_id, tracker_scope(f.tracker_id, facts)]
         if f.reporting_year is not None:
-            tc.append(_reporting_year(f.reporting_year))
+            # A year lists dated entries only: one without a date has no counts-in month.
+            tc.extend([_reporting_year(f.reporting_year), T.date_known.is_(True)])
         if f.category_id is not None:
             tc.append(T.category_id == f.category_id)
+        if f.no_category:
+            own_accounts = sorted(a for a, t in facts.account_tracker.items() if t == f.tracker_id)
+            tc.append(
+                and_(T.account_id.in_(own_accounts), T.classification.is_(None))
+                if own_accounts
+                else false()
+            )
         if f.account_id is not None:
             tc.append(T.account_id == f.account_id)
         if f.q and f.q.strip():
@@ -435,8 +448,20 @@ async def list_transactions(
     starts after a row, not after a count of rows that may since have left the filter.
     `older_than` / `newer_than` are positions in time, whichever way the list runs: newest
     first, the next page is older than the last row; oldest first, it is newer.
+
+    A tracker's list puts its entries without a date after every dated one in both orders
+    (`_tracker_page`); Expenses never holds one, and keeps the plain (effective_date, id) key.
     """
     conds = _conditions(f, await tracker_facts.get(session, f.household_id))
+    if f.tracker_id is not None:
+        return await _tracker_page(
+            session,
+            conds,
+            oldest_first=oldest_first,
+            older_than=older_than,
+            newer_than=newer_than,
+            limit=limit,
+        )
     q = _select().where(*conds)
     asc = (T.effective_date.asc(), T.id.asc())
     desc = (T.effective_date.desc(), T.id.desc())
@@ -459,6 +484,66 @@ async def list_transactions(
     first = (rows[0].position.effective_date, rows[0].position.id)
     before = _KEY < first if oldest_first else _KEY > first
     start = await _count(session, [*conds, before])
+    return TxPage(rows, total, start, start > 0, start + len(rows) < total)
+
+
+def _after(pos: Position, *, oldest_first: bool) -> ColumnElement[bool]:
+    """Rows after `pos` in a tracker list's order: dated rows by (effective_date, id), newest
+    or oldest first, then the rows without a date in that same order."""
+    key = (pos.effective_date, pos.id)
+    same = _KEY > key if oldest_first else _KEY < key
+    if pos.dated:
+        return or_(T.date_known.is_(False), and_(T.date_known.is_(True), same))
+    return and_(T.date_known.is_(False), same)
+
+
+def _before(pos: Position, *, oldest_first: bool) -> ColumnElement[bool]:
+    """Rows before `pos` in a tracker list's order (the mirror of `_after`)."""
+    key = (pos.effective_date, pos.id)
+    same = _KEY < key if oldest_first else _KEY > key
+    if pos.dated:
+        return and_(T.date_known.is_(True), same)
+    return or_(T.date_known.is_(True), and_(T.date_known.is_(False), same))
+
+
+async def _tracker_page(
+    session: AsyncSession,
+    conds: Sequence[ColumnElement[bool]],
+    *,
+    oldest_first: bool,
+    older_than: Position | None,
+    newer_than: Position | None,
+    limit: int,
+) -> TxPage:
+    """`list_transactions` for a tracker's list, keyed on (dated, effective_date, id): dated
+    entries first in both orders, then those without a date (by their stored day, in the
+    list's direction). A cursor's "older"/"newer" is read as after/before in that order."""
+    asc = (T.effective_date.asc(), T.id.asc())
+    desc = (T.effective_date.desc(), T.id.desc())
+    # The list's order, and its mirror for a page read backwards from a cursor.
+    forward = (T.date_known.desc(), *(asc if oldest_first else desc))
+    backward = (T.date_known.asc(), *(desc if oldest_first else asc))
+    q = _select().where(*conds)
+    # Newest first, the next page is older; oldest first, it is newer.
+    after = older_than if not oldest_first else newer_than
+    before = newer_than if not oldest_first else older_than
+    if after is not None:
+        q = q.where(_after(after, oldest_first=oldest_first)).order_by(*forward)
+        reverse = False
+    elif before is not None:
+        q = q.where(_before(before, oldest_first=oldest_first)).order_by(*backward)
+        reverse = True
+    else:
+        q = q.order_by(*forward)
+        reverse = False
+    result = list((await session.execute(q.limit(limit))).all())
+    if reverse:
+        result.reverse()
+    rows = [_row(t, name) for t, name in result]
+    total = await _count(session, conds)
+    if not rows:
+        return TxPage([], total, 0, False, False)
+    start = await _count(session, [*conds, _before(rows[0].position, oldest_first=oldest_first)])
     return TxPage(rows, total, start, start > 0, start + len(rows) < total)
 
 
@@ -1501,10 +1586,13 @@ async def category_totals(
 
 @dataclass(frozen=True)
 class TrackerSum:
+    # An entry without a date has no month: `month` is then its stored day's, which only
+    # groups it (never chart it).
     month: date
     category_id: uuid.UUID | None
     positive: bool
     total: Decimal
+    dated: bool = True
 
 
 @dataclass(frozen=True)
@@ -1514,6 +1602,10 @@ class TrackerStats:
     years: list[int]
     first_month: date | None
     last_month: date | None
+    # The listed entries without a date (All time only; a year holds none).
+    undated: int = 0
+    # `other_currency` per (category, sign): the uncategorised ones under None.
+    other_currency_by: Mapping[tuple[uuid.UUID | None, bool], int] = field(default_factory=dict)
 
 
 def _tracker_counted(
@@ -1539,25 +1631,31 @@ async def tracker_sums(
     currency: str,
     year: int | None,
 ) -> list[TrackerSum]:
-    """Signed booked sums per (counts-in month, category, sign) of what counts in a tracker,
-    in `currency`; the uncategorised ones (category None) come from `account_ids` only."""
+    """Signed booked sums per (counts-in month, category, sign, dated) of what counts in a
+    tracker, in `currency`; the uncategorised ones (category None) come from `account_ids`
+    only. A year holds dated entries only; All time also those without a date."""
     month = REPORTING_MONTH.label("month")
     positive = (T.amount > 0).label("positive")
     stmt = (
-        select(month, T.category_id, positive, func.sum(T.amount))
+        select(month, T.category_id, positive, T.date_known, func.sum(T.amount))
         .where(
             T.household_id == household_id,
             _tracker_counted(category_ids, account_ids),
             T.currency == currency,
-            *([_reporting_year(year)] if year is not None else []),
+            *_tracker_period(year),
         )
-        .group_by(month, T.category_id, positive)
+        .group_by(month, T.category_id, positive, T.date_known)
         .order_by(month)
     )
     return [
-        TrackerSum(m, cid, bool(pos), Decimal(total))
-        for m, cid, pos, total in (await session.execute(stmt)).all()
+        TrackerSum(m, cid, bool(pos), Decimal(total), bool(dated))
+        for m, cid, pos, dated, total in (await session.execute(stmt)).all()
     ]
+
+
+def _tracker_period(year: int | None) -> list[ColumnElement[bool]]:
+    """A tracker's period: a counts-in year (dated entries only), or All time (None)."""
+    return [] if year is None else [_reporting_year(year), T.date_known.is_(True)]
 
 
 async def tracker_stats(
@@ -1569,34 +1667,47 @@ async def tracker_stats(
     currency: str,
     year: int | None,
 ) -> TrackerStats:
-    """What sits beside a tracker's totals: its pending entries' sum and the booked counted
-    entries in other currencies (both within `year`), and, over every period, the counts-in
-    years of everything its page lists and the first and last month of what counts."""
+    """What sits beside a tracker's totals: its pending entries' sum, the booked counted
+    entries in other currencies (in all and per category and sign) and the entries without a
+    date (all within `year`: a year holds none of those), and, over every period, the
+    counts-in years of every dated entry its page lists and the first and last month of the
+    dated ones that count."""
     listed = or_(
         T.category_id.in_(sorted(category_ids)) if category_ids else false(),
         T.account_id.in_(sorted(account_ids)) if account_ids else false(),
     )
     counted = _tracker_counted(category_ids, account_ids)
-    in_period = [_reporting_year(year)] if year is not None else []
+    in_period = _tracker_period(year)
     zero = Decimal("0")
-    pending, other = (
+    pending, undated = (
         await session.execute(
             select(
                 func.coalesce(
                     func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
                     zero,
                 ),
-                func.count().filter(and_(counted, T.currency != currency)),
+                func.count().filter(T.date_known.is_(False)),
             ).where(T.household_id == household_id, listed, *in_period)
         )
     ).one()
+    positive = (T.amount > 0).label("positive")
+    other_by = {
+        (cid, bool(pos)): int(n)
+        for cid, pos, n in (
+            await session.execute(
+                select(T.category_id, positive, func.count())
+                .where(T.household_id == household_id, counted, T.currency != currency, *in_period)
+                .group_by(T.category_id, positive)
+            )
+        ).all()
+    }
     year_expr = extract("year", REPORTING_MONTH)
     years = [
         int(y)
         for (y,) in (
             await session.execute(
                 select(year_expr)
-                .where(T.household_id == household_id, listed)
+                .where(T.household_id == household_id, listed, T.date_known.is_(True))
                 .distinct()
                 .order_by(year_expr)
             )
@@ -1605,11 +1716,13 @@ async def tracker_stats(
     first, last = (
         await session.execute(
             select(func.min(REPORTING_MONTH), func.max(REPORTING_MONTH)).where(
-                T.household_id == household_id, counted
+                T.household_id == household_id, counted, T.date_known.is_(True)
             )
         )
     ).one()
-    return TrackerStats(Decimal(pending), int(other), years, first, last)
+    return TrackerStats(
+        Decimal(pending), sum(other_by.values()), years, first, last, int(undated), other_by
+    )
 
 
 async def booked_counts_by_month(
