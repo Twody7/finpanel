@@ -3391,7 +3391,8 @@
       "caption_month": "{{name}}, {{period}}, by month",
       "caption_year": "{{name}}, {{period}}, by year",
       "empty": "Nothing categorised in {{period}}",
-      "emptyAll": "Nothing categorised yet"
+      "emptyAll": "Nothing categorised yet",
+      "allUndated": "None of its entries has a date, so there's nothing to chart."
     },
     "figures": {
       "earned": "Earned",
@@ -3400,14 +3401,37 @@
       "out": "Out",
       "result": "Result"
     },
+    "total": {
+      "title": "Total so far"
+    },
+    "byCategory": {
+      "title": "By category",
+      "in": "In",
+      "out": "Out",
+      "otherOnly": "Other currency",
+      "line": "{{name}}: {{amount}}, {{share}} of {{side}}, show its entries",
+      "lineActive": "{{name}}: {{amount}}, {{share}} of {{side}}, showing its entries. Show all entries",
+      "lineNoShare": "{{name}}: {{amount}}, show its entries",
+      "lineNoShareActive": "{{name}}: {{amount}}, showing its entries. Show all entries",
+      "side": {
+        "in": "income",
+        "out": "spending"
+      }
+    },
     "notes": {
-      "pending": "<amount>{{amount}}</amount> pending"
+      "pending": "<amount>{{amount}}</amount> pending",
+      "undated_one": "{{count}} entry without a date is in the total, not the chart",
+      "undated_other": "{{count}} entries without a date are in the total, not the chart",
+      "undatedBoth_one": "{{count}} entry without a date is in the totals, not the chart",
+      "undatedBoth_other": "{{count}} entries without a date are in the totals, not the chart"
     },
     "entries": {
       "title": "Entries",
       "noCategory": "No category",
       "filtersEmpty": "No entries match",
-      "clearFilters": "Clear filters"
+      "clearFilters": "Clear filters",
+      "showing": "Showing the entries in {{name}}",
+      "showingAll": "Showing all entries"
     },
     "manual": {
       "ownAccounts": "{{name}}'s accounts",

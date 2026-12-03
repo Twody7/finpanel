@@ -28,6 +28,7 @@ import {
   TRACKER_CATEGORIES,
   tracker,
 } from "./fixtures";
+import type { Category } from "@/features/categories/useCategories";
 import type { Tracker, TrackerFigures } from "./api";
 
 type Setup = {
@@ -37,6 +38,10 @@ type Setup = {
   accounts?: unknown[];
   /** The figures answer 500. */
   failFigures?: boolean;
+  /** How long the figures take to answer, by period (ms; none by default). */
+  figuresDelay?: (period: string) => number;
+  /** The trackers' categories `include_trackers` adds (Pottery stall's by default). */
+  trackerCategories?: Category[];
 };
 
 /** Every request the page made to the figures and the tracker's list, by query string. */
@@ -48,9 +53,11 @@ function renderTracker(url: string, s: Setup = {}) {
     http.get("/api/v1/trackers", () =>
       HttpResponse.json(s.trackers ?? [tracker()]),
     ),
-    http.get("/api/v1/trackers/:id/figures", ({ request }) => {
+    http.get("/api/v1/trackers/:id/figures", async ({ request }) => {
       const q = new URL(request.url).searchParams;
       requests.figures.push(q);
+      const wait = s.figuresDelay?.(q.get("period") ?? "all");
+      if (wait) await new Promise((r) => setTimeout(r, wait));
       if (s.failFigures)
         return HttpResponse.json(
           { type: "x", title: "boom", status: 500, detail: "" },
@@ -70,7 +77,7 @@ function renderTracker(url: string, s: Setup = {}) {
       const q = new URL(request.url).searchParams;
       return HttpResponse.json(
         q.get("include_trackers") === "true"
-          ? [...CATEGORIES, ...TRACKER_CATEGORIES]
+          ? [...CATEGORIES, ...(s.trackerCategories ?? TRACKER_CATEGORIES)]
           : CATEGORIES,
       );
     }),
@@ -704,5 +711,389 @@ describe("TrackersPage pending entries", () => {
         selector: "span[aria-hidden='true']",
       }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("TrackersPage followed by its total", () => {
+  const kiln: Category = {
+    ...TRACKER_CATEGORIES[1]!,
+    id: "c-kiln",
+    name: "Kiln",
+    emoji: "🔥",
+    archived_at: "2026-01-01T00:00:00Z",
+  };
+  const CATS = [...TRACKER_CATEGORIES, kiln];
+  const total = (o: Partial<Tracker> = {}) =>
+    tracker({ kind: "out", follow_by: "total", ...o });
+  const totalFigures = (o: Partial<TrackerFigures> = {}) =>
+    figures({
+      kind: "out",
+      follow_by: "total",
+      spent: "1000.0000",
+      money_in: undefined,
+      money_out: undefined,
+      result: undefined,
+      years: [2025],
+      by_category: [
+        {
+          category_id: "c-clay",
+          side: "out",
+          amount: "600.0000",
+          other_currency: 0,
+        },
+        {
+          category_id: "c-kiln",
+          side: "out",
+          amount: "300.0000",
+          other_currency: 0,
+        },
+        {
+          category_id: null,
+          side: "out",
+          amount: "100.0000",
+          other_currency: 0,
+        },
+      ],
+      ...o,
+    });
+  const setup = (url = "/trackers/tr-pottery", s: Setup = {}) =>
+    renderTracker(url, {
+      trackers: [total()],
+      figures: () => totalFigures(),
+      trackerCategories: CATS,
+      ...s,
+    });
+
+  test("no period: one card, Total so far, its lines by category with amount and share", async () => {
+    setup();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Total so far" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "All time" })).toBeNull();
+    expect(screen.queryByText(/^Since /)).toBeNull();
+    expect(
+      within(screen.getByTestId("tracker-figures")).getByText("€1,000.00"),
+    ).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: "By category" });
+    expect(
+      within(group).getByRole("heading", { level: 3, name: "By category" }),
+    ).toBeInTheDocument();
+    const links = within(group).getAllByRole("link");
+    expect(links.map((l) => l.getAttribute("aria-label"))).toEqual([
+      "Clay: €600.00, 60% of spending, show its entries",
+      "Kiln (archived): €300.00, 30% of spending, show its entries",
+      "No category: €100.00, 10% of spending, show its entries",
+    ]);
+    expect(links[0]).toHaveTextContent(/Clay.*€600\.00.*60%/);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      expect.stringContaining("category=c-clay"),
+    );
+    expect(links[2]).toHaveAttribute(
+      "href",
+      expect.stringContaining("category=none"),
+    );
+    // One side: no side headings.
+    expect(within(group).queryByRole("heading", { level: 4 })).toBeNull();
+  });
+
+  test("asks for all time even with a year in the URL, drops it, and keeps the stored period", async () => {
+    localStorage.setItem("finpanel.trackerPeriod.tr-pottery", "2024");
+    const { router } = setup("/trackers/tr-pottery?period=2025");
+    await screen.findByRole("group", { name: "By category" });
+    await waitFor(() =>
+      expect(router.state.location.href).not.toContain("period"),
+    );
+    expect(requests.figures.map((q) => q.get("period"))).not.toContain("2025");
+    expect(requests.figures.every((q) => q.get("period") === "all")).toBe(true);
+    expect(requests.txns.at(-1)?.get("period")).toBe("all");
+    expect(localStorage.getItem("finpanel.trackerPeriod.tr-pottery")).toBe(
+      "2024",
+    );
+  });
+
+  test("a line filters the entries, keeps focus and says so; pressed again it shows everything", async () => {
+    const { router, user } = setup();
+    const clay = await screen.findByRole("link", { name: /^Clay:/ });
+    await user.click(clay);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        category: "c-clay",
+      }),
+    );
+    await waitFor(() =>
+      expect(requests.txns.at(-1)?.get("category_id")).toBe("c-clay"),
+    );
+    const active = screen.getByRole("link", { name: /^Clay:/ });
+    expect(active).toHaveAttribute("aria-current", "true");
+    expect(active).toHaveAttribute(
+      "aria-label",
+      "Clay: €600.00, 60% of spending, showing its entries. Show all entries",
+    );
+    expect(active.getAttribute("href")).not.toContain("category");
+    expect(active).toHaveFocus();
+    expect(
+      screen.getByText("Showing the entries in Clay", {
+        selector: "[role=status]",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Kiln/ })).not.toHaveAttribute(
+      "aria-current",
+    );
+    await user.click(active);
+    await waitFor(() =>
+      expect(router.state.location.href).not.toContain("category"),
+    );
+    expect(screen.getByRole("link", { name: /^Clay:/ })).toHaveFocus();
+    expect(
+      screen.getByText("Showing all entries", { selector: "[role=status]" }),
+    ).toBeInTheDocument();
+  });
+
+  test("the URL's category marks its line, No category too", async () => {
+    setup("/trackers/tr-pottery?category=none");
+    const line = await screen.findByRole("link", { name: /^No category:/ });
+    expect(line).toHaveAttribute("aria-current", "true");
+  });
+
+  test("the list scrolls into view only when it starts below the window", async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    const rect = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({ top: 200 } as DOMRect);
+    try {
+      const { user } = setup();
+      await user.click(await screen.findByRole("link", { name: /^Clay:/ }));
+      expect(scroll).not.toHaveBeenCalled();
+      rect.mockReturnValue({ top: window.innerHeight + 40 } as DOMRect);
+      await user.click(screen.getByRole("link", { name: /^Kiln/ }));
+      expect(scroll).toHaveBeenCalledWith(
+        expect.objectContaining({ block: "start" }),
+      );
+    } finally {
+      rect.mockRestore();
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  test("pressing a line, or dropping a year from the URL, keeps the page where it was scrolled", async () => {
+    const { router, user } = setup();
+    const clay = await screen.findByRole("link", { name: /^Clay:/ });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      await user.click(clay);
+      await waitFor(() =>
+        expect(router.state.location.href).toContain("category=c-clay"),
+      );
+      await user.click(screen.getByRole("link", { name: /^Clay:/ }));
+      await waitFor(() =>
+        expect(router.state.location.href).not.toContain("category"),
+      );
+      // A year linked to later: the page drops it, and stays put doing so.
+      await router.navigate({
+        to: "/trackers/{-$tab}",
+        params: { tab: "tr-pottery" },
+        search: { period: 2025 },
+        resetScroll: false,
+      });
+      await waitFor(() =>
+        expect(router.state.location.href).not.toContain("period"),
+      );
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
+  test("a tracker counting both ways lists In then Out, each under its heading", async () => {
+    setup("/trackers/tr-pottery", {
+      trackers: [total({ kind: "both" })],
+      figures: () =>
+        totalFigures({
+          kind: "both",
+          spent: undefined,
+          money_in: "400.0000",
+          money_out: "900.0000",
+          result: "-500.0000",
+          by_category: [
+            {
+              category_id: "c-sales",
+              side: "in",
+              amount: "400.0000",
+              other_currency: 0,
+            },
+            {
+              category_id: "c-clay",
+              side: "out",
+              amount: "600.0000",
+              other_currency: 0,
+            },
+            {
+              category_id: "c-kiln",
+              side: "out",
+              amount: "300.0000",
+              other_currency: 0,
+            },
+          ],
+        }),
+    });
+    const income = await screen.findByRole("list", { name: "In" });
+    const spending = screen.getByRole("list", { name: "Out" });
+    expect(
+      within(income)
+        .getAllByRole("link")
+        .map((l) => l.getAttribute("aria-label")),
+    ).toEqual(["Sales: €400.00, 100% of income, show its entries"]);
+    expect(within(spending).getAllByRole("link")).toHaveLength(2);
+    expect(
+      income.compareDocumentPosition(spending) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("Hide amounts hides the amounts and keeps the shares", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    setup();
+    const clay = await screen.findByRole("link", {
+      name: "Clay: hidden, 60% of spending, show its entries",
+    });
+    expect(within(clay).getByText("60%")).toBeVisible();
+    expect(within(clay).getByText("€600.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  test("a tracker whose only entries have no date shows its figures", async () => {
+    setup("/trackers/tr-pottery", {
+      figures: () =>
+        totalFigures({
+          years: [],
+          first_month: null,
+          series: [],
+          undated: 1,
+          spent: "50.0000",
+          by_category: [
+            {
+              category_id: "c-clay",
+              side: "out",
+              amount: "50.0000",
+              other_currency: 0,
+            },
+          ],
+        }),
+    });
+    expect(
+      await screen.findByRole("link", { name: /^Clay: €50\.00, 100%/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing in Pottery stall yet")).toBeNull();
+    // Nothing about dates on this page: every entry is in every figure.
+    expect(screen.queryByText(/without a date/)).toBeNull();
+  });
+
+  test("entries that add up to nothing say nothing is categorised yet", async () => {
+    setup("/trackers/tr-pottery", {
+      figures: () => totalFigures({ spent: "0.0000", by_category: [] }),
+    });
+    const group = await screen.findByRole("group", { name: "By category" });
+    expect(group).toHaveTextContent("Nothing categorised yet");
+  });
+});
+
+describe("TrackersPage over time, with entries without a date", () => {
+  test("All time notes them first, in the total but not the chart", async () => {
+    renderTracker("/trackers/tr-pottery", {
+      trackers: [tracker({ kind: "out" })],
+      figures: (period) =>
+        figures({
+          period,
+          kind: "out",
+          spent: "311.5400",
+          money_in: undefined,
+          money_out: undefined,
+          result: undefined,
+          undated: 3,
+          pending_total: "42.0000",
+        }),
+    });
+    const note = await screen.findByText(
+      "3 entries without a date are in the total, not the chart",
+    );
+    expect(note.parentElement!.firstElementChild).toBe(note);
+  });
+
+  test("a tracker counting both ways says totals", async () => {
+    renderTracker("/trackers/tr-pottery", {
+      figures: (period) => figures({ period, undated: 1 }),
+    });
+    expect(
+      await screen.findByText(
+        "1 entry without a date is in the totals, not the chart",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("a year says nothing of them", async () => {
+    renderTracker("/trackers/tr-pottery?period=2025", {
+      figures: (period) => figures({ period, undated: 3 }),
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /2025/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/without a date/)).toBeNull();
+  });
+
+  test("when none has a date, a stale year falls back to All time without saying it has nothing", async () => {
+    localStorage.setItem("finpanel.trackerPeriod.tr-pottery", "2024");
+    renderTracker("/trackers/tr-pottery", {
+      // A year holds none of them; All time takes a moment to answer.
+      figuresDelay: (period) => (period === "all" ? 80 : 0),
+      figures: (period) =>
+        figures({
+          period,
+          years: [],
+          first_month: null,
+          series: [],
+          undated: period === "all" ? 2 : 0,
+        }),
+    });
+    await waitFor(() =>
+      expect(requests.figures.map((q) => q.get("period"))).toContain("all"),
+    );
+    expect(screen.queryByText("Nothing in Pottery stall yet")).toBeNull();
+    expect(
+      await screen.findByText(
+        "None of its entries has a date, so there's nothing to chart.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nothing in Pottery stall yet")).toBeNull();
+  });
+
+  test("when none has a date: no period, and the chart says why it is empty", async () => {
+    renderTracker("/trackers/tr-pottery", {
+      figures: (period) =>
+        figures({
+          period,
+          years: [],
+          first_month: null,
+          series: [],
+          undated: 2,
+        }),
+    });
+    expect(
+      await screen.findByText(
+        "None of its entries has a date, so there's nothing to chart.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Period" })).toBeNull();
+    expect(screen.queryByText("Nothing in Pottery stall yet")).toBeNull();
+    expect(
+      screen.getByText(
+        "2 entries without a date are in the totals, not the chart",
+      ),
+    ).toBeInTheDocument();
   });
 });

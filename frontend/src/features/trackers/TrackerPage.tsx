@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Layers, Plus, Settings2 } from "lucide-react";
@@ -28,6 +28,7 @@ import {
   type Tracker,
   type TrackerPeriod,
 } from "./api";
+import { CategoryBreakdown } from "./CategoryBreakdown";
 import { FiguresCard } from "./FiguresCard";
 import { PeriodControl } from "./PeriodControl";
 import type { TrackersSearch } from "./search";
@@ -56,6 +57,10 @@ export function EditTrackerLink({ tracker }: { tracker: Tracker }) {
  * One tracker's page (UX §2, owner choices 2 and 5): its name and period, its figures and
  * chart, then its entries, stacked at every width. The period is kept in the URL and, per
  * tracker, in this browser; a year that no longer has entries falls back to All time.
+ *
+ * A tracker followed by its total (trackers-without-dates UX §2) has no period: it is All
+ * time, a year in the URL is dropped (the stored one is kept for Over time), and its figures
+ * card shows the breakdown by category, whose lines filter the entries.
  */
 export function TrackerPage({ tracker }: { tracker: Tracker }) {
   const { t } = useTranslation();
@@ -63,11 +68,32 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
   const search = useSearch({ strict: false }) as TrackersSearch;
   useDocumentTitle(t("trackers.docTitle", { name: tracker.name }));
   const id = tracker.id;
+  // From the tracker, not its figures: the right skeleton shows before they load.
+  const total = tracker.follow_by === "total";
   const [stored] = useState(() => readTrackerPeriod(id));
-  const period: TrackerPeriod = search.period ?? stored ?? "all";
+  const period: TrackerPeriod = total
+    ? "all"
+    : (search.period ?? stored ?? "all");
   const figures = useTrackerFigures(id, period);
   const data = figures.data;
   const currency = useHousehold().data?.base_currency;
+  const categoryData = useCategories(true, { includeTrackers: true });
+  const categories = useMemo(
+    () => (categoryData.data ?? []).filter((c) => c.tracker_id === id),
+    [categoryData.data, id],
+  );
+
+  const linkedYear = total && search.period !== undefined;
+  useEffect(() => {
+    if (linkedYear)
+      void navigate({
+        to: "/trackers/{-$tab}",
+        params: { tab: id },
+        search: (prev: TrackersSearch) => ({ category: prev.category }),
+        replace: true,
+        resetScroll: false,
+      });
+  }, [linkedYear, id, navigate]);
 
   const setPeriod = useCallback(
     (next: TrackerPeriod) => {
@@ -104,6 +130,33 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
     [id, navigate],
   );
 
+  // A breakdown line pressed: the status the entries read out, while its filter is shown,
+  // and the list brought up when it starts below the window (a phone, a short window).
+  const entriesRef = useRef<HTMLElement>(null);
+  const [picked, setPicked] = useState<{ category?: string; text: string }>();
+  const pick = useCallback(
+    (category: string | undefined, name: string) => {
+      setPicked({
+        category,
+        text: category
+          ? t("trackers.entries.showing", { name })
+          : t("trackers.entries.showingAll"),
+      });
+      const el = entriesRef.current;
+      if (el && el.getBoundingClientRect().top > window.innerHeight)
+        el.scrollIntoView({
+          block: "start",
+          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+        });
+    },
+    [t],
+  );
+  const status =
+    picked && picked.category === search.category ? picked.text : undefined;
+
   // A stored or linked year with no entries any more: All time.
   const settled = !!data && !figures.isPlaceholderData;
   const stale =
@@ -112,10 +165,17 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
     if (stale) setPeriod("all");
   }, [stale, setPeriod]);
 
-  const noEntries = !!data && data.years.length === 0;
+  // Entries without a date have no year: a tracker holding only those has figures. Judged
+  // on All time's own figures only: a stale year's hold none, and All time is on its way.
+  const noEntries =
+    !!data &&
+    data.period === "all" &&
+    data.years.length === 0 &&
+    data.undated === 0;
   const failed = figures.isError && !data;
   const busy = figures.isPlaceholderData || stale;
-  const control = data && !noEntries && (
+  // No years, nothing to choose: no control (all dateless, or followed by its total).
+  const control = !total && data && data.years.length > 0 && (
     <PeriodControl
       years={data.years}
       value={stale ? "all" : period}
@@ -129,7 +189,7 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
         title={tracker.name}
         actions={
           <>
-            {figures.isPending && (
+            {!total && figures.isPending && (
               <Delayed>
                 <Skeleton className="h-10 w-64 rounded-md" />
               </Delayed>
@@ -139,8 +199,10 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
           </>
         }
       />
-      {figures.isPending || (data && !currency) ? (
-        <PageSkeleton />
+      {figures.isPending ||
+      (data && !currency) ||
+      (total && categoryData.isPending) ? (
+        <PageSkeleton total={total} />
       ) : failed ? (
         <Alert tone="danger" role="alert">
           {errorMessage(figures.error, t)}
@@ -154,6 +216,18 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
             figures={data}
             currency={currency}
             busy={busy}
+            breakdown={
+              total ? (
+                <CategoryBreakdown
+                  figures={data}
+                  categories={categories}
+                  currency={currency}
+                  activeCategory={search.category}
+                  trackerId={id}
+                  onPick={pick}
+                />
+              ) : undefined
+            }
           />
           <TrackerEntries
             tracker={tracker}
@@ -161,6 +235,8 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
             category={search.category}
             onCategoryChange={setCategory}
             onShowYear={showYear}
+            status={status}
+            sectionRef={entriesRef}
           />
         </>
       ) : null}
@@ -168,18 +244,34 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
   );
 }
 
-/** The first load's outline: the chart card at its fixed height, the list's rows. */
-function PageSkeleton() {
+/**
+ * The first load's outline: the chart card at its fixed height, or a total's card with its
+ * "By category" lines, then the list's rows.
+ */
+function PageSkeleton({ total }: { total: boolean }) {
   return (
     <Delayed>
       <div aria-busy="true" className="flex flex-col gap-6">
         <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}>
-          <Skeleton className="h-5 w-24" />
+          <Skeleton className={total ? "h-5 w-28" : "h-5 w-24"} />
           <div className="flex flex-col gap-1">
-            <Skeleton className="h-4 w-24" />
+            <Skeleton className={total ? "h-4 w-16" : "h-4 w-24"} />
             <Skeleton className="h-8 w-36" />
           </div>
-          <Skeleton className="h-64 rounded-md" />
+          {total ? (
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-4 w-24" />
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex min-h-9 items-center gap-4">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-2 flex-1 rounded-full" />
+                  <Skeleton className="h-4 w-20" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Skeleton className="h-64 rounded-md" />
+          )}
         </div>
         <div className={`${CARD} px-4 py-3`}>
           <TableSkeleton rows={6} />

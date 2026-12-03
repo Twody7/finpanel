@@ -23,19 +23,25 @@ function NoteAmount({ children }: { children?: ReactNode }) {
 /**
  * The tracker page's figures and chart (UX §2.3): the period as its title, the totals its
  * kind has (Earned, Spent, or In · Out · Result), the chart, and a line for what the totals
- * leave out (pending entries, other currencies). While another period loads the previous
- * one stays, faded and marked busy.
+ * leave out (entries without a date on All time, pending entries, other currencies). While
+ * another period loads the previous one stays, faded and marked busy.
+ *
+ * A tracker followed by its total (`breakdown` given) is titled "Total so far" and shows its
+ * breakdown by category in the chart's place; its figures hold every entry, dated or not.
  */
 export function FiguresCard({
   name,
   figures,
   currency,
   busy,
+  breakdown,
 }: {
   name: string;
   figures: TrackerFigures;
   currency: string;
   busy: boolean;
+  /** The by-category breakdown that replaces the chart, for a tracker followed by its total. */
+  breakdown?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -43,8 +49,10 @@ export function FiguresCard({
   const titleId = useId();
   const now = currentMonth();
   const year = figures.period === "all" ? null : Number(figures.period);
-  const title =
-    year === null
+  const total = breakdown !== undefined;
+  const title = total
+    ? t("trackers.total.title")
+    : year === null
       ? t("trackers.chart.all")
       : String(year) === now.slice(0, 4)
         ? t("trackers.chart.yearSoFar", { year })
@@ -53,7 +61,7 @@ export function FiguresCard({
     formatMoney(v ?? "0", currency, locale, {
       signDisplay: signed ? "exceptZero" : "auto",
     });
-  const total = (label: string, v: string | null | undefined) => (
+  const stat = (label: string, v: string | null | undefined) => (
     <Stat
       key={label}
       fit
@@ -63,12 +71,12 @@ export function FiguresCard({
   );
   const stats =
     figures.kind === "in"
-      ? [total(t("trackers.figures.earned"), figures.earned)]
+      ? [stat(t("trackers.figures.earned"), figures.earned)]
       : figures.kind === "out"
-        ? [total(t("trackers.figures.spent"), figures.spent)]
+        ? [stat(t("trackers.figures.spent"), figures.spent)]
         : [
-            total(t("trackers.figures.in"), figures.money_in),
-            total(t("trackers.figures.out"), figures.money_out),
+            stat(t("trackers.figures.in"), figures.money_in),
+            stat(t("trackers.figures.out"), figures.money_out),
             <Stat
               key="result"
               fit
@@ -81,7 +89,7 @@ export function FiguresCard({
               }
             />,
           ];
-  const legend = figures.kind === "both" && hasBars(figures) && (
+  const legend = !total && figures.kind === "both" && hasBars(figures) && (
     <div
       data-testid="tracker-legend"
       aria-hidden="true"
@@ -107,9 +115,9 @@ export function FiguresCard({
     >
       <SectionHeader
         titleId={titleId}
-        title={<span aria-live="polite">{title}</span>}
+        title={total ? title : <span aria-live="polite">{title}</span>}
         description={
-          year === null && figures.first_month
+          !total && year === null && figures.first_month
             ? t("trackers.chart.since", {
                 month: monthLabel(figures.first_month, vocab, "short"),
               })
@@ -124,14 +132,29 @@ export function FiguresCard({
         {stats}
       </dl>
       <div className={fade}>
-        <TrackerChart
-          figures={figures}
-          name={name}
-          currency={currency}
-          currentMonth={now}
-        />
+        {total ? (
+          breakdown
+        ) : (
+          <TrackerChart
+            figures={figures}
+            name={name}
+            currency={currency}
+            currentMonth={now}
+          />
+        )}
       </div>
       <p className="flex min-h-4 flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+        {!total && year === null && figures.undated > 0 && (
+          // On All time only: a year holds none of them.
+          <span>
+            {t(
+              figures.kind === "both"
+                ? "trackers.notes.undatedBoth"
+                : "trackers.notes.undated",
+              { count: figures.undated },
+            )}
+          </span>
+        )}
         {sign(figures.pending_total) !== 0 && (
           <span>
             <Trans
