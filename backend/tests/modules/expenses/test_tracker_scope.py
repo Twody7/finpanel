@@ -394,10 +394,5 @@ async def test_dateless_entries_never_in_expenses(household: Household, db: Asyn
         db, household, category_id=w.hobby_costs, include_booked_elsewhere=False
     )
     after = await _figures(db, household)
-    # The year view's transaction_count counts every stored row by its day (what an import
-    # would replace): not the Expenses scope this test is about.
-    for figures in (before, after):
-        for m in figures["year"]["months"]:
-            m.pop("transaction_count")
     assert after == before
     assert await tx.category_totals(db, hid, *year_totals) == totals_before

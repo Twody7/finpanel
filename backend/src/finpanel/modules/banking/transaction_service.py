@@ -8,7 +8,7 @@ Every Expenses-scoped query (lists, view counts, the latest unsorted month, cate
 month stats, sorted counts, rule usage, a bill's link candidates) sees `in_expenses`: the
 accounts shown in Expenses (`account.in_expenses`) plus what a tracker's counted side adds
 (`TrackerFacts`, fetched once per call). An entry whose day nobody knows (`date_known`
-false: a manual entry only a tracker followed by its total holds) is never in that scope.
+false: a manual entry that is some tracker's) is never in that scope.
 Everything else here (lookups by id, rule candidates and previews, transfer candidates, the
 plan's outgoing rows and rule totals, import month counts, deletes) sees every account.
 """
@@ -513,6 +513,7 @@ async def booked_rows(
         session,
         T.household_id == household_id,
         T.status == "booked",
+        T.date_known.is_(True),
         T.effective_date >= date_from,
         T.effective_date <= date_to,
     )
@@ -585,7 +586,7 @@ async def outgoing_rows(
     date_to: date,
     currency: str,
 ) -> list[TxRow]:
-    """Booked money out of some accounts between two dates (inclusive)."""
+    """Booked money out of some accounts between two dates (inclusive); a dateless entry never."""
     if not account_ids:
         return []
     return await _rows(
@@ -594,6 +595,7 @@ async def outgoing_rows(
         T.status == "booked",
         T.amount < 0,
         T.currency == currency,
+        T.date_known.is_(True),
         T.account_id.in_(list(account_ids)),
         T.effective_date >= date_from,
         T.effective_date <= date_to,
@@ -646,13 +648,19 @@ async def release_plan_transfers(
 async def transfer_candidates(
     session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
 ) -> list[TxRow]:
-    """Booked rows that could be the other side of `row` moving between own accounts."""
+    """Booked rows that could be the other side of `row` moving between own accounts.
+
+    A dateless entry neither has candidates nor is one.
+    """
+    if not row.date_known:
+        return []
     distance: Any = func.abs(T.effective_date - row.effective_date)
     stmt = (
         _select()
         .where(
             T.household_id == household_id,
             T.status == "booked",
+            T.date_known.is_(True),
             T.id != row.id,
             T.account_id != row.account_id,
             T.currency == row.currency,
@@ -894,8 +902,9 @@ async def clear_outcome(
 
 
 def _open_to_pairing(t: BankTransaction) -> bool:
-    return t.classification is None or (
-        t.classification == "transfer" and t.transfer_peer_id is None
+    """Unsorted, or a transfer with no peer; a dateless entry is never open to pairing."""
+    return t.date_known and (
+        t.classification is None or (t.classification == "transfer" and t.transfer_peer_id is None)
     )
 
 
@@ -1626,12 +1635,14 @@ async def transaction_counts_by_month(
 
     Booked month (`effective_date`), not the counts-in month: this measures the bank data an
     import of that month replaces, and `delete_in_months` deletes by `effective_date`.
+    A dateless entry is no bank data and is not counted.
     """
     month = extract("month", T.effective_date).label("m")
     stmt = (
         select(month, func.count())
         .where(
             T.household_id == household_id,
+            T.date_known.is_(True),
             T.effective_date >= date(year, 1, 1),
             T.effective_date <= date(year, 12, 31),
         )
@@ -1646,7 +1657,7 @@ async def delete_in_months(
     """Delete every transaction dated in `months` (first days); returns how many went.
 
     The far side of a transfer whose other half goes is released (unsorted), not left
-    claiming a pair with nothing on the other end.
+    claiming a pair with nothing on the other end. A dateless entry stays.
     """
     if not months:
         return 0
@@ -1657,7 +1668,9 @@ async def delete_in_months(
         )
         for m in months
     ]
-    return await _delete_releasing_peers(session, and_(T.household_id == household_id, or_(*spans)))
+    return await _delete_releasing_peers(
+        session, and_(T.household_id == household_id, T.date_known.is_(True), or_(*spans))
+    )
 
 
 async def delete_for_account(
@@ -1762,6 +1775,7 @@ async def rule_month_totals(
     """Signed sums of the booked entries each rule sorted, per month (first days, inclusive).
 
     `reporting` groups by the month an entry counts in, `booked` by the month it was booked.
+    A dateless entry adds nothing.
     """
     if not rule_ids:
         return {}
@@ -1774,6 +1788,7 @@ async def rule_month_totals(
             T.status == "booked",
             T.rule_id.in_(list(rule_ids)),
             T.currency == currency,
+            T.date_known.is_(True),
             expr >= date_from,
             expr <= date_to,
         )
