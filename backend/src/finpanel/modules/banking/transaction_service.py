@@ -857,6 +857,45 @@ async def foreign_categorised_ids(
     return [id_ for id_, cid in rows.all() if cid is not None and not allowed(cid)]
 
 
+async def count_dateless_untracked(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    category_ids: Collection[uuid.UUID],
+) -> int:
+    """How many of the account's entries without a date are in none of `category_ids` (no
+    category counts as none): freed from their tracker, they would belong to no tracker."""
+    elsewhere: ColumnElement[bool] = T.category_id.is_(None)
+    if category_ids:
+        elsewhere = or_(elsewhere, T.category_id.not_in(list(category_ids)))
+    return int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(T)
+                .where(
+                    T.household_id == household_id,
+                    T.account_id == account_id,
+                    T.date_known.is_(False),
+                    elsewhere,
+                )
+            )
+        ).scalar_one()
+    )
+
+
+async def dateless_counts(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[tuple[uuid.UUID, uuid.UUID | None, int]]:
+    """The household's entries without a date, counted per (account, category)."""
+    rows = await session.execute(
+        select(T.account_id, T.category_id, func.count())
+        .where(T.household_id == household_id, T.date_known.is_(False))
+        .group_by(T.account_id, T.category_id)
+    )
+    return [(a, c, int(n)) for a, c, n in rows.all()]
+
+
 async def count_category(
     session: AsyncSession, household_id: uuid.UUID, category_id: uuid.UUID
 ) -> int:
@@ -983,6 +1022,8 @@ async def restore(
             else None
         )
         t.triaged_at = moment if s.classification is not None else None
+        if not t.date_known:
+            continue  # no month to count in: a snapshot's month never lands on it
         month_rule_ok = s.counts_in_source != "rule" or rule_ok
         t.counts_in_month = s.counts_in_month
         t.counts_in_source = (

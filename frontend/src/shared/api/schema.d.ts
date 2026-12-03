@@ -6035,6 +6035,8 @@ export interface components {
       account_ids: string[];
       /** In Use */
       in_use: boolean;
+      /** Undated */
+      undated: number;
     };
     /** TrackerPatch */
     TrackerPatch: {

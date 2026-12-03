@@ -15,6 +15,7 @@ export const tracker = (o: Partial<Tracker> = {}): Tracker => ({
   category_count: 2,
   account_ids: ["a-pottery"],
   in_use: true,
+  undated: 0,
   ...o,
 });
 

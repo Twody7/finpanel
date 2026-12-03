@@ -56,8 +56,11 @@ class TrackerOut(BaseModel):
     archived_at: datetime | None
     category_count: int
     account_ids: list[uuid.UUID]
-    # One of its categories is pointed at by something: archive, not delete.
+    # One of its categories is pointed at by something, or its own accounts hold an entry
+    # without a date in none of them: archive, not delete.
     in_use: bool
+    # Its entries without a date (its categories' on any account, every one on its own).
+    undated: int
 
 
 class TrackerCategoryIn(CategoryIn):

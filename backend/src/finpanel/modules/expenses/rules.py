@@ -600,6 +600,13 @@ async def apply_rules(
         want = _desired(row, specs, facts)
         if want == _current(row):
             continue
+        if not row.date_known and (
+            facts.tracker_of(
+                row.account_id, want.category_id if want.classification == "categorised" else None
+            )
+            is None
+        ):
+            continue  # an entry without a date stays some tracker's, as a manual choice stays
         if (
             take is not None
             and row.classification is not None

@@ -33,12 +33,20 @@ router = APIRouter(prefix="/trackers", tags=["trackers"])
 async def _outs(db: AsyncSession, user: User, trackers: list[Tracker]) -> list[TrackerOut]:
     cats = await categories.list_categories(db, include_archived=True, trackers="all")
     used = await categories.used_ids(db)
+    own = await banking.tracker_accounts(db, user.household_id)
     accounts: dict[uuid.UUID, list[uuid.UUID]] = {}
-    for account_id, tracker_id in (await banking.tracker_accounts(db, user.household_id)).items():
+    for account_id, tracker_id in own.items():
         accounts.setdefault(tracker_id, []).append(account_id)
+    undated = await service.undated(
+        db,
+        user.household_id,
+        {c.id: c.tracker_id for c in cats if c.tracker_id is not None},
+        own,
+    )
     out = []
     for t in trackers:
         mine = [c for c in cats if c.tracker_id == t.id]
+        dateless = undated.get(t.id, service.Undated())
         out.append(
             TrackerOut(
                 id=t.id,
@@ -51,7 +59,10 @@ async def _outs(db: AsyncSession, user: User, trackers: list[Tracker]) -> list[T
                 archived_at=t.archived_at,
                 category_count=len(mine),
                 account_ids=accounts.get(t.id, []),
-                in_use=any(c.id in used for c in mine),
+                # Its own accounts hold an entry without a date in none of its categories:
+                # deleting would free them and leave it in no tracker.
+                in_use=any(c.id in used for c in mine) or dateless.stray,
+                undated=dateless.count,
             )
         )
     return out

@@ -24,7 +24,7 @@ from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.matching import matches
 from finpanel.modules.expenses.models import CategorisationRule
-from finpanel.modules.expenses.normalise import match_text, normalise
+from finpanel.modules.expenses.normalise import display_description, match_text, normalise
 from finpanel.modules.expenses.schemas import (
     UNDO_ENTRIES,
     BillLinkIn,
@@ -130,6 +130,12 @@ async def link(
     entry = found[0]
     if entry.status != "booked" or entry.amount >= 0:
         raise Unprocessable("Only a booked payment can settle a bill")
+    if not entry.date_known:
+        raise Conflict(
+            f"\u201c{display_description(entry.counterparty_name, entry.remittance_information)}"
+            "\u201d has no date, so it can't pay a month's bill. "
+            "Give it a date first, with Edit transaction in its \u22ef menu."
+        )
     if entry.classification in ("transfer", "excluded"):
         raise Unprocessable("Only a payment that isn't a transfer or excluded can settle a bill")
     if not matches(
@@ -299,6 +305,10 @@ async def unlink(
     if not (wanted | set(merged.category_ids if merged else [])) <= known:
         raise NotFound("Category not found")
 
+    # Nor does an undo leave an entry without a date in no tracker.
+    await service.keep_dateless_tracked_after(
+        session, household_id, [tx.Snapshot(**s.model_dump()) for s in body.entries]
+    )
     # The rules first: the entries' months are refreshed below by the shift each had.
     if merged is None:
         await rules.put_back(session, household_id, bill, target)

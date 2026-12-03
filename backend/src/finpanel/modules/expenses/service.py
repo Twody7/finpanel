@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -263,12 +263,79 @@ async def check_allowed(
         raise Conflict("This account belongs to a tracker: use one of its categories")
 
 
+def no_date_kept(description: str) -> str:
+    """A write that would leave an entry without a date in no tracker's category."""
+    return (
+        f"\u201c{description}\u201d has no date, so it can only be in a tracker's category. "
+        "Give it a date first, with Edit transaction in its \u22ef menu."
+    )
+
+
+def _description(row: tx.TxRow) -> str:
+    return display_description(row.counterparty_name, row.remittance_information)
+
+
+async def _keep_dateless_tracked(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    outcomes: Sequence[tuple[tx.TxRow, uuid.UUID | None]],
+) -> None:
+    """An entry without a date counts only in a tracker, so it stays some tracker's: on a
+    shared account, every row given here without a date must end in a tracker's category
+    (each row paired with the category it would end in, None for none). Refuses the whole
+    write when any would not; a selection of one names its entry."""
+    if all(row.date_known for row, _ in outcomes):
+        return
+    facts = await tracker_facts.get(session, household_id)
+    stray = [
+        row
+        for row, category_id in outcomes
+        if not row.date_known and facts.tracker_of(row.account_id, category_id) is None
+    ]
+    if not stray:
+        return
+    if len(outcomes) == 1:
+        raise Conflict(no_date_kept(_description(stray[0])))
+    if len(stray) == 1:
+        raise Conflict(
+            "1 of these entries has no date, so it can only be in a tracker's category. "
+            "Give it a date first, or leave it out of the selection."
+        )
+    raise Conflict(
+        f"{len(stray)} of these entries have no date, so they can only be in a tracker's "
+        "category. Give them a date first, or leave them out of the selection."
+    )
+
+
+def _restored(
+    rows: Mapping[uuid.UUID, tx.TxRow], snapshots: Sequence[tx.Snapshot | TriageSnapshot]
+) -> list[tuple[tx.TxRow, uuid.UUID | None]]:
+    """Each row an undo puts back, with the category it would end in."""
+    return [
+        (rows[s.id], s.category_id if s.classification == "categorised" else None)
+        for s in snapshots
+        if s.id in rows
+    ]
+
+
+async def keep_dateless_tracked_after(
+    session: AsyncSession, household_id: uuid.UUID, snapshots: Sequence[tx.Snapshot]
+) -> None:
+    """An undo's snapshots (outside the triage undo) never leave an entry without a date in no
+    tracker: the same refusal as `restore`."""
+    rows = {r.id: r for r in await tx.rows_by_ids(session, household_id, [s.id for s in snapshots])}
+    await _keep_dateless_tracked(session, household_id, _restored(rows, snapshots))
+
+
 async def _write(
     session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
 ) -> list[tx.Snapshot]:
+    category_id = outcome.category_id if isinstance(outcome, OutcomeCategory) else None
+    if category_id is not None:
+        await usable_category(session, category_id)
+    rows = await tx.rows_by_ids(session, household_id, ids)
+    await _keep_dateless_tracked(session, household_id, [(r, category_id) for r in rows])
     if isinstance(outcome, OutcomeCategory):
-        await usable_category(session, outcome.category_id)
-        rows = await tx.rows_by_ids(session, household_id, ids)
         await check_allowed(
             session, household_id, outcome.category_id, [r.account_id for r in rows]
         )
@@ -329,6 +396,11 @@ async def triage_bulk(
 async def clear(
     session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> TriageOut:
+    await _keep_dateless_tracked(
+        session,
+        household_id,
+        [(r, None) for r in await tx.rows_by_ids(session, household_id, [transaction_id])],
+    )
     snaps = await tx.clear_outcome(session, household_id, [transaction_id])
     suggesting = (await rules.suggest_after_clear(session, household_id, [transaction_id])).get(
         transaction_id
@@ -357,14 +429,16 @@ async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreI
     # account (or the other way round): the account may have changed hands since.
     facts = await tracker_facts.get(session, household_id)
     if not facts.empty:
-        accounts = {
-            r.id: r.account_id
+        rows = {
+            r.id: r
             for r in await tx.rows_by_ids(session, household_id, [s.id for s in body.previous])
         }
         for s in body.previous:
-            if s.category_id is not None and s.id in accounts:
-                if not facts.allows(s.category_id, accounts[s.id]):
+            if s.category_id is not None and s.id in rows:
+                if not facts.allows(s.category_id, rows[s.id].account_id):
                     raise Conflict("This account belongs to a tracker: use one of its categories")
+        # Nor does it leave an entry without a date in no tracker.
+        await _keep_dateless_tracked(session, household_id, _restored(rows, body.previous))
     valid_rules = set(await rules.rule_map(session, household_id))
     await tx.restore(
         session,
@@ -386,6 +460,11 @@ async def set_month(
     rows = await tx.rows_by_ids(session, household_id, [transaction_id])
     if not rows:
         raise NotFound("Transaction not found")
+    if not rows[0].date_known:
+        raise Conflict(
+            f"\u201c{_description(rows[0])}\u201d has no date, so it has no month to move. "
+            "Give it a date first, with Edit transaction in its \u22ef menu."
+        )
     booked = rows[0].effective_date.replace(day=1)
     target = month_bounds(body.month)[0] if body.month else None
     if target is not None:

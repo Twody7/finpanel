@@ -63,17 +63,9 @@ async def _check_no_date(
     facts = await tracker_facts.get(session, household_id)
     tracker = facts.tracker_of(account_id, category_id)
     if already_dateless and tracker is None and description is not None:
-        raise Conflict(no_date_kept(description))
+        raise Conflict(service.no_date_kept(description))
     if tracker is None or (not already_dateless and tracker not in facts.totals):
         raise Conflict(NO_DATE_RULE)
-
-
-def no_date_kept(description: str) -> str:
-    """A write that would leave an entry without a date in no tracker's category."""
-    return (
-        f"\u201c{description}\u201d has no date, so it can only be in a tracker's category. "
-        "Give it a date first, with Edit transaction in its \u22ef menu."
-    )
 
 
 async def _audit(
