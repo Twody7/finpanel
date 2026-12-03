@@ -355,3 +355,49 @@ async def test_closed_month_shows_changed_after_switch(
         D("205.00"),
     )
     assert row.income == D("0")  # the snapshot itself stays as it was
+
+
+async def test_dateless_entries_never_in_expenses(household: Household, db: AsyncSession) -> None:
+    w = await _world(household, db)
+    hid = household.id
+    w.stall.income_counted_in = w.side_income
+    w.stall.spending_counted_in = w.hobby_costs
+    rule = CategorisationRule(household_id=hid, pattern="kiln", action="categorise")
+    db.add(rule)
+    await db.flush()
+    year_totals = (date(2026, 1, 1), date(2026, 12, 31), "EUR")
+    before = await _figures(db, household)
+    totals_before = await tx.category_totals(db, hid, *year_totals)
+    assert before["first"] == SEP
+
+    # Rows whose day nobody knows: one in a counted tracker category on the shown account,
+    # one uncategorised on the tracker's own account, on its counted side.
+    in_category = await add_tx(
+        db,
+        w.everyday,
+        "-25.00",
+        date(2026, 8, 20),
+        source="manual",
+        date_known=False,
+        **_cat(w.supplies, "rule", rule_id=rule.id),
+    )
+    on_own = await add_tx(
+        db, w.pottery, "-18.00", date(2026, 9, 15), source="manual", date_known=False
+    )
+    dateless = {in_category.id, on_own.id}
+
+    assert not dateless & await _listed(db, household)
+    assert not dateless & await _listed(db, household, month=date(2026, 8, 1))
+    assert not dateless & await _listed(db, household, month=SEP)
+    assert not dateless & await _listed(db, household, category_id=w.hobby_costs)
+    assert not dateless & await _listed(
+        db, household, category_id=w.hobby_costs, include_booked_elsewhere=False
+    )
+    after = await _figures(db, household)
+    # The year view's transaction_count counts every stored row by its day (what an import
+    # would replace): not the Expenses scope this test is about.
+    for figures in (before, after):
+        for m in figures["year"]["months"]:
+            m.pop("transaction_count")
+    assert after == before
+    assert await tx.category_totals(db, hid, *year_totals) == totals_before

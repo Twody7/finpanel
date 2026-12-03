@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,3 +91,34 @@ async def test_allows(household: Household, db: AsyncSession) -> None:
     assert not facts.allows(theirs.id, own.id)
     for category in (plain, mine, theirs):
         assert facts.allows(category.id, shared.id)
+
+
+async def test_totals_and_tracker_of(household: Household, db: AsyncSession) -> None:
+    descriptors.register()
+    by_time = Tracker(household_id=household.id, name="Pottery stall", kind="both")
+    by_total = Tracker(household_id=household.id, name="Cabin build", kind="out", sort_order=1)
+    archived = Tracker(
+        household_id=household.id,
+        name="Old shed",
+        kind="out",
+        sort_order=2,
+        follow_by="total",
+        archived_at=datetime(2026, 9, 1, tzinfo=UTC),
+    )
+    by_total.follow_by = "total"
+    db.add_all([by_time, by_total, archived])
+    await db.flush()
+    plain = _category(household, "Groceries", "expense")
+    timber = _category(household, "Timber", "expense", by_total.id)
+    own = _account(household, "Pottery account", by_time.id)
+    shared = _account(household, "Joint account")
+    db.add_all([plain, timber, own, shared])
+    await db.flush()
+
+    facts = await tracker_facts.get(db, household.id)
+
+    assert facts.totals == frozenset({by_total.id, archived.id})
+    assert facts.tracker_of(own.id, None) == by_time.id
+    assert facts.tracker_of(shared.id, timber.id) == by_total.id
+    assert facts.tracker_of(shared.id, plain.id) is None
+    assert facts.tracker_of(shared.id, None) is None

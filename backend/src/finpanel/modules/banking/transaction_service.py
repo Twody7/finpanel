@@ -7,9 +7,10 @@ which reaches this table only through these functions.
 Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
 month stats, sorted counts, rule usage, a bill's link candidates) sees `in_expenses`: the
 accounts shown in Expenses (`account.in_expenses`) plus what a tracker's counted side adds
-(`TrackerFacts`, fetched once per call). Everything else here (lookups by id, rule candidates
-and previews, transfer candidates, the plan's outgoing rows and rule totals, import month
-counts, deletes) sees every account.
+(`TrackerFacts`, fetched once per call). An entry whose day nobody knows (`date_known`
+false: a manual entry only a tracker followed by its total holds) is never in that scope.
+Everything else here (lookups by id, rule candidates and previews, transfer candidates, the
+plan's outgoing rows and rule totals, import month counts, deletes) sees every account.
 """
 
 from __future__ import annotations
@@ -121,6 +122,7 @@ class TxRow:
     counts_in_source: str | None
     counterparty_iban: str | None = None
     source: str = "bank"
+    date_known: bool = True
 
     @property
     def reporting_month(self) -> date:
@@ -163,6 +165,7 @@ def _row(t: BankTransaction, account_name: str) -> TxRow:
         counts_in_source=t.counts_in_source,
         counterparty_iban=t.counterparty_iban,
         source=t.source,
+        date_known=t.date_known,
     )
 
 
@@ -214,7 +217,7 @@ def _own_sides(
     ]
     if not sides:
         return None
-    return and_(_UNSORTED, or_(*sides))
+    return and_(_UNSORTED, T.date_known.is_(True), or_(*sides))
 
 
 def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[bool]:
@@ -223,7 +226,8 @@ def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[b
     The accounts shown in Expenses, plus every entry in a tracker category whose side counts
     in Expenses (`facts.rollup`) whatever its account, plus the uncategorised booked entries
     on a tracker's own accounts whose side counts. So a counted category's total and its
-    filtered list are the same set. Without trackers it is exactly `shown_in_expenses`.
+    filtered list are the same set. An entry without a known date is never in it. Without
+    trackers it is exactly `shown_in_expenses` (dateless entries exist only while one does).
     """
     shown = shown_in_expenses(household_id)
     if facts.empty:
@@ -234,7 +238,7 @@ def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[b
     own = _own_sides(facts, lambda _target: True)
     if own is not None:
         terms.append(own)
-    return or_(*terms) if len(terms) > 1 else shown
+    return and_(T.date_known.is_(True), or_(*terms) if len(terms) > 1 else shown)
 
 
 def expenses_unsorted(facts: TrackerFacts) -> ColumnElement[bool]:
