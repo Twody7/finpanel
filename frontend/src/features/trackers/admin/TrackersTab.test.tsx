@@ -172,8 +172,13 @@ function renderTab(url: string, s: Setup = {}) {
     }),
     component: () => <TrackersTab />,
   });
+  const trackerPage = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/trackers/{-$tab}",
+    component: () => <p>Tracker page</p>,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([route]),
+    routeTree: rootRoute.addChildren([route, trackerPage]),
     history: createMemoryHistory({ initialEntries: [url] }),
   });
   render(<RouterProvider router={router} />);
@@ -639,6 +644,40 @@ test("removing an account asks whether to show it in Expenses again", async () =
         body: null,
       },
     ]),
+  );
+});
+
+test("a refused removal keeps the dialog open with the message and a link to the tracker", async () => {
+  const { user, router } = renderTab("/admin/trackers", {
+    trackers: [tracker({ account_ids: ["a-pottery"] })],
+    accounts: [{ ...POTTERY, tracker_id: "tr-pottery", in_expenses: false }],
+  });
+  server.use(
+    http.delete("/api/v1/trackers/:id/accounts/:account", () =>
+      problem(
+        409,
+        "conflict",
+        "Pottery account holds 4 entries without a date that are in none of Pottery stall's categories.",
+      ),
+    ),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Remove Pottery account from Pottery stall",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Remove Pottery account from Pottery stall?",
+  });
+  await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(
+    await within(dialog).findByText(/holds 4 entries without a date/),
+  ).toBeInTheDocument();
+  await user.click(
+    within(dialog).getByRole("link", { name: "Open Pottery stall" }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/trackers/tr-pottery"),
   );
 });
 
