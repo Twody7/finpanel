@@ -146,6 +146,7 @@ async def _items(
                 counted_elsewhere=first is not None and r.reporting_month != first,
                 source=cast(Literal["bank", "manual"], r.source),
                 search_text=search_text(r.counterparty_name, r.remittance_information),
+                date_known=r.date_known,
             )
         )
     return items

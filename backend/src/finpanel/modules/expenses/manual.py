@@ -44,6 +44,38 @@ async def _check_date(
         )
 
 
+NO_DATE_RULE = "Only an entry of a tracker followed by its total can be without a date"
+
+
+async def _check_no_date(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    category_id: uuid.UUID | None,
+    *,
+    already_dateless: bool,
+    description: str | None = None,
+) -> None:
+    """An entry goes without a date only as a Total-so-far tracker's (its own account's, else
+    its category's). One already without a date stays so while it is any tracker's: its
+    tracker may have switched to Over time since. With `description`, one already without a
+    date is refused as an outcome write on it is (it names the entry)."""
+    facts = await tracker_facts.get(session, household_id)
+    tracker = facts.tracker_of(account_id, category_id)
+    if already_dateless and tracker is None and description is not None:
+        raise Conflict(no_date_kept(description))
+    if tracker is None or (not already_dateless and tracker not in facts.totals):
+        raise Conflict(NO_DATE_RULE)
+
+
+def no_date_kept(description: str) -> str:
+    """A write that would leave an entry without a date in no tracker's category."""
+    return (
+        f"\u201c{description}\u201d has no date, so it can only be in a tracker's category. "
+        "Give it a date first, with Edit transaction in its \u22ef menu."
+    )
+
+
 async def _audit(
     session: AsyncSession, action: str, actor_id: uuid.UUID, entry_id: uuid.UUID
 ) -> None:
@@ -86,10 +118,17 @@ async def add(
     *,
     today: date,
 ) -> TransactionOut:
-    await _check_date(session, household_id, body.effective_date, today=today)
     await _check_category(session, household_id, body)
+    if body.effective_date is None:
+        await _check_no_date(
+            session, household_id, body.account_id, body.category_id, already_dateless=False
+        )
+    else:
+        await _check_date(session, household_id, body.effective_date, today=today)
     fields = tx.ManualFields(body.effective_date, body.amount, body.description)
-    entry_id = await tx.create_manual(session, household_id, body.account_id, fields)
+    entry_id = await tx.create_manual(
+        session, household_id, body.account_id, fields, undated_day=today
+    )
     if body.category_id is not None:
         await tx.set_outcome(
             session,
@@ -121,26 +160,55 @@ async def edit(
     row = rows[0]
     if row.source != "manual":
         raise tx.NotManual()
+    day: date | None
+    if body.effective_date is not None:
+        day = body.effective_date
+    elif body.removes_date or not row.date_known:
+        day = None  # taken away, or left out on an entry that has none
+    else:
+        day = row.effective_date
     fields = tx.ManualFields(
-        body.effective_date if body.effective_date is not None else row.effective_date,
+        day,
         body.amount if body.amount is not None else row.amount,
         body.description if body.description is not None else (row.counterparty_name or ""),
     )
-    if fields.effective_date != row.effective_date:
-        await _check_date(session, household_id, fields.effective_date, today=today)
+    was_dateless = not row.date_known
+    if day is None:
+        # The category that decides is the entry's own: an edit never changes it.
+        await _check_no_date(
+            session,
+            household_id,
+            row.account_id,
+            row.category_id,
+            already_dateless=was_dateless,
+        )
+    elif day != row.effective_date or not row.date_known:
+        await _check_date(session, household_id, day, today=today)
     before, snaps = await tx.update_manual(session, household_id, transaction_id, fields)
     if before != fields:
         # Whatever the edit left undecided is decided again, as a sync would. An edit that
         # changes nothing re-decides nothing, or it would undo a person's Clear or Unpair.
         await sync.run_hooks(session, household_id, row.account_id, [transaction_id])
+        if day is None:
+            # Deciding again may have moved it out of the category that let it go without one.
+            (after,) = await tx.rows_by_ids(session, household_id, [transaction_id])
+            await _check_no_date(
+                session,
+                household_id,
+                after.account_id,
+                after.category_id,
+                already_dateless=was_dateless,
+                description=row.counterparty_name or "",
+            )
     await _audit(session, "transaction.edited", actor_id, transaction_id)
     await session.flush()
     return ManualEditOut(
         entry=await service.transaction_out(session, household_id, transaction_id),
         before=ManualFieldsOut(
-            effective_date=before.effective_date,
+            effective_date=before.effective_date or row.effective_date,
             amount=before.amount,
             description=before.description,
+            date_known=before.effective_date is not None,
         ),
         previous=[service.snapshot_out(s) for s in snaps],
     )
@@ -156,9 +224,10 @@ async def delete(
         entry=DeletedEntry(
             id=record.id,
             account_id=record.account_id,
-            effective_date=record.fields.effective_date,
+            effective_date=record.stored_day,
             amount=record.fields.amount,
             description=record.fields.description,
+            date_known=record.fields.effective_date is not None,
         ),
         previous=[service.snapshot_out(s) for s in snaps],
     )
@@ -173,9 +242,31 @@ async def undelete(
     today: date,
 ) -> TransactionOut:
     entry = body.entry
-    await _check_date(session, household_id, entry.effective_date, today=today)
-    fields = tx.ManualFields(entry.effective_date, entry.amount, entry.description)
-    await tx.create_manual(session, household_id, entry.account_id, fields, entry_id=entry.id)
+    if entry.date_known:
+        await _check_date(session, household_id, entry.effective_date, today=today)
+    else:
+        # Back without a date, on the day it was stored on, while it is still a tracker's.
+        if entry.effective_date > today + timedelta(days=ENTRY_DAYS_AHEAD):
+            raise Unprocessable("An entry can't be dated in the future")
+        own = next((p for p in body.previous if p.id == entry.id), None)
+        await _check_no_date(
+            session,
+            household_id,
+            entry.account_id,
+            own.category_id if own is not None else None,
+            already_dateless=True,
+        )
+    fields = tx.ManualFields(
+        entry.effective_date if entry.date_known else None, entry.amount, entry.description
+    )
+    await tx.create_manual(
+        session,
+        household_id,
+        entry.account_id,
+        fields,
+        entry_id=entry.id,
+        undated_day=entry.effective_date,
+    )
     if body.previous:
         await service.restore(session, household_id, RestoreIn(previous=body.previous))
     await _audit(session, "transaction.restored", actor_id, entry.id)

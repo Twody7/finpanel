@@ -1041,7 +1041,8 @@ async def write_rule_months(
     rows = {t.id: t for t in await _load(session, household_id, [i for i, _ in months])}
     for tx_id, month in months:
         t = rows[tx_id]
-        if t.counts_in_source == "manual" or t.triage_source != "rule":
+        # An entry without a date has no month to count in.
+        if t.counts_in_source == "manual" or t.triage_source != "rule" or not t.date_known:
             continue
         t.counts_in_month = month
         t.counts_in_source = "rule" if month is not None else None
@@ -1084,9 +1085,11 @@ async def adopt_into_rule(
 
 @dataclass(frozen=True)
 class ManualFields:
-    """What a person typed for an entry they added by hand."""
+    """What a person typed for an entry they added by hand. `effective_date` None: no date (a
+    Total-so-far tracker's entry); the row then stores a day of its own (see `create_manual`,
+    `update_manual`) with `date_known` false."""
 
-    effective_date: date
+    effective_date: date | None
     amount: Decimal
     description: str
 
@@ -1098,6 +1101,8 @@ class ManualRecord:
     id: uuid.UUID
     account_id: uuid.UUID
     fields: ManualFields
+    # The row's effective_date: its date, or the day stored for an entry without one.
+    stored_day: date
 
 
 class NotManual(Conflict):
@@ -1124,8 +1129,12 @@ async def create_manual(
     *,
     entry_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    undated_day: date | None = None,
 ) -> uuid.UUID:
     """Store an entry a person added by hand: booked on its date, in the account's currency.
+
+    An entry without a date (`fields.effective_date` None) is stored on `undated_day` (the day
+    it was added, or the day it had before a delete) with `date_known` false.
 
     Its dedupe key is its own, never a bank's identifier or digest, and `source = 'manual'`
     keeps every sync from refreshing, matching or sweeping it. `entry_id` puts a deleted entry
@@ -1148,6 +1157,9 @@ async def create_manual(
         raise Conflict("A crypto wallet has no entries: record its coins on Investments")
     if entry_id is not None and await session.get(T, entry_id) is not None:
         raise Conflict("This entry is already back")
+    day = fields.effective_date if fields.effective_date is not None else undated_day
+    if day is None:
+        raise ValueError("An entry without a date needs the day it is stored on")
     extra: dict[str, Any] = {"id": entry_id} if entry_id is not None else {}
     row = BankTransaction(
         household_id=household_id,
@@ -1156,8 +1168,9 @@ async def create_manual(
         amount=fields.amount,
         currency=account.currency,
         status="booked",
-        booking_date=fields.effective_date,
-        effective_date=fields.effective_date,
+        booking_date=day,
+        effective_date=day,
+        date_known=fields.effective_date is not None,
         counterparty_name=fields.description,
         raw={},
         last_seen_at=now or datetime.now(UTC),
@@ -1184,12 +1197,18 @@ async def update_manual(
     stays, and so does their month unless the new date is more than MAX_MONTH_SHIFT months
     from it (the bound a person's month is set within): the entry then counts in its booked
     month again, and the snapshot holds the month for undo.
+
+    Taking the date away (`fields.effective_date` None) keeps the row on the day it was added
+    (`created_at`'s date; an entry already without one keeps its stored day) and drops its month,
+    which the snapshot holds. `before.effective_date` is None for an entry that had no date.
     """
     rows, locked = await _lock(session, household_id, [tx_id])
     t = rows[0]
     if t.source != "manual":
         raise NotManual()
-    before = ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+    before = ManualFields(
+        t.effective_date if t.date_known else None, t.amount, t.counterparty_name or ""
+    )
     snaps: list[Snapshot] = []
     automatic = t.transfer_peer_id is not None or t.triage_source in (
         "rule",
@@ -1197,22 +1216,32 @@ async def update_manual(
         "plan",
     )
     redecide = before != fields and automatic
+    dateless = fields.effective_date is None
     month_too_far = (
-        fields.effective_date != before.effective_date
+        fields.effective_date is not None
+        and fields.effective_date != before.effective_date
         and t.counts_in_source == "manual"
         and t.counts_in_month is not None
         and _months_apart(t.counts_in_month, fields.effective_date) > MAX_MONTH_SHIFT
     )
-    if redecide or month_too_far:
+    drop_month = month_too_far or (dateless and t.counts_in_month is not None)
+    if redecide or drop_month:
         snaps.append(_snap(t))
     if redecide:
         _release_peers([t], locked, snaps)
         _clear(t)
-    if month_too_far:
+    if drop_month:
         t.counts_in_month = None
         t.counts_in_source = None
-    t.effective_date = fields.effective_date
-    t.booking_date = fields.effective_date
+    if fields.effective_date is not None:
+        day = fields.effective_date
+    elif t.date_known:
+        day = t.created_at.date()
+    else:
+        day = t.effective_date
+    t.effective_date = day
+    t.booking_date = day
+    t.date_known = not dateless
     t.amount = fields.amount
     t.counterparty_name = fields.description
     await session.flush()
@@ -1232,7 +1261,12 @@ async def delete_manual(
     if t.source != "manual":
         raise NotManual()
     record = ManualRecord(
-        t.id, t.account_id, ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+        t.id,
+        t.account_id,
+        ManualFields(
+            t.effective_date if t.date_known else None, t.amount, t.counterparty_name or ""
+        ),
+        t.effective_date,
     )
     snaps = [_snap(t)]
     _release_peers([t], locked, snaps)

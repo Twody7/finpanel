@@ -3672,6 +3672,11 @@ export interface components {
       /** Description */
       description: string;
       /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
+      /**
        * Id
        * Format: uuid
        */
@@ -3696,6 +3701,11 @@ export interface components {
       amount: string;
       /** Description */
       description: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
       /**
        * Id
        * Format: uuid
@@ -4662,11 +4672,8 @@ export interface components {
        * Format: uuid
        */
       account_id: string;
-      /**
-       * Effective Date
-       * Format: date
-       */
-      effective_date: string;
+      /** Effective Date */
+      effective_date: string | null;
       /** Amount */
       amount: number | string;
       /** Description */
@@ -4679,6 +4686,8 @@ export interface components {
     /**
      * ManualEntryPatch
      * @description What changes on an entry added by hand. The account never does.
+     *
+     *     `effective_date` sent as null takes the date away; left out, it stays.
      */
     ManualEntryPatch: {
       /** Effective Date */
@@ -4699,6 +4708,11 @@ export interface components {
       amount: string;
       /** Description */
       description: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
     };
     /**
      * ManualRestoreIn
@@ -6098,6 +6112,11 @@ export interface components {
       source: "bank" | "manual";
       /** Search Text */
       search_text: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
     };
     /** TransactionPageOut */
     TransactionPageOut: {
