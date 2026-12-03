@@ -212,6 +212,53 @@ async def test_dateless_stays_dateless_after_switch_to_time(
     assert refused.json()["detail"] == RULE
 
 
+async def test_undo_of_giving_a_date_after_switch_to_time(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    p = await _total_page(app, household)
+    h = await csrf(logged_in)
+    dateless = (await logged_in.post(BASE, headers=h, json=_entry(p.own))).json()
+    async with committed(app) as s:
+        t = await s.get(Tracker, p.tracker)
+        assert t is not None
+        t.follow_by = "time"
+    given = await logged_in.patch(
+        f"{BASE}/{dateless['id']}", headers=h, json={"effective_date": today().isoformat()}
+    )
+    assert given.status_code == 200, given.text
+    assert given.json()["before"]["date_known"] is False
+    back = {"effective_date": None, "amount": "-25.00", "description": "Kiln repair"}
+    # Without the flag, taking the date away is going dateless: an Over-time tracker refuses it.
+    plain = await logged_in.patch(f"{BASE}/{dateless['id']}", headers=h, json=back)
+    assert plain.status_code == 409 and plain.json()["detail"] == RULE
+    # The edit's Undo puts back what was: it needs the entry to be its tracker's, nothing more.
+    undone = await logged_in.patch(
+        f"{BASE}/{dateless['id']}", headers=h, json={**back, "undo": True}
+    )
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["entry"]["date_known"] is False
+    assert undone.json()["entry"]["tracker_id"] == str(p.tracker)
+
+
+async def test_undo_flag_cannot_make_a_household_entry_dateless(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    p = await _total_page(app, household)
+    h = await csrf(logged_in)
+    added = (
+        await logged_in.post(
+            BASE, headers=h, json=_entry(p.everyday, effective_date=today().isoformat())
+        )
+    ).json()
+    r = await logged_in.patch(
+        f"{BASE}/{added['id']}", headers=h, json={"effective_date": None, "undo": True}
+    )
+    assert r.status_code == 409 and r.json()["detail"] == RULE
+    async with committed(app) as s:
+        row = await s.get(BankTransaction, uuid.UUID(added["id"]))
+        assert row is not None and row.date_known is True
+
+
 async def test_delete_and_undo_keeps_no_date(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
@@ -440,6 +487,31 @@ async def test_a_dateless_entry_left_in_no_tracker_category_is_refused_by_name(
             p.supplies,
             "Kiln repair",
         )
+
+
+async def test_the_refusal_names_the_entry_as_the_list_shows_it(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    p = await _total_page(app, household)
+    h = await csrf(logged_in)
+    await _kiln_rule(logged_in, h, p)
+    added = (
+        await logged_in.post(
+            BASE,
+            headers=h,
+            json=_entry(
+                p.everyday, effective_date=today().isoformat(), description="Kiln repair DBIT"
+            ),
+        )
+    ).json()
+    assert added["description"] == "Kiln repair"
+    gone = await logged_in.patch(f"{BASE}/{added['id']}", headers=h, json={"effective_date": None})
+    assert gone.status_code == 200, gone.text
+    r = await logged_in.patch(
+        f"{BASE}/{added['id']}", headers=h, json={"description": "Bus ticket"}
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"].startswith("“Kiln repair” has no date")
 
 
 async def test_giving_back_the_stored_day_as_its_date(

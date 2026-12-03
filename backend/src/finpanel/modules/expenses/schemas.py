@@ -477,12 +477,15 @@ class ManualEntryIn(BaseModel):
 class ManualEntryPatch(BaseModel):
     """What changes on an entry added by hand. The account never does.
 
-    `effective_date` sent as null takes the date away; left out, it stays.
+    `effective_date` sent as null takes the date away; left out, it stays. `undo`: the edit's
+    Undo putting back what was, so taking the date away needs only that the entry is some
+    tracker's (its tracker may have switched to Over time since), not a Total-so-far one's.
     """
 
     effective_date: date | None = None
     amount: EntryAmount | None = None
     description: EntryText | None = None
+    undo: bool = False
 
     @property
     def removes_date(self) -> bool:

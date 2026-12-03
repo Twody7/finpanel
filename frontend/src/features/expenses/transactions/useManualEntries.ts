@@ -188,18 +188,25 @@ export function useManualEntries(
   });
 
   const edit = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ManualEntryPatch }) =>
-      patch(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Omit<ManualEntryPatch, "undo">;
+    }) => patch(id, { ...body, undo: false }),
     onSuccess: (out, { id }) => {
       void refresh();
       const { before } = out;
       // The old fields as a PATCH: an entry that had no date gets none again (its stored day
-      // is only when it was added).
+      // is only when it was added). Flagged as an undo, so the server puts back what was even
+      // where a new edit couldn't take the date away (its tracker now followed over time).
       const back: ManualEntryPatch = {
         effective_date:
           before.date_known === false ? null : before.effective_date,
         amount: before.amount,
         description: before.description,
+        undo: true,
       };
       const dateTaken = before.date_known !== false && !out.entry.date_known;
       toast.push({

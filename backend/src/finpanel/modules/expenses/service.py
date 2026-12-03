@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import TrackerFacts, tracker_facts
+from finpanel.core.registry import tracker_facts
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
@@ -87,13 +87,6 @@ def snapshot_out(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
 
 
-def _tracker_of(facts: TrackerFacts, row: tx.TxRow) -> uuid.UUID | None:
-    """The tracker an entry counts in: its category's, else its account's."""
-    if row.category_id is not None and row.category_id in facts.category_tracker:
-        return facts.category_tracker[row.category_id]
-    return facts.account_tracker.get(row.account_id)
-
-
 async def _items(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -133,7 +126,7 @@ async def _items(
                     Literal["categorised", "transfer", "excluded"] | None, r.classification
                 ),
                 category_id=r.category_id,
-                tracker_id=_tracker_of(facts, r),
+                tracker_id=facts.tracker_of(r.account_id, r.category_id),
                 triage_source=cast(
                     Literal["manual", "rule", "transfer_match", "plan"] | None, r.triage_source
                 ),

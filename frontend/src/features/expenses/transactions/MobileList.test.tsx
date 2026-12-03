@@ -951,6 +951,18 @@ describe("a tracker's page on a phone: entries without a date", () => {
     ).not.toBeInTheDocument();
   });
 
+  test("a later page that starts inside the dateless rows opens with the No date heading", async () => {
+    // The dated rows came on an earlier page: this one has only dateless rows.
+    renderTrackerEntries([sharedDateless], { page: { prev_cursor: "p1" } });
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    const heading = screen.getByRole("heading", { level: 3, name: "No date" });
+    expect(
+      within(heading.closest("section")!).getByRole("button", {
+        name: /Glaze tins/,
+      }),
+    ).toBeInTheDocument();
+  });
+
   test("its sheet on a shared account: the tracker's categories, the note, no Clear or month", async () => {
     const { user } = renderTrackerEntries([sharedDateless]);
     await user.click(await screen.findByRole("button", { name: /Glaze tins/ }));

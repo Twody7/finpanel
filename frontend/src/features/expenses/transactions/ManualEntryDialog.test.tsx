@@ -391,6 +391,7 @@ test("edits an entry, with an Undo that puts back its fields and its outcome", a
         effective_date: "2026-09-12",
         amount: "-4.20",
         description: "Corner Bakery",
+        undo: false,
       },
     }),
   );
@@ -398,7 +399,8 @@ test("edits an entry, with an Undo that puts back its fields and its outcome", a
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() =>
     expect(calls.slice(1)).toEqual([
-      { method: "PATCH", body: before },
+      // Flagged as an undo: putting back what was, not a new edit.
+      { method: "PATCH", body: { ...before, undo: true } },
       { method: "RESTORE", body: { previous } },
     ]),
   );
@@ -814,6 +816,7 @@ describe("an entry without a date", () => {
           effective_date: null,
           amount: "-60.00",
           description: "Roof tiles",
+          undo: false,
         },
       }),
     );
@@ -828,6 +831,7 @@ describe("an entry without a date", () => {
           effective_date: "2026-09-12",
           amount: "-60.0000",
           description: "Roof tiles",
+          undo: true,
         },
       }),
     );
@@ -861,11 +865,12 @@ describe("an entry without a date", () => {
     await waitFor(() =>
       expect(calls[0]).toEqual({
         method: "PATCH",
-        body: { amount: "-75.00", description: "Roof tiles" },
+        body: { amount: "-75.00", description: "Roof tiles", undo: false },
       }),
     );
     expect(await screen.findByText("Saved “Roof tiles”")).toBeInTheDocument();
-    // Its Undo sends the entry back with no date, as it was.
+    // Its Undo sends the entry back with no date, as it was, flagged as an undo: its tracker
+    // may follow it over time by now, and only an undo may take the date away there.
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect(calls[1]).toEqual({
@@ -874,6 +879,7 @@ describe("an entry without a date", () => {
           effective_date: null,
           amount: "-60.0000",
           description: "Roof tiles",
+          undo: true,
         },
       }),
     );

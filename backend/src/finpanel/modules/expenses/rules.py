@@ -1120,6 +1120,8 @@ async def preview(
     session: AsyncSession, household_id: uuid.UUID, body: RulePreviewIn, *, today: date
 ) -> RulePreviewOut:
     pattern = normalise(body.pattern)
+    # Dated entries only: one without a date has none to fall in the window, though a save may
+    # still sort it (on a tracker's own account), so the count can be lower than what it sorts.
     rows = await tx.booked_rows(session, household_id, today - timedelta(days=365), today)
     want = body.amount
     hits = [

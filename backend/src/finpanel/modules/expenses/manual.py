@@ -15,6 +15,7 @@ from finpanel.modules.banking import sync
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.expenses import imports, service
 from finpanel.modules.expenses.errors import Unprocessable
+from finpanel.modules.expenses.normalise import display_description
 from finpanel.modules.expenses.schemas import (
     DeletedEntry,
     ManualDeletedOut,
@@ -54,17 +55,19 @@ async def _check_no_date(
     category_id: uuid.UUID | None,
     *,
     already_dateless: bool,
+    undo: bool = False,
     description: str | None = None,
 ) -> None:
     """An entry goes without a date only as a Total-so-far tracker's (its own account's, else
     its category's). One already without a date stays so while it is any tracker's: its
-    tracker may have switched to Over time since. With `description`, one already without a
-    date is refused as an outcome write on it is (it names the entry)."""
+    tracker may have switched to Over time since; an edit's undo putting back the no date it
+    had likewise needs only some tracker. With `description`, one already without a date is
+    refused as an outcome write on it is (it names the entry)."""
     facts = await tracker_facts.get(session, household_id)
     tracker = facts.tracker_of(account_id, category_id)
     if already_dateless and tracker is None and description is not None:
         raise Conflict(service.no_date_kept(description))
-    if tracker is None or (not already_dateless and tracker not in facts.totals):
+    if tracker is None or (not (already_dateless or undo) and tracker not in facts.totals):
         raise Conflict(NO_DATE_RULE)
 
 
@@ -173,6 +176,7 @@ async def edit(
             row.account_id,
             row.category_id,
             already_dateless=was_dateless,
+            undo=body.undo,
         )
     elif day != row.effective_date or not row.date_known:
         await _check_date(session, household_id, day, today=today)
@@ -190,7 +194,8 @@ async def edit(
                 after.account_id,
                 after.category_id,
                 already_dateless=was_dateless,
-                description=row.counterparty_name or "",
+                undo=body.undo,
+                description=display_description(row.counterparty_name, row.remittance_information),
             )
     await _audit(session, "transaction.edited", actor_id, transaction_id)
     await session.flush()

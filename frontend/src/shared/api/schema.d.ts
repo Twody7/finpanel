@@ -4701,7 +4701,9 @@ export interface components {
      * ManualEntryPatch
      * @description What changes on an entry added by hand. The account never does.
      *
-     *     `effective_date` sent as null takes the date away; left out, it stays.
+     *     `effective_date` sent as null takes the date away; left out, it stays. `undo`: the edit's
+     *     Undo putting back what was, so taking the date away needs only that the entry is some
+     *     tracker's (its tracker may have switched to Over time since), not a Total-so-far one's.
      */
     ManualEntryPatch: {
       /** Effective Date */
@@ -4710,6 +4712,11 @@ export interface components {
       amount?: number | string | null;
       /** Description */
       description?: string | null;
+      /**
+       * Undo
+       * @default false
+       */
+      undo: boolean;
     };
     /** ManualFieldsOut */
     ManualFieldsOut: {
