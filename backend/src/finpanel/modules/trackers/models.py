@@ -27,6 +27,7 @@ class Tracker(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "spending_counted_in IS NULL OR kind <> 'in'", name="tracker_spending_side_ck"
         ),
+        CheckConstraint("follow_by IN ('time', 'total')", name="tracker_follow_by_ck"),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     name: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -43,6 +44,10 @@ class Tracker(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             use_alter=True,
             name="tracker_spending_counted_in_fk",
         )
+    )
+    # "time": figures by month; "total": one running total ("Total so far").
+    follow_by: Mapped[str] = mapped_column(
+        String(5), nullable=False, default="time", server_default="time"
     )
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

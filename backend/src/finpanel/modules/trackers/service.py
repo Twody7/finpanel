@@ -62,7 +62,13 @@ async def _check_name_free(
 
 
 async def create(
-    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, *, name: str, kind: str
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    *,
+    name: str,
+    kind: str,
+    follow_by: str = "time",
 ) -> Tracker:
     await _check_name_free(session, household_id, name, None)
     top = (
@@ -72,7 +78,13 @@ async def create(
             )
         )
     ).scalar_one()
-    t = Tracker(household_id=household_id, name=name.strip(), kind=kind, sort_order=int(top) + 1)
+    t = Tracker(
+        household_id=household_id,
+        name=name.strip(),
+        kind=kind,
+        follow_by=follow_by,
+        sort_order=int(top) + 1,
+    )
     session.add(t)
     await session.flush()
     await audit(
@@ -81,7 +93,7 @@ async def create(
         actor_user_id=actor_id,
         target_type="tracker",
         target_id=str(t.id),
-        metadata={"name": t.name, "kind": kind},
+        metadata={"name": t.name, "kind": kind, "follow_by": follow_by},
     )
     return t
 
@@ -122,6 +134,7 @@ async def update(
     *,
     name: str | None = None,
     kind: str | None = None,
+    follow_by: str | None = None,
     income_counted_in: uuid.UUID | None | object = _UNSET,
     spending_counted_in: uuid.UUID | None | object = _UNSET,
 ) -> Tracker:
@@ -154,6 +167,8 @@ async def update(
     if name is not None:
         t.name = name.strip()
     t.kind = new_kind
+    if follow_by is not None:
+        t.follow_by = follow_by
     t.income_counted_in = new_income
     t.spending_counted_in = new_spending
     await audit(
@@ -168,6 +183,7 @@ async def update(
                 for f, present in (
                     ("name", name is not None),
                     ("kind", kind is not None),
+                    ("follow_by", follow_by is not None),
                     ("income_counted_in", income_counted_in is not _UNSET),
                     ("spending_counted_in", spending_counted_in is not _UNSET),
                 )

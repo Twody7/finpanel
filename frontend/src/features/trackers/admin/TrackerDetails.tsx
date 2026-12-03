@@ -113,7 +113,7 @@ export function AddTrackerDialog({
             if (!check()) return;
             const trimmed = name.trim();
             create.mutate(
-              { name: trimmed, kind },
+              { name: trimmed, kind, follow_by: "time" },
               {
                 onSuccess: onAdded,
                 onError: (err) => setError(nameError(err, trimmed, t)),

@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from finpanel.modules.categories.schemas import CategoryIn
 
 Kind = Literal["in", "out", "both"]
+FollowBy = Literal["time", "total"]
 
 
 def _name(v: str) -> str:
@@ -22,6 +23,7 @@ def _name(v: str) -> str:
 class TrackerIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     kind: Kind
+    follow_by: FollowBy = "time"
 
     @field_validator("name")
     @classmethod
@@ -32,6 +34,7 @@ class TrackerIn(BaseModel):
 class TrackerPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     kind: Kind | None = None
+    follow_by: FollowBy | None = None
     # Set-aware: present (even null) writes it, absent leaves it.
     income_counted_in: uuid.UUID | None = None
     spending_counted_in: uuid.UUID | None = None
@@ -46,6 +49,7 @@ class TrackerOut(BaseModel):
     id: uuid.UUID
     name: str
     kind: Kind
+    follow_by: FollowBy
     income_counted_in: uuid.UUID | None
     spending_counted_in: uuid.UUID | None
     sort_order: int

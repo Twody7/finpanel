@@ -212,7 +212,7 @@ test("creates a tracker, selects it and says so", async () => {
       {
         method: "POST",
         path: "/trackers",
-        body: { name: "Cabin build", kind: "out" },
+        body: { name: "Cabin build", kind: "out", follow_by: "time" },
       },
     ]),
   );

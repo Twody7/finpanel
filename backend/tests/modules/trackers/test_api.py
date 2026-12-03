@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 from fastapi import FastAPI
 
-from finpanel.modules.banking.models import Account
+from finpanel.modules.banking.models import Account, BankTransaction
 from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account, committed
 
 API = "/api/v1"
 
@@ -330,3 +333,42 @@ async def test_counted_in_category_delete_names_trackers(logged_in: httpx.AsyncC
     r = await logged_in.delete(f"{API}/categories/{inc}/permanent", headers=h)
     assert r.status_code == 409
     assert "utility readings or a tracker's counting" in r.json()["detail"]
+
+
+async def test_follow_by_defaults_to_time_and_switches(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    a = await _tracker(logged_in, h, "Pottery stall", "both")
+    assert a["follow_by"] == "time"
+    r = await logged_in.post(
+        f"{API}/trackers",
+        headers=h,
+        json={"name": "Cabin build", "kind": "out", "follow_by": "total"},
+    )
+    assert r.status_code == 201 and r.json()["follow_by"] == "total"
+    tid = a["id"]
+
+    async with committed(app) as s:
+        acct = await bank_account(household, s, name="Everyday", uid="u-fb")
+        row = await add_tx(s, acct, "-12.00", date(2026, 3, 5))
+        row_id = row.id
+
+    async def _entry() -> tuple[object, ...]:
+        async with committed(app) as s:
+            t = await s.get(BankTransaction, row_id)
+            assert t is not None
+            return (t.effective_date, t.date_known, t.category_id)
+
+    before = await _entry()
+    for want in ("total", "time", "total"):
+        r = await logged_in.patch(f"{API}/trackers/{tid}", headers=h, json={"follow_by": want})
+        assert r.status_code == 200 and r.json()["follow_by"] == want
+        assert await _entry() == before
+    r = await logged_in.patch(f"{API}/trackers/{tid}", headers=h, json={"follow_by": "weekly"})
+    assert r.status_code == 422
+
+    audit = (await logged_in.get("/api/v1/audit", params={"action": "tracker.updated"})).json()[
+        "items"
+    ]
+    assert any(e["target_id"] == tid and e["metadata"]["fields"] == ["follow_by"] for e in audit)

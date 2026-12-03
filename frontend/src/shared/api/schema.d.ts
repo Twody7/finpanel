@@ -5981,6 +5981,12 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @default time
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
     };
     /** TrackerOut */
     TrackerOut: {
@@ -5996,6 +6002,11 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
       /** Income Counted In */
       income_counted_in: string | null;
       /** Spending Counted In */
@@ -6017,6 +6028,8 @@ export interface components {
       name?: string | null;
       /** Kind */
       kind?: ("in" | "out" | "both") | null;
+      /** Follow By */
+      follow_by?: ("time" | "total") | null;
       /** Income Counted In */
       income_counted_in?: string | null;
       /** Spending Counted In */

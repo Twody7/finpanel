@@ -7,6 +7,7 @@ export const tracker = (o: Partial<Tracker> = {}): Tracker => ({
   id: "tr-pottery",
   name: "Pottery stall",
   kind: "both",
+  follow_by: "time",
   income_counted_in: null,
   spending_counted_in: null,
   sort_order: 0,

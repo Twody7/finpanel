@@ -44,6 +44,7 @@ async def _outs(db: AsyncSession, user: User, trackers: list[Tracker]) -> list[T
                 id=t.id,
                 name=t.name,
                 kind=t.kind,
+                follow_by=t.follow_by,
                 income_counted_in=t.income_counted_in,
                 spending_counted_in=t.spending_counted_in,
                 sort_order=t.sort_order,
@@ -76,7 +77,9 @@ async def list_(
 async def create(
     body: TrackerIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
 ) -> TrackerOut:
-    t = await service.create(db, user.household_id, user.id, name=body.name, kind=body.kind)
+    t = await service.create(
+        db, user.household_id, user.id, name=body.name, kind=body.kind, follow_by=body.follow_by
+    )
     await db.commit()
     return (await _outs(db, user, [t]))[0]
 
@@ -102,6 +105,8 @@ async def patch(
         fields["name"] = body.name
     if body.kind is not None:
         fields["kind"] = body.kind
+    if body.follow_by is not None:
+        fields["follow_by"] = body.follow_by
     for side in ("income_counted_in", "spending_counted_in"):
         if side in body.model_fields_set:
             fields[side] = getattr(body, side)
