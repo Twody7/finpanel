@@ -74,6 +74,11 @@ type Props = {
   recede?: "sorted" | "excluded-only";
   /** What an uncategorised row's picker reads; Expenses' "Choose…" by default. */
   noneLabel?: string;
+  /**
+   * A dateless entry from a shared account on a tracker's page (UX §3.1): it can only be in
+   * one of the tracker's categories, so it offers no Clear, and this note ends its picker.
+   */
+  trackerOnly?: string;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -82,6 +87,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const householdLocale = useLocale();
     const words = displayLocale(i18n.language, householdLocale);
     const r = p.row;
+    // A dateless entry's effective date is only the day it was added: never shown.
+    const dated = r.date_known;
     const date = new Intl.DateTimeFormat(words, {
       day: "numeric",
       month: "short",
@@ -95,7 +102,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const label = t("expenses.picker.label", {
       description: r.description,
       amount,
-      date,
+      date: dated ? date : t("trackers.entries.noDateLower"),
     });
     // Web search is the row's own control, before the description: never a menu item.
     const menuItems: MenuItem[] = [];
@@ -118,7 +125,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.linkBill"),
         onSelect: p.onLinkBill,
       });
-    if (r.status === "booked" && p.onCountIn)
+    // A dateless entry has no month to move.
+    if (r.status === "booked" && dated && p.onCountIn)
       menuItems.push({
         label: t("expenses.menu.countInMonth"),
         onSelect: p.onCountIn,
@@ -129,7 +137,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.unpair"),
         onSelect: p.onClear,
       });
-    if (sorted)
+    if (sorted && !p.trackerOnly)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
     // Last, and in plain text: a delete can be undone. Synced rows never offer either.
     if (r.source === "manual" && p.onEditEntry)
@@ -162,7 +170,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const recede = steppedBack && !p.selected;
     // Bold marks what is still to categorise; on a tracker's page nothing has to be.
     const bold = p.recede !== "excluded-only" && !steppedBack;
-    const countsIn = useCountsIn(r, date);
+    const monthNote = useCountsIn(r, date);
+    // No month, so nothing counts elsewhere.
+    const countsIn = dated ? monthNote : null;
     // A done row (To categorise view) wears a success fill and a check instead of the
     // checkbox; the checkbox stays in the DOM, unseen, so its label and Space still work.
     const marked = !!p.done && !p.selected;
@@ -245,7 +255,16 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             </span>
           </span>
         </td>
-        {countsIn ? (
+        {!dated ? (
+          <td
+            role="gridcell"
+            title={t("trackers.entries.noDate")}
+            className={`truncate px-3 align-middle text-xs leading-5 ${muted}`}
+          >
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{t("trackers.entries.noDate")}</span>
+          </td>
+        ) : countsIn ? (
           // Two text-xs lines are 32px: the row stays 48px.
           <td
             role="gridcell"
@@ -370,6 +389,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               label={label}
               description={setBy?.description}
               keysHint={p.keysHint}
+              note={p.trackerOnly}
               mark={sorted ? outcome?.mark : undefined}
               prefix={sorted ? outcome?.prefix : undefined}
               display={

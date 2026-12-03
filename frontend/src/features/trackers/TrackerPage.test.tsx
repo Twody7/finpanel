@@ -274,6 +274,21 @@ describe("TrackersPage period", () => {
     ).toBeInTheDocument();
   });
 
+  test("choosing a period keeps the page where it was scrolled", async () => {
+    const { router, user } = renderTracker("/trackers/tr-pottery");
+    const group = await screen.findByRole("radiogroup", { name: "Period" });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    try {
+      await user.click(within(group).getByRole("radio", { name: "2025" }));
+      await waitFor(() =>
+        expect(router.state.location.href).toContain("period=2025"),
+      );
+      expect(scrollTo).not.toHaveBeenCalled();
+    } finally {
+      scrollTo.mockRestore();
+    }
+  });
+
   test("a year it was last left on is where it opens", async () => {
     localStorage.setItem("finpanel.trackerPeriod.tr-pottery", "2024");
     renderTracker("/trackers/tr-pottery");
@@ -434,7 +449,13 @@ describe("TrackersPage entries", () => {
     const labels = within(filter)
       .getAllByRole("option")
       .map((o) => o.textContent);
-    expect(labels).toEqual(["All categories", "🏺 Sales", "🧱 Clay"]);
+    // Its own accounts' entries with no category, right after All categories.
+    expect(labels).toEqual([
+      "All categories",
+      "No category",
+      "🏺 Sales",
+      "🧱 Clay",
+    ]);
     await user.selectOptions(filter, "c-clay");
     await waitFor(() =>
       expect(requests.txns.at(-1)?.get("category_id")).toBe("c-clay"),
@@ -855,6 +876,14 @@ describe("TrackersPage followed by its total", () => {
     setup("/trackers/tr-pottery?category=none");
     const line = await screen.findByRole("link", { name: /^No category:/ });
     expect(line).toHaveAttribute("aria-current", "true");
+    // Its entries: the no_category filter, never a category id of "none".
+    await waitFor(() =>
+      expect(requests.txns.at(-1)?.get("no_category")).toBe("true"),
+    );
+    expect(requests.txns.some((q) => q.has("category_id"))).toBe(false);
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue(
+      "none",
+    );
   });
 
   test("the list scrolls into view only when it starts below the window", async () => {
@@ -879,7 +908,7 @@ describe("TrackersPage followed by its total", () => {
     }
   });
 
-  test("pressing a line, or dropping a year from the URL, keeps the page where it was scrolled", async () => {
+  test("pressing a line, choosing a category, or dropping a year from the URL, keeps the page where it was scrolled", async () => {
     const { router, user } = setup();
     const clay = await screen.findByRole("link", { name: /^Clay:/ });
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -889,6 +918,17 @@ describe("TrackersPage followed by its total", () => {
         expect(router.state.location.href).toContain("category=c-clay"),
       );
       await user.click(screen.getByRole("link", { name: /^Clay:/ }));
+      await waitFor(() =>
+        expect(router.state.location.href).not.toContain("category"),
+      );
+      // The toolbar's Category filter, as the line did.
+      const filter = screen.getByRole("combobox", { name: "Category" });
+      await within(filter).findByRole("option", { name: /Clay/ });
+      await user.selectOptions(filter, "c-clay");
+      await waitFor(() =>
+        expect(router.state.location.href).toContain("category=c-clay"),
+      );
+      await user.selectOptions(filter, "");
       await waitFor(() =>
         expect(router.state.location.href).not.toContain("category"),
       );

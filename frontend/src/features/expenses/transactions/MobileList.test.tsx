@@ -11,6 +11,7 @@ import {
 } from "../fixtures";
 import { renderExpenses, searchSchema } from "../testing";
 import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
+import { renderTrackerEntries } from "@/features/trackers/testing";
 
 beforeEach(() => {
   window.matchMedia = ((q: string) => ({
@@ -889,4 +890,89 @@ test("on the phone, a long chip truncates its own parts instead of collapsing to
   expect(line).toHaveClass("flex", "min-w-0");
   expect(line).not.toHaveClass("truncate");
   expect(within(line).getByText("✓")).toHaveClass("shrink-0");
+});
+
+describe("a tracker's page on a phone: entries without a date", () => {
+  const dated = txn({
+    id: "t-bowl",
+    description: "Bowl sale",
+    amount: "84.0000",
+    account_id: "a-pottery",
+    account_name: "Pottery account",
+    effective_date: "2025-05-10",
+    counts_in_month: "2025-05",
+    classification: "categorised",
+    category_id: "c-sales",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+  });
+  const sharedDateless = txn({
+    id: "t-glaze",
+    description: "Glaze tins",
+    amount: "-60.0000",
+    account_id: "a-everyday",
+    account_name: "Everyday",
+    effective_date: "2026-11-20",
+    counts_in_month: "2026-10",
+    classification: "categorised",
+    category_id: "c-clay",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+    source: "manual",
+    date_known: false,
+  });
+
+  test("its meta line says No date in words, with no counts-in note", async () => {
+    renderTrackerEntries([dated, sharedDateless]);
+    const row = await screen.findByRole("button", { name: /Glaze tins/ });
+    expect(row).toHaveTextContent("No date · Everyday");
+    expect(row).not.toHaveTextContent(/Counts in/);
+    expect(row).not.toHaveTextContent(/20 Nov/);
+  });
+
+  test("the dateless rows sit in a section under a No date heading", async () => {
+    renderTrackerEntries([dated, sharedDateless]);
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    const heading = screen.getByRole("heading", { level: 3, name: "No date" });
+    const section = heading.closest("section")!;
+    expect(
+      within(section).getByRole("button", { name: /Glaze tins/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(section).queryByRole("button", { name: /Bowl sale/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("dateless rows alone have no heading", async () => {
+    renderTrackerEntries([sharedDateless]);
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    expect(
+      screen.queryByRole("heading", { name: "No date" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("its sheet on a shared account: the tracker's categories, the note, no Clear or month", async () => {
+    const { user } = renderTrackerEntries([sharedDateless]);
+    await user.click(await screen.findByRole("button", { name: /Glaze tins/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Glaze tins" });
+    expect(within(sheet).getByRole("button", { name: /Sales/ })).toBeTruthy();
+    for (const name of [
+      /Food/,
+      /Internal transfer/,
+      /Exclude/,
+      /^Clear$/,
+      /Count in another month/,
+    ])
+      expect(
+        within(sheet).queryByRole("button", { name }),
+      ).not.toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    ).toBeInTheDocument();
+  });
 });

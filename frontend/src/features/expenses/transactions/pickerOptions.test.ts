@@ -238,3 +238,16 @@ describe("tracker groups", () => {
     expect(opts.filter((o) => o.label === "Timber")).toHaveLength(1);
   });
 });
+
+test("categories only: no possible transfer, Internal transfer or Exclude", () => {
+  const opts = buildOptions({
+    categories: CATEGORIES,
+    amount: "-500",
+    shortlist: ["c-health"],
+    possibleTransfer: { id: "peer", label: "Possible transfer" },
+    labels,
+    categoriesOnly: true,
+  });
+  expect(opts.every((o) => o.kind === "category")).toBe(true);
+  expect(opts[0]).toMatchObject({ categoryId: "c-health", group: "shortlist" });
+});

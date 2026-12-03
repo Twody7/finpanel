@@ -3428,6 +3428,9 @@
     "entries": {
       "title": "Entries",
       "noCategory": "No category",
+      "noDate": "No date",
+      "noDateLower": "no date",
+      "datelessPicker": "It has no date, so it stays in one of {{name}}'s categories. Give it a date first with Edit transaction.",
       "filtersEmpty": "No entries match",
       "clearFilters": "Clear filters",
       "showing": "Showing the entries in {{name}}",

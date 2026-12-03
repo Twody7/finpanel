@@ -1,9 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { CATEGORIES, counts, page, summary, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
+import { renderTrackerEntries } from "@/features/trackers/testing";
 
 // jsdom lays nothing out: the toolbar's measured width is set here, wide.
 vi.mock("@/shared/useElementWidth", async (original) => ({
@@ -165,4 +166,209 @@ test("an entry on a tracker's own account is offered that tracker's categories o
   expect(names.some((n) => n.includes("Clay"))).toBe(true);
   expect(names.some((n) => n.includes("Internal transfer"))).toBe(true);
   expect(names.some((n) => n.includes("Exclude"))).toBe(true);
+});
+
+describe("a tracker's page: entries without a date", () => {
+  // Pottery stall owns "Pottery account"; "Everyday" is shared, its entries here through
+  // one of the tracker's categories.
+  const dated = txn({
+    id: "t-bowl",
+    description: "Bowl sale",
+    amount: "84.0000",
+    account_id: "a-pottery",
+    account_name: "Pottery account",
+    effective_date: "2025-05-10",
+    counts_in_month: "2025-05",
+    classification: "categorised",
+    category_id: "c-sales",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+  });
+  const ownDateless = txn({
+    id: "t-shelf",
+    description: "Kiln shelf",
+    amount: "-45.0000",
+    account_id: "a-pottery",
+    account_name: "Pottery account",
+    // The day it was added: never shown.
+    effective_date: "2026-11-20",
+    // A month that isn't the date's: a counts-in note would show, were it dated.
+    counts_in_month: "2026-10",
+    classification: "categorised",
+    category_id: "c-clay",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+    source: "manual",
+    date_known: false,
+  });
+  const sharedDateless = txn({
+    ...ownDateless,
+    id: "t-glaze",
+    description: "Glaze tins",
+    amount: "-60.0000",
+    account_id: "a-everyday",
+    account_name: "Everyday",
+  });
+
+  test("its date cell shows a dash named No date, and no counts-in line", async () => {
+    renderTrackerEntries([dated, ownDateless]);
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    const row = (await within(grid).findByText("Kiln shelf")).closest("tr")!;
+    const cell = within(row).getAllByRole("gridcell")[1]!;
+    expect(cell).toHaveAttribute("title", "No date");
+    expect(within(cell).getByText("—")).toHaveAttribute("aria-hidden", "true");
+    expect(within(cell).getByText("No date")).toHaveClass("sr-only");
+    expect(cell).not.toHaveTextContent(/Counts in/);
+    expect(cell).not.toHaveTextContent(/20 Nov/);
+  });
+
+  test("its picker's name says no date where the date goes", async () => {
+    renderTrackerEntries([sharedDateless]);
+    expect(
+      await screen.findByRole("combobox", {
+        name: "Category for Glaze tins, −€60.00, no date",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a No date group header opens the dateless rows after dated ones", async () => {
+    renderTrackerEntries([dated, ownDateless, sharedDateless]);
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    await within(grid).findByText("Kiln shelf");
+    const header = within(grid).getByText("No date", { selector: "th" });
+    expect(header).toHaveAttribute("scope", "rowgroup");
+    expect(header).toHaveAttribute("colspan", "8");
+    // Its own group: the dateless rows under it, the dated one before it.
+    const group = header.closest("tbody")!;
+    expect(within(group).getByText("Kiln shelf")).toBeInTheDocument();
+    expect(within(group).getByText("Glaze tins")).toBeInTheDocument();
+    expect(within(group).queryByText("Bowl sale")).not.toBeInTheDocument();
+  });
+
+  test("a list of dateless rows only has no header", async () => {
+    renderTrackerEntries([ownDateless, sharedDateless]);
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    await within(grid).findByText("Kiln shelf");
+    expect(
+      within(grid).queryByText("No date", { selector: "th" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("a page that starts inside the dateless block repeats the header", async () => {
+    renderTrackerEntries([ownDateless], { page: { prev_cursor: "p1" } });
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    await within(grid).findByText("Kiln shelf");
+    expect(
+      within(grid).getByText("No date", { selector: "th" }),
+    ).toBeInTheDocument();
+  });
+
+  test("its menu has no Count in another month, and no Clear on a shared account", async () => {
+    const { user } = renderTrackerEntries([dated, ownDateless, sharedDateless]);
+    const items = async (description: string) => {
+      await user.click(
+        await screen.findByRole("button", {
+          name: `More actions for ${description}`,
+        }),
+      );
+      const menu = await screen.findByRole("menu");
+      const names = within(menu)
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent);
+      await user.keyboard("{Escape}");
+      return names;
+    };
+    expect(await items("Bowl sale")).toContain("Count in another month");
+    const own = await items("Kiln shelf");
+    expect(own).not.toContain("Count in another month");
+    expect(own).toContain("Clear");
+    const shared = await items("Glaze tins");
+    expect(shared).not.toContain("Count in another month");
+    expect(shared).not.toContain("Clear");
+    expect(shared).toContain("Edit transaction");
+  });
+
+  test("Delete clears a dateless row on its own account, never one from a shared account", async () => {
+    const hits: string[] = [];
+    server.use(
+      http.delete("/api/v1/transactions/:id/triage", ({ params }) => {
+        hits.push(String(params.id));
+        return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+      }),
+    );
+    const { user } = renderTrackerEntries([ownDateless, sharedDateless]);
+    (
+      await screen.findByRole("combobox", { name: /Category for Glaze tins/ })
+    ).focus();
+    await user.keyboard("{Delete}");
+    // The own account's row, after: once its request is in, the shared one's would be too.
+    screen.getByRole("combobox", { name: /Category for Kiln shelf/ }).focus();
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(hits).toContain("t-shelf"));
+    expect(hits).not.toContain("t-glaze");
+  });
+
+  test("on a shared account its picker offers the tracker's categories only, and says why", async () => {
+    const { user } = renderTrackerEntries([sharedDateless]);
+    await user.click(
+      await screen.findByRole("combobox", { name: /Category for Glaze tins/ }),
+    );
+    const list = await screen.findByRole("listbox");
+    const names = within(list)
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "");
+    expect(names.some((n) => n.includes("Sales"))).toBe(true);
+    expect(names.some((n) => n.includes("Clay"))).toBe(true);
+    expect(names.some((n) => n.includes("Food"))).toBe(false);
+    expect(names.some((n) => n.includes("Internal transfer"))).toBe(false);
+    expect(names.some((n) => n.includes("Exclude"))).toBe(false);
+    const note =
+      "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.";
+    expect(screen.getAllByText(note).length).toBeGreaterThan(0);
+    // Heard with the picker, not only seen under it.
+    expect(
+      screen.getByRole("combobox", { name: /Category for Glaze tins/ }),
+    ).toHaveAccessibleDescription(note);
+  });
+
+  test("on its own account its picker is today's: categories, transfer, exclude", async () => {
+    const { user } = renderTrackerEntries([ownDateless]);
+    await user.click(
+      await screen.findByRole("combobox", { name: /Category for Kiln shelf/ }),
+    );
+    const list = await screen.findByRole("listbox");
+    const names = within(list)
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "");
+    expect(names.some((n) => n.includes("Internal transfer"))).toBe(true);
+    expect(names.some((n) => n.includes("Exclude"))).toBe(true);
+    expect(screen.queryByText(/It has no date/)).not.toBeInTheDocument();
+  });
+
+  test("the Category filter offers No category after All categories, sent as no_category", async () => {
+    const { requests, user } = renderTrackerEntries([dated]);
+    const filter = await screen.findByRole("combobox", { name: "Category" });
+    await within(filter).findByRole("option", { name: /Clay/ });
+    expect(
+      within(filter)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["All categories", "No category", "🏺 Sales", "🧱 Clay"]);
+    await user.selectOptions(filter, "none");
+    await waitFor(() =>
+      expect(requests.at(-1)?.get("no_category")).toBe("true"),
+    );
+    expect(requests.at(-1)?.has("category_id")).toBe(false);
+  });
+
+  test("a tracker with no account of its own has no No category filter", async () => {
+    renderTrackerEntries([sharedDateless], {
+      tracker: tracker({ account_ids: [] }),
+    });
+    const filter = await screen.findByRole("combobox", { name: "Category" });
+    await within(filter).findByRole("option", { name: /Clay/ });
+    expect(
+      within(filter).queryByRole("option", { name: "No category" }),
+    ).not.toBeInTheDocument();
+  });
 });

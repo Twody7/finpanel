@@ -37,6 +37,8 @@ type Input = {
   shortlist: string[];
   possibleTransfer: { id: string; label: string } | null;
   labels: { transfer: string; exclude: string };
+  /** Categories only: no possible transfer, Internal transfer or Exclude. */
+  categoriesOnly?: boolean;
 };
 
 /**
@@ -85,17 +87,7 @@ export function buildOptions(i: Input): PickerOption[] {
       ...(a ? { against: a } : {}),
     };
   };
-  return [
-    ...(i.possibleTransfer
-      ? [
-          {
-            kind: "possible_transfer" as const,
-            key: `p:${i.possibleTransfer.id}`,
-            peerId: i.possibleTransfer.id,
-            label: i.possibleTransfer.label,
-          },
-        ]
-      : []),
+  const categoryOptions: PickerOption[] = [
     ...short.map((c) => cat(c, "shortlist")),
     ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
     ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
@@ -108,6 +100,20 @@ export function buildOptions(i: Input): PickerOption[] {
         ...left.filter((c) => c.kind !== wanted),
       ].map((c) => cat(c, "tracker"));
     }),
+  ];
+  if (i.categoriesOnly) return categoryOptions;
+  return [
+    ...(i.possibleTransfer
+      ? [
+          {
+            kind: "possible_transfer" as const,
+            key: `p:${i.possibleTransfer.id}`,
+            peerId: i.possibleTransfer.id,
+            label: i.possibleTransfer.label,
+          },
+        ]
+      : []),
+    ...categoryOptions,
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];
@@ -170,6 +176,8 @@ type RowOptionsInput = {
   trackers?: Tracker[];
   locale: string;
   t: TFunction;
+  /** Categories only (a dateless entry from a shared account on a tracker's page). */
+  categoriesOnly?: boolean;
 };
 
 /** Whether `o` is the outcome `row` already has. */
@@ -205,6 +213,7 @@ export function optionsForRow({
   trackers,
   locale,
   t,
+  categoriesOnly,
 }: RowOptionsInput) {
   const peer = row.possible_transfer;
   const options = buildOptions({
@@ -227,6 +236,7 @@ export function optionsForRow({
       transfer: t("expenses.picker.transfer"),
       exclude: t("expenses.picker.exclude"),
     },
+    categoriesOnly,
   });
   return options.map((o) => (isCurrent(o, row) ? { ...o, current: true } : o));
 }

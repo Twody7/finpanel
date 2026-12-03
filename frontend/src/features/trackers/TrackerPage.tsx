@@ -103,6 +103,8 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
         params: { tab: id },
         search: (prev: TrackersSearch) => ({ ...prev, period: next }),
         replace: true,
+        // A control on the page: the page stays where it was scrolled.
+        resetScroll: false,
       });
     },
     [id, navigate],
@@ -126,6 +128,7 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
         params: { tab: id },
         search: (prev: TrackersSearch) => ({ ...prev, category }),
         replace: true,
+        resetScroll: false,
       }),
     [id, navigate],
   );

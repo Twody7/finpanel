@@ -71,13 +71,14 @@ test("picking with the mouse reports the option", async () => {
   );
 });
 
-const renderOpen = () =>
+const renderOpen = (note?: string) =>
   render(
     <TestProviders>
       <CategoryPicker
         id="p"
         label="x"
         display="Choose…"
+        note={note}
         options={options}
         open
         query=""
@@ -121,6 +122,40 @@ test("near the bottom of the viewport the popover opens upwards", () => {
   expect(popover).toHaveClass("bottom-full");
   expect(popover).not.toHaveClass("top-full");
   rect.mockRestore();
+});
+
+test("a footnote counts in the room it needs: with one it opens upwards sooner", () => {
+  const height = window.innerHeight;
+  window.innerHeight = 1000;
+  // 400px below the trigger and 570 above: room under it for the list alone, not for the
+  // list and a footnote.
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({
+      top: 570,
+      bottom: 600,
+      left: 0,
+      right: 240,
+      width: 240,
+      height: 30,
+      x: 0,
+      y: 570,
+      toJSON: () => ({}),
+    });
+  try {
+    renderOpen();
+    expect(screen.getByRole("listbox").parentElement!).toHaveClass("top-full");
+    cleanup();
+    renderOpen(
+      "It has no date, so it stays in one of its tracker's categories.",
+    );
+    expect(screen.getByRole("listbox").parentElement!).toHaveClass(
+      "bottom-full",
+    );
+  } finally {
+    rect.mockRestore();
+    window.innerHeight = height;
+  }
 });
 
 test("the trigger draws the shared select chevron, not a text glyph", () => {
