@@ -12,6 +12,7 @@ import { TestProviders } from "@/test/providers";
 import type { Txn } from "../api";
 import { CATEGORIES, summary, txn } from "../fixtures";
 import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
+import type { NavigateFn } from "@/app/navigate";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 
 const account = (o: Record<string, unknown>) => ({
@@ -456,4 +457,439 @@ test("in Expenses the category select groups each active tracker's categories un
     within(select).queryByRole("option", { name: /Timber/ }),
   ).not.toBeInTheDocument();
   expect(within(select).getByRole("option", { name: /Food/ })).toBeTruthy();
+});
+
+describe("an entry without a date", () => {
+  // Invented: Cabin build is followed by its total, Pottery stall over time.
+  const CABIN = tracker({
+    id: "tr-cabin",
+    name: "Cabin build",
+    kind: "out",
+    follow_by: "total",
+    account_ids: ["a-cabin"],
+  });
+  const POTTERY = tracker({ id: "tr-pottery", name: "Pottery stall" });
+  const CABIN_FUND = account({
+    id: "a-cabin",
+    kind: "manual",
+    display_name: "Cabin fund",
+    in_expenses: false,
+    tracker_id: "tr-cabin",
+  });
+  const OPTIONAL = "Leave it empty if the day doesn't matter.";
+  const UNAVAILABLE =
+    "Only an entry in a tracker followed by its total can go without a date.";
+
+  function renderScoped(
+    o: {
+      entry?: Txn;
+      followBy?: "time" | "total";
+      navigate?: NavigateFn;
+      expenses?: boolean;
+      month?: string;
+      trackers?: unknown[];
+    } = {},
+  ) {
+    server.use(
+      http.get("/api/v1/accounts", () =>
+        HttpResponse.json([CABIN_FUND, WALLET, EVERYDAY]),
+      ),
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json(o.trackers ?? [CABIN, POTTERY]),
+      ),
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+      ),
+    );
+    const onClose = vi.fn();
+    const followBy = o.followBy ?? "total";
+    const scope = o.expenses
+      ? undefined
+      : {
+          id: followBy === "total" ? "tr-cabin" : "tr-pottery",
+          name: followBy === "total" ? "Cabin build" : "Pottery stall",
+          kind: "out" as const,
+          followBy,
+          ownAccountIds: ["a-cabin"],
+          categories: TRACKER_CATEGORIES.filter(
+            (c) => c.tracker_id === "tr-cabin",
+          ),
+          showYear: () => {},
+        };
+    render(
+      <TestProviders navigate={o.navigate}>
+        <ManualEntryDialog
+          entry={o.entry}
+          month={o.month ?? "2026-09"}
+          tracker={scope}
+          onClose={onClose}
+        />
+      </TestProviders>,
+    );
+    return { onClose, user: userEvent.setup() };
+  }
+
+  const posted = () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/api/v1/transactions", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        return HttpResponse.json(
+          txn({
+            id: "m-new",
+            source: "manual",
+            description: body.description as string,
+            account_id: body.account_id as string,
+            date_known: body.effective_date !== null,
+            tracker_id: "tr-cabin",
+          }),
+          { status: 201 },
+        );
+      }),
+    );
+    return bodies;
+  };
+
+  test("on a tracker followed by its total, Add starts on today and can be emptied", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 14) });
+    const bodies = posted();
+    // A tracker's page passes this month.
+    const { user, onClose } = renderScoped({ month: "2026-10" });
+    const date = await screen.findByLabelText("Date");
+    expect(date).toHaveValue("2026-10-14");
+    expect(date).toHaveAccessibleDescription(OPTIONAL);
+    fireEvent.change(date, { target: { value: "" } });
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+    fireEvent.blur(date);
+    expect(date).toHaveAttribute("aria-invalid", "false");
+    await user.type(screen.getByLabelText("Description"), "Roof tiles");
+    await user.type(screen.getByLabelText(/^Amount/), "60");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      account_id: "a-cabin",
+      effective_date: null,
+      tracker_id: "tr-cabin",
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(
+      await screen.findByText("Added “Roof tiles” with no date"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  test("a date typed only in part is unfinished, never sent as no date", async () => {
+    const bodies = posted();
+    const { user } = renderScoped({ month: "2026-10" });
+    const date = await screen.findByLabelText("Date");
+    // What a browser reports for "12/03/20": no value, and bad input.
+    fireEvent.change(date, { target: { value: "" } });
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    await user.type(screen.getByLabelText("Description"), "Roof tiles");
+    await user.type(screen.getByLabelText(/^Amount/), "60");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    expect(
+      screen.getByText("Choose today or an earlier date."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+  });
+
+  test("on a tracker followed over time, an empty date is an error on blur and on Add", async () => {
+    const bodies = posted();
+    const { user } = renderScoped({ followBy: "time" });
+    const date = await screen.findByLabelText("Date");
+    expect(date).not.toHaveAccessibleDescription(OPTIONAL);
+    fireEvent.change(date, { target: { value: "" } });
+    // While typing: the hint only, no error yet.
+    expect(date).toHaveAccessibleDescription(UNAVAILABLE);
+    expect(date).toHaveAttribute("aria-invalid", "false");
+    fireEvent.blur(date);
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    expect(date).toHaveAccessibleDescription(
+      `Choose today or an earlier date. ${UNAVAILABLE}`,
+    );
+    await user.type(screen.getByLabelText("Description"), "Roof tiles");
+    await user.type(screen.getByLabelText(/^Amount/), "60");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    expect(
+      screen.getByText("Choose today or an earlier date."),
+    ).toBeInTheDocument();
+    expect(date).toHaveFocus();
+    expect(bodies).toEqual([]);
+    // A day typed again clears both.
+    fireEvent.change(date, { target: { value: "2026-09-02" } });
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    expect(date).toHaveAttribute("aria-invalid", "false");
+  });
+
+  test("in Expenses a Total-so-far tracker's category makes the date optional, a household one required again", async () => {
+    const navigate = vi.fn<NavigateFn>();
+    const bodies = posted();
+    const { user } = renderScoped({ expenses: true, navigate });
+    const category = await screen.findByLabelText("Category");
+    const date = screen.getByLabelText("Date");
+    expect(date).not.toHaveAccessibleDescription(OPTIONAL);
+    await within(category).findByRole("option", { name: "🪵 Timber" });
+    await user.selectOptions(category, "c-timber");
+    expect(date).toHaveAccessibleDescription(OPTIONAL);
+    fireEvent.change(date, { target: { value: "" } });
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in Cabin build only.",
+    );
+    // An over-time tracker's category, then a household one: required again.
+    await user.selectOptions(category, "c-clay");
+    expect(date).toHaveAccessibleDescription(UNAVAILABLE);
+    await user.selectOptions(category, "c-food");
+    expect(date).toHaveAccessibleDescription(UNAVAILABLE);
+    await user.type(screen.getByLabelText("Description"), "Roof tiles");
+    await user.type(screen.getByLabelText(/^Amount/), "60");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    expect(
+      screen.getByText("Choose today or an earlier date."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    // Back to Cabin build's: the empty date goes through.
+    await user.selectOptions(category, "c-timber");
+    expect(date).toHaveAttribute("aria-invalid", "false");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      effective_date: null,
+      category_id: "c-timber",
+    });
+    expect(
+      await screen.findByText(
+        "Added “Roof tiles” to Cabin build, with no date",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "/trackers/{-$tab}",
+        params: { tab: "tr-cabin" },
+      }),
+    );
+  });
+
+  test("in Expenses, with a tracker followed by its total, an emptied date on a household entry says only such a tracker's can go without one", async () => {
+    const { user } = renderScoped({ expenses: true });
+    const date = await screen.findByLabelText("Date");
+    fireEvent.change(date, { target: { value: "" } });
+    await waitFor(() => expect(date).toHaveAccessibleDescription(UNAVAILABLE));
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    expect(date).toHaveAccessibleDescription(
+      `Choose today or an earlier date. ${UNAVAILABLE}`,
+    );
+  });
+
+  test.each([
+    ["no tracker", []],
+    ["only a tracker followed over time", [POTTERY]],
+    [
+      "only an archived tracker followed by its total",
+      [{ ...CABIN, archived_at: "2026-01-01T00:00:00Z" }, POTTERY],
+    ],
+  ])("with %s, an emptied date shows the error alone", async (_, trackers) => {
+    const { user } = renderScoped({ expenses: true, trackers });
+    const date = await screen.findByLabelText("Date");
+    fireEvent.change(date, { target: { value: "" } });
+    fireEvent.blur(date);
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    expect(date).toHaveAccessibleDescription(
+      "Choose today or an earlier date.",
+    );
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    expect(date).toHaveAccessibleDescription(
+      "Choose today or an earlier date.",
+    );
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+  });
+
+  test("cleared segment by segment, the hint changes once the field is empty, before it is left", async () => {
+    renderScoped({ month: "2026-10" });
+    const date = await screen.findByLabelText("Date");
+    // The first segment cleared: no value, and what is left is unfinished.
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    fireEvent.change(date, { target: { value: "" } });
+    expect(date).toHaveAccessibleDescription(OPTIONAL);
+    // The rest cleared: still "" (React sees no change), no longer unfinished.
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      value: { badInput: false },
+    });
+    fireEvent.input(date);
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+    // The same from a key alone (Backspace on the last segment).
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      value: { badInput: true },
+    });
+    fireEvent.keyUp(date, { key: "Backspace" });
+    expect(date).toHaveAccessibleDescription(OPTIONAL);
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      value: { badInput: false },
+    });
+    fireEvent.keyUp(date, { key: "Backspace" });
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+  });
+
+  const patches = (out: () => Record<string, unknown>) => {
+    const calls: { method: string; body: unknown }[] = [];
+    server.use(
+      http.patch("/api/v1/transactions/m1", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push({ method: "PATCH", body });
+        return HttpResponse.json(out());
+      }),
+      http.post("/api/v1/transactions/triage/restore", async ({ request }) => {
+        calls.push({ method: "RESTORE", body: await request.json() });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    return calls;
+  };
+
+  const ROOF = txn({
+    id: "m1",
+    source: "manual",
+    description: "Roof tiles",
+    counterparty_name: "Roof tiles",
+    amount: "-60.0000",
+    effective_date: "2026-09-12",
+    account_id: "a-everyday",
+    account_name: "Everyday",
+    category_id: "c-timber",
+    classification: "categorised",
+    tracker_id: "tr-cabin",
+  });
+
+  test("Edit of a dated entry of a Total-so-far tracker: emptied, it saves with no date, and Undo puts the date back", async () => {
+    const before = {
+      effective_date: "2026-09-12",
+      amount: "-60.0000",
+      description: "Roof tiles",
+      date_known: true,
+    };
+    const calls = patches(() => ({
+      entry: { ...ROOF, date_known: false },
+      before,
+      previous: [],
+    }));
+    const { user } = renderScoped({
+      expenses: true,
+      entry: {
+        ...ROOF,
+        counts_in_month: "2026-03",
+        counts_in_source: "manual",
+      },
+    });
+    const date = await screen.findByLabelText("Date");
+    expect(date).toHaveValue("2026-09-12");
+    await waitFor(() => expect(date).toHaveAccessibleDescription(OPTIONAL));
+    fireEvent.change(date, { target: { value: "" } });
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in Cabin build only. It no longer counts in Mar 2026.",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls[0]).toEqual({
+        method: "PATCH",
+        body: {
+          effective_date: null,
+          amount: "-60.00",
+          description: "Roof tiles",
+        },
+      }),
+    );
+    expect(
+      await screen.findByText("Saved “Roof tiles” with no date"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls[1]).toEqual({
+        method: "PATCH",
+        body: {
+          effective_date: "2026-09-12",
+          amount: "-60.0000",
+          description: "Roof tiles",
+        },
+      }),
+    );
+  });
+
+  test("Edit of a dateless entry shows the date empty and keeps it dateless when only the amount changes", async () => {
+    const before = {
+      effective_date: "2026-11-30",
+      amount: "-60.0000",
+      description: "Roof tiles",
+      date_known: false,
+    };
+    const calls = patches(() => ({
+      entry: { ...ROOF, date_known: false, amount: "-75.0000" },
+      before,
+      previous: [],
+    }));
+    const { user } = renderScoped({
+      entry: { ...ROOF, effective_date: "2026-11-30", date_known: false },
+    });
+    const date = await screen.findByLabelText("Date");
+    // Never the stored day: it is only when the entry was added.
+    expect(date).toHaveValue("");
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+    const amount = screen.getByLabelText(/^Amount/);
+    await user.clear(amount);
+    await user.type(amount, "75");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls[0]).toEqual({
+        method: "PATCH",
+        body: { amount: "-75.00", description: "Roof tiles" },
+      }),
+    );
+    expect(await screen.findByText("Saved “Roof tiles”")).toBeInTheDocument();
+    // Its Undo sends the entry back with no date, as it was.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls[1]).toEqual({
+        method: "PATCH",
+        body: {
+          effective_date: null,
+          amount: "-60.0000",
+          description: "Roof tiles",
+        },
+      }),
+    );
+  });
+
+  test("Edit of a dated household entry keeps the date required", async () => {
+    renderScoped({
+      expenses: true,
+      entry: { ...ROOF, tracker_id: null, category_id: "c-food" },
+    });
+    const date = await screen.findByLabelText("Date");
+    fireEvent.change(date, { target: { value: "" } });
+    fireEvent.blur(date);
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    expect(date).toHaveAccessibleDescription(
+      `Choose today or an earlier date. ${UNAVAILABLE}`,
+    );
+  });
 });

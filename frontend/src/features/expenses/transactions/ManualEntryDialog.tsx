@@ -12,6 +12,8 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/Input";
 import { useTrackers } from "@/features/trackers/api";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale } from "@/shared/format";
 import { groupedOptions } from "@/features/trackers/grouping";
 import { Select } from "@/shared/ui/Select";
 import { useSummary, type Txn } from "../api";
@@ -21,7 +23,7 @@ import {
   signedAmount,
   type Direction,
 } from "../amountInput";
-import { todayIso } from "../month";
+import { monthLabel, todayIso } from "../month";
 import { useManualEntries, useShownAccounts } from "./useManualEntries";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,6 +38,8 @@ export type TrackerEntryScope = {
   name: string;
   /** A tracker counting one side only adds that side: the direction isn't offered. */
   kind: "in" | "out" | "both";
+  /** Followed by its total: every entry added there may go without a date. */
+  followBy: "time" | "total";
   ownAccountIds: string[];
   /** The tracker's categories; archived ones are not offered. */
   categories: Category[];
@@ -102,16 +106,19 @@ function EntryForm({
   ownIds,
   tracker,
 }: Props & { accounts: Account[]; ownIds: string[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const words = displayLocale(i18n.language, useLocale());
   // Expenses: the household's categories and every active tracker's, in groups.
   const household = useCategories(false, { includeTrackers: !tracker }).data;
-  const trackers = useTrackers(false, { enabled: !tracker }).data;
+  // Archived ones too: whether an entry's tracker is followed by its total.
+  const anyTracker = useTrackers(true).data;
+  const activeTrackers = anyTracker?.filter((tr) => !tr.archived_at);
   const categories = (tracker?.categories ?? household ?? []).filter(
     (c) => !c.archived_at,
   );
   const choices = groupedOptions(
     categories,
-    tracker ? undefined : (trackers ?? []),
+    tracker ? undefined : (activeTrackers ?? []),
     (c) => ({ value: c.id, label: `${c.emoji} ${c.name}` }),
   );
   const imported =
@@ -121,6 +128,7 @@ function EntryForm({
     tracker ? { year: tracker.year, show: tracker.showYear } : undefined,
   );
   const dirId = useId();
+  const dateId = useId();
   const accountRef = useRef<HTMLSelectElement>(null);
   const descriptionRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -156,9 +164,52 @@ function EntryForm({
       "",
   );
   // Unset until the person picks a date, so the start follows the month's summary as it loads.
+  // "" is a date emptied (or an entry that has none: its stored day is only when it was added).
   const [typedDay, setTypedDay] = useState<string>();
-  const day = typedDay ?? entry?.effective_date ?? startDay(month, imported);
+  const day =
+    typedDay ??
+    (entry
+      ? entry.date_known
+        ? entry.effective_date
+        : ""
+      : startDay(month, imported));
+  // A day typed only in part reads as "" too: it is unfinished, not emptied. The browser may
+  // not report it as it is typed, so a blur and Add look again.
+  const [partDay, setPartDay] = useState(false);
+  const unfinished = () => !!dateRef.current?.validity?.badInput;
+  const empty = day === "" && !partDay;
+  // A native date input clears segment by segment: once the first is gone its value is "", so
+  // React reports no change when the rest go. The input's own events say when it is empty.
+  useEffect(() => {
+    const el = dateRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.value === "") setPartDay(!!el.validity?.badInput);
+    };
+    el.addEventListener("input", sync);
+    el.addEventListener("keyup", sync);
+    return () => {
+      el.removeEventListener("input", sync);
+      el.removeEventListener("keyup", sync);
+    };
+  }, []);
   const [categoryId, setCategoryId] = useState("");
+  // Owner's choice B: the date may be left empty for an entry of a tracker followed by its
+  // total (UX §5.2), and stays optional on an entry that already has none.
+  const totalTracker = (id: string | null | undefined) => {
+    if (!id) return undefined;
+    if (tracker?.id === id)
+      return tracker.followBy === "total" ? tracker : undefined;
+    const found = anyTracker?.find((tr) => tr.id === id);
+    return found?.follow_by === "total" ? found : undefined;
+  };
+  const dateless = entry && !entry.date_known;
+  const noDateIn = entry
+    ? totalTracker(entry.tracker_id)
+    : tracker
+      ? totalTracker(tracker.id)
+      : totalTracker(categories.find((c) => c.id === categoryId)?.tracker_id);
+  const dateOptional = !!dateless || !!noDateIn;
   const [errors, setErrors] = useState<{
     account?: string;
     description?: string;
@@ -188,6 +239,9 @@ function EntryForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     const magnitude = parseUnsigned(amount);
+    const part = unfinished();
+    setPartDay(part);
+    const emptied = day === "" && !part;
     const next = {
       // Only when every account was hidden or archived while the dialog was open.
       account:
@@ -197,7 +251,7 @@ function EntryForm({
         : t("expenses.manual.descriptionError"),
       amount: magnitude ? undefined : t("expenses.manual.amountError"),
       day:
-        DAY.test(day) && day <= todayIso()
+        (emptied && dateOptional) || (DAY.test(day) && day <= todayIso())
           ? undefined
           : t("expenses.manual.dayError"),
       category:
@@ -221,13 +275,21 @@ function EntryForm({
       return;
     }
     const fields = {
-      effective_date: day,
+      effective_date: emptied ? null : day,
       amount: signedAmount(direction, magnitude),
       description: description.trim(),
     };
     setFailure(undefined);
     try {
-      if (entry) await edit.mutateAsync({ id: entry.id, body: fields });
+      if (entry)
+        await edit.mutateAsync({
+          id: entry.id,
+          // An entry with no date that stays so: the date is left out, never sent as null.
+          body:
+            dateless && emptied
+              ? { amount: fields.amount, description: fields.description }
+              : fields,
+        });
       else if (account) {
         // Awaited first: inside `onAdded?.(…)` the save would be skipped without a callback.
         const added = await add.mutateAsync({
@@ -285,19 +347,59 @@ function EntryForm({
       }}
     />
   );
+  // What the date's hint says: that it may be emptied, what an empty one means, or (where it
+  // can't be) why an empty one won't do.
+  const dropsMonth =
+    entry?.date_known && entry.counts_in_source
+      ? ` ${t("trackers.manual.noDateDropsMonth", {
+          month: monthLabel(entry.counts_in_month, words, "short"),
+        })}`
+      : "";
+  const dateHint = !dateOptional
+    ? undefined
+    : !empty
+      ? t("trackers.manual.dateOptional")
+      : (tracker || !noDateIn
+          ? t("trackers.manual.noDateOn")
+          : t("trackers.manual.noDateOnNamed", { name: noDateIn.name })) +
+        dropsMonth;
+  // Its error stays until the person fixes the date, or a category makes an empty one fine.
+  const dayError = empty && dateOptional ? undefined : errors.day;
+  // Said only where going without a date exists at all: an active tracker followed by its total.
+  const unavailable =
+    empty &&
+    !dateOptional &&
+    !!activeTrackers?.some((tr) => tr.follow_by === "total");
   const dateField = (
-    <Input
-      ref={dateRef}
-      type="date"
-      label={t("expenses.manual.date")}
-      max={todayIso()}
-      error={errors.day}
-      value={day}
-      onChange={(e) => {
-        setTypedDay(e.target.value);
-        setErrors((x) => ({ ...x, day: undefined }));
-      }}
-    />
+    <div className="flex flex-col gap-1.5">
+      <Input
+        ref={dateRef}
+        type="date"
+        label={t("expenses.manual.date")}
+        max={todayIso()}
+        error={dayError}
+        hint={dateHint}
+        value={day}
+        describedBy={unavailable ? `${dateId}-why` : undefined}
+        onChange={(e) => {
+          setTypedDay(e.target.value);
+          setPartDay(!!e.target.validity?.badInput);
+          setErrors((x) => ({ ...x, day: undefined }));
+        }}
+        onBlur={(e) => {
+          const part = !!e.target.validity?.badInput;
+          setPartDay(part);
+          // Errors show on blur or submit, never while typing.
+          if (!e.target.value && (part || !dateOptional))
+            setErrors((x) => ({ ...x, day: t("expenses.manual.dayError") }));
+        }}
+      />
+      {unavailable && (
+        <p id={`${dateId}-why`} className="text-xs text-text-muted">
+          {t("trackers.manual.noDateUnavailable")}
+        </p>
+      )}
+    </div>
   );
   // A row's category has its own picker: only a new entry sets one here.
   const categoryField = !entry && (

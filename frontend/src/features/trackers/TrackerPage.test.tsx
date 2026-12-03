@@ -1041,6 +1041,63 @@ describe("TrackersPage followed by its total", () => {
     const group = await screen.findByRole("group", { name: "By category" });
     expect(group).toHaveTextContent("Nothing categorised yet");
   });
+
+  test("an entry added with the date emptied goes without one, says so, and its row takes focus", async () => {
+    const rows = [ownRow({ id: "b1", tracker_id: "tr-pottery" })];
+    const posted: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/api/v1/transactions", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        posted.push(body);
+        const added = ownRow({
+          id: "m-new",
+          source: "manual",
+          description: "Roof tiles",
+          amount: "-60.0000",
+          date_known: false,
+          tracker_id: "tr-pottery",
+        });
+        // Listed last, under No date.
+        rows.push(added);
+        return HttpResponse.json(added, { status: 201 });
+      }),
+    );
+    const { user } = setup("/trackers/tr-pottery", { rows });
+    await user.click(
+      await screen.findByRole("button", { name: "Add transaction" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const date = within(dialog).getByLabelText("Date");
+    expect(date).toHaveAccessibleDescription(
+      "Leave it empty if the day doesn't matter.",
+    );
+    fireEvent.change(date, { target: { value: "" } });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: /Description/ }),
+      "Roof tiles",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: /Amount/ }),
+      "60",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add transaction" }),
+    );
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      effective_date: null,
+      tracker_id: "tr-pottery",
+    });
+    expect(
+      await screen.findByText("Added “Roof tiles” with no date"),
+    ).toBeInTheDocument();
+    const grid = screen.getByRole("grid");
+    await waitFor(() =>
+      expect(
+        within(grid).getByRole("row", { name: /Roof tiles/ }),
+      ).toContainElement(document.activeElement as HTMLElement),
+    );
+  });
 });
 
 describe("TrackersPage over time, with entries without a date", () => {

@@ -354,6 +354,7 @@ function NothingYet({
             id: tracker.id,
             name: tracker.name,
             kind: tracker.kind,
+            followBy: tracker.follow_by,
             ownAccountIds: tracker.account_ids,
             categories,
             showYear: onShowYear,

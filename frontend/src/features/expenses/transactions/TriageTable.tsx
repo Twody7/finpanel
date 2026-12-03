@@ -81,6 +81,8 @@ export type TrackerScope = {
   /** "all" or a counts-in year. */
   period: "all" | number;
   kind: "in" | "out" | "both";
+  /** Followed by its total: Add transaction may leave the date empty. */
+  followBy: "time" | "total";
   ownAccountIds: string[];
   /** Switches the page to another year (an entry added there: its toast's Show). */
   onShowYear: (year: number) => void;
@@ -1120,6 +1122,7 @@ export function TriageTable({
     id: tracker.id,
     name: tracker.name,
     kind: tracker.kind,
+    followBy: tracker.followBy,
     ownAccountIds: tracker.ownAccountIds,
     categories: scopeCategories,
     year: tracker.period === "all" ? undefined : tracker.period,
@@ -1199,7 +1202,11 @@ export function TriageTable({
             tracker
               ? (entry) => {
                   const year = Number(entry.counts_in_month.slice(0, 4));
-                  if (tracker.period === "all" || year === tracker.period)
+                  // One with no date is listed under All time only, in its No date group.
+                  if (
+                    tracker.period === "all" ||
+                    (entry.date_known && year === tracker.period)
+                  )
                     setAddedEntry(entry.id);
                 }
               : undefined

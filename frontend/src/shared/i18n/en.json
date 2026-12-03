@@ -3440,7 +3440,15 @@
       "ownAccounts": "{{name}}'s accounts",
       "otherAccounts": "Other accounts",
       "categoryRequired": "Choose a category, so it joins {{name}}.",
-      "addedTo": "Added “{{description}}” to {{period}}"
+      "addedTo": "Added “{{description}}” to {{period}}",
+      "dateOptional": "Leave it empty if the day doesn't matter.",
+      "noDateOn": "Without a date, it counts in this tracker only.",
+      "noDateOnNamed": "Without a date, it counts in {{name}} only.",
+      "noDateDropsMonth": "It no longer counts in {{month}}.",
+      "noDateUnavailable": "Only an entry in a tracker followed by its total can go without a date.",
+      "addedNoDate": "Added “{{description}}” with no date",
+      "addedNoDateTo": "Added “{{description}}” to {{name}}, with no date",
+      "savedNoDate": "Saved “{{description}}” with no date"
     },
     "empty": {
       "title": "Nothing in {{name}} yet",

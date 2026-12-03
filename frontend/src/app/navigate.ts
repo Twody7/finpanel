@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 
 export type NavigateFn = (opts: {
   to: string;
+  /** The route's path params ("/trackers/{-$tab}" takes `{ tab: id }`). */
+  params?: Record<string, string>;
   search?:
     | Record<string, unknown>
     | ((prev: Record<string, unknown>) => Record<string, unknown>);

@@ -15,10 +15,23 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   /** A control inside the input's right edge (the password eye), positioned absolute
    *  against a box holding only the input, so the label and hint never shift it. */
   endAdornment?: ReactNode;
+  /** Ids of more text that describes the input (a line under the field), read after its own
+   *  error or hint. */
+  describedBy?: string;
 };
 
 export const Input = forwardRef<HTMLInputElement, Props>(function Input(
-  { label, error, hint, hideLabel, endAdornment, id, className = "", ...rest },
+  {
+    label,
+    error,
+    hint,
+    hideLabel,
+    endAdornment,
+    describedBy,
+    id,
+    className = "",
+    ...rest
+  },
   ref,
 ) {
   const auto = useId();
@@ -35,7 +48,11 @@ export const Input = forwardRef<HTMLInputElement, Props>(function Input(
       aria-invalid={!!error}
       // The hint used to have no id and was referenced by nothing, so every constraint
       // written as a hint was announced to nobody.
-      aria-describedby={error ? errorId : hint ? hintId : undefined}
+      aria-describedby={
+        [error ? errorId : hint ? hintId : undefined, describedBy]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       className={`${CONTROL} ${className}`}
       {...rest}
     />
