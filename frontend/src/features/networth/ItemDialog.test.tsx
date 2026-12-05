@@ -33,6 +33,16 @@ const lineOf = async (name: string) => {
   );
 };
 
+/** Edit is the pencil of the item's view, which a click on its name opens. */
+async function openEdit(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click((await lineOf(name)).getByRole("button", { name }));
+  const view = await screen.findByRole("dialog", { name });
+  await user.click(within(view).getByRole("button", { name: `Edit ${name}` }));
+}
+
 test("add a property: it is listed with its value", async () => {
   const sent = serveItems([]);
   const user = userEvent.setup();
@@ -205,12 +215,7 @@ test("Edit offers only the same side's kinds and no currency, date or value", as
   ]);
   const user = userEvent.setup();
   renderCard();
-  await user.click(
-    (await lineOf("Bank loan")).getByRole("button", {
-      name: "More for Bank loan",
-    }),
-  );
-  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await openEdit(user, "Bank loan");
   const dialog = within(
     await screen.findByRole("dialog", { name: "Edit Bank loan" }),
   );
@@ -243,12 +248,7 @@ test("Edit of a thing owned can rename it and make it liquid", async () => {
   const sent = serveItems([itemFixture()]);
   const user = userEvent.setup();
   renderCard();
-  await user.click(
-    (await lineOf("Hillside flat")).getByRole("button", {
-      name: "More for Hillside flat",
-    }),
-  );
-  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await openEdit(user, "Hillside flat");
   const dialog = within(
     await screen.findByRole("dialog", { name: "Edit Hillside flat" }),
   );
@@ -272,7 +272,7 @@ test("Edit of a thing owned can rename it and make it liquid", async () => {
     ]),
   );
   expect(
-    await (await card()).findByText("Hillside cottage"),
+    await (await card()).findByText("Hillside cottage", { selector: "li *" }),
   ).toBeInTheDocument();
 });
 
@@ -280,12 +280,7 @@ test("an emptied name in Edit is refused on save", async () => {
   const sent = serveItems([itemFixture()]);
   const user = userEvent.setup();
   renderCard();
-  await user.click(
-    (await lineOf("Hillside flat")).getByRole("button", {
-      name: "More for Hillside flat",
-    }),
-  );
-  await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+  await openEdit(user, "Hillside flat");
   const dialog = within(
     await screen.findByRole("dialog", { name: "Edit Hillside flat" }),
   );

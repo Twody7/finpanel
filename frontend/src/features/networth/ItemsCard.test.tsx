@@ -117,7 +117,7 @@ test("each line has its update button named after it, and a menu", async () => {
   ).toHaveTextContent("Update amount");
 });
 
-test("the menu offers Edit, Value history and Delete", async () => {
+test("the menu offers Value history and Delete: the line's view edits it", async () => {
   serveItems([flat]);
   const user = userEvent.setup();
   renderCard();
@@ -127,7 +127,6 @@ test("the menu offers Edit, Value history and Delete", async () => {
     }),
   );
   expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-    "Edit",
     "Value history",
     "Delete",
   ]);

@@ -3822,7 +3822,6 @@
       "updateValueOf": "Update value of {{name}}",
       "updateAmountOf": "Update amount of {{name}}",
       "more": "More for {{name}}",
-      "edit": "Edit",
       "history": "Value history",
       "delete": "Delete",
       "emptyTitle": "No assets or debts yet",
@@ -3870,6 +3869,15 @@
       "last": "Last: {{amount}} · {{day}}",
       "replaces": "Replaces {{amount}} of {{day}}",
       "submit": "Update"
+    },
+    "view": {
+      "lastValued": "Last valued",
+      "since": "Tracked since",
+      "currency": "Currency",
+      "yes": "Yes",
+      "no": "No",
+      "values": "Values",
+      "valuesError": "Couldn't load the values. {{error}}"
     },
     "values": {
       "title": "{{name}}: values",

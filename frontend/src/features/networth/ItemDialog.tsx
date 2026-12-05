@@ -26,12 +26,15 @@ const NAME_MAX = 80;
 export function ItemDialog({
   item,
   onClose,
+  onSaved,
 }: {
   item?: Item;
   onClose: () => void;
+  /** An edit's saved item, before `onClose`: a view shows it until the list reads again. */
+  onSaved?: (item: Item) => void;
 }) {
   return item ? (
-    <EditItemDialog item={item} onClose={onClose} />
+    <EditItemDialog item={item} onClose={onClose} onSaved={onSaved} />
   ) : (
     <AddItemDialog onClose={onClose} />
   );
@@ -229,9 +232,11 @@ function AddItemDialog({ onClose }: { onClose: () => void }) {
 function EditItemDialog({
   item,
   onClose,
+  onSaved,
 }: {
   item: Item;
   onClose: () => void;
+  onSaved?: (item: Item) => void;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -264,6 +269,7 @@ function EditItemDialog({
         kind: "success",
         message: t("networth.items.updated", { name: saved.name }),
       });
+      onSaved?.(saved);
       onClose();
     } catch {
       // Shown in the dialog, from the mutation's error.
