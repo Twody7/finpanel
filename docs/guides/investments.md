@@ -30,9 +30,8 @@ Then choose **Trade** on the Investments page:
 
 With a price, a buy takes its cost and fees off the account's cash, and a sale puts the proceeds back; the dialog shows the cash before and after. Without a price, the cash stays as it is. This happens only in a **Cash at a broker** or **Cash on a crypto exchange** account: a wallet or any other account holds the units, never the money.
 
-Each holding also has **Buy** and **Sell** on its row, and under **⋯**:
+Each holding also has **Buy** and **Sell** on its row. Click a holding (or its name) for its details; ✏️ there edits its units: set the total, or add or take off units, with a note (for a staking reward, a move to a hardware wallet, or a broker's correction). Under **⋯**:
 
-- **Edit units**: set the total, or add or take off units, with a note. For a staking reward, a move to a hardware wallet, or a broker's correction.
 - **History**: every entry of that holding. Delete one there, and **Undo** puts it back, its cash move included.
 
 A holding that has no price yet says when finpanel tries again, with **Change market** to follow another listing of the same fund or share instead, history included.
@@ -90,7 +89,7 @@ Each figure shows how it changed since the last month end and since 31 December,
 
 - **Add**: choose **Asset** or **Debt**, the kind, a name, the date you bought or borrowed it, what it was worth (or what you owed) on that date, and its currency. Switch on **Counts as liquid** for something you could sell quickly.
 - **Update value** (**Update amount** for a debt) records a newer figure, dated today unless you pick an earlier day. finpanel never values anything for you: a figure stays as you entered it until you update it.
-- Under **⋯**: **Edit** renames it, or changes its kind or whether it counts as liquid. **Value history** lists every figure, to correct or delete one. **Delete** removes it and its values from every month, closed ones too.
+- Click an item for its details and values; ✏️ there renames it, or changes its kind or whether it counts as liquid. Under **⋯**: **Value history** lists every figure, to correct or delete one. **Delete** removes it and its values from every month, closed ones too.
 
 **History** charts Total and Liquid at each month end, then today. It starts at the first month end with an account balance or an investments value in finpanel. A month you've closed in the Monthly plan uses the balances and the investments value kept at its close. Assets and debts always use their figure on that day, so adding a car you forgot, or correcting a value, changes the months it belongs to.
 
