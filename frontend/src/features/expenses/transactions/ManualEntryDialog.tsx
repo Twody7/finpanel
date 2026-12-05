@@ -57,6 +57,8 @@ type Props = {
   /** The month being viewed: where a new entry's date starts, and what its toast compares. */
   month: string;
   onClose: () => void;
+  /** Its × and backdrop, when they do more than Cancel (close the phone's sheet too). */
+  onDismiss?: () => void;
   /** Add mode: the entry just added, before the dialog closes. */
   onAdded?: (entry: Txn) => void;
   /** Edit mode: the entry as saved, before the dialog closes (a view shows it). */
@@ -105,6 +107,7 @@ function EntryForm({
   entry,
   month,
   onClose,
+  onDismiss,
   onAdded,
   onSaved,
   accounts,
@@ -462,6 +465,7 @@ function EntryForm({
       open
       size="md"
       onClose={onClose}
+      onDismiss={onDismiss}
       closeDisabled={pending}
       initialFocus={!entry && accounts.length > 1 ? accountRef : descriptionRef}
       title={t(

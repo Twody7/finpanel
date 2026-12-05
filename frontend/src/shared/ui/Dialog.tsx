@@ -17,6 +17,12 @@ import { useModalSlot } from "./modalLayer";
 type Props = {
   open: boolean;
   onClose: () => void;
+  /**
+   * Opt-in: what the close button and the backdrop do, where Cancel and Escape call
+   * `onClose`. For an editor handed over from a row's view on a phone (`MobileList`):
+   * Cancel and Escape go back to the view, × closes everything.
+   */
+  onDismiss?: () => void;
   title: string;
   children: ReactNode;
   /** Opt-in: focus this element on open instead of the browser default (the close button). */
@@ -57,7 +63,7 @@ type Props = {
    * second `<dialog>`: its content shows in this one's body; its title, `initialFocus`,
    * `titleRef` and `closeDisabled` stand in for this one's; and Escape calls its `onClose`
    * (back to `children`) instead of this one's. This one's close button and backdrop still
-   * call this one's `onClose` (close everything). The hosted one's `size`,
+   * call this one's `onClose` (close everything). The hosted one's `size`, `onDismiss`,
    * `dismissOnBackdrop`, `guardClose` and `headerActions` are ignored: this one's apply. A
    * `<Dialog>` nested inside the hosted one (a confirmation), or among `children`, is an
    * ordinary dialog.
@@ -100,7 +106,8 @@ export function Dialog(props: Props) {
 /**
  * A `<Dialog>` inside a host's `hosted`: it hands its title, `titleRef` and `closeDisabled`
  * to the host, takes Escape as its `onClose`, focuses its `initialFocus`, and renders its
- * content. Its `size`, `dismissOnBackdrop`, `guardClose` and `headerActions` are ignored.
+ * content. Its `size`, `onDismiss`, `dismissOnBackdrop`, `guardClose` and `headerActions`
+ * are ignored.
  */
 function HostedDialog({
   title,
@@ -137,6 +144,7 @@ function HostedDialog({
 function ModalDialog({
   open,
   onClose,
+  onDismiss,
   title: ownTitle,
   children,
   initialFocus,
@@ -187,7 +195,7 @@ function ModalDialog({
   // its box close it.
   const backdrop = useBackdropDismiss(
     () => {
-      if (!closeDisabled && dismissOnBackdrop) onClose();
+      if (!closeDisabled && dismissOnBackdrop) (onDismiss ?? onClose)();
     },
     { outsideBox: true },
   );
@@ -239,7 +247,7 @@ function ModalDialog({
             <IconButton
               ref={closeRef}
               label={t("common.close")}
-              onClick={onClose}
+              onClick={onDismiss ?? onClose}
               disabled={closeDisabled}
               size="sm"
               icon={<X aria-hidden="true" className="h-4 w-4" />}

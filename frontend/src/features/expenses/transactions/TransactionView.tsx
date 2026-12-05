@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
-import { useLocale } from "@/features/household/useLocale";
 import type { Tracker } from "@/features/trackers/api";
-import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { DetailList } from "@/shared/ui/DetailList";
 import { RowViewDialog } from "@/shared/ui/RowViewDialog";
@@ -11,14 +9,9 @@ import type { Txn } from "../api";
 import { monthLabel, monthName } from "../month";
 import { ruleName } from "../rules/ruleName";
 import { countsInMonth } from "./countsIn";
-import {
-  amountGreen,
-  amountTone,
-  setByWords,
-  useOutcomeParts,
-} from "./OutcomeTag";
+import { setByWords, useOutcomeParts } from "./OutcomeTag";
 import { rawText } from "./rawText";
-import { categoryTracker, NO_FACTS, trackerFacts } from "./trackerRows";
+import { useTransactionFacts } from "./transactionFacts";
 
 type Props = {
   row: Txn;
@@ -54,37 +47,21 @@ export function TransactionView({
   returnFocus,
   renderEditor,
 }: Props) {
-  const { t, i18n } = useTranslation();
-  const householdLocale = useLocale();
-  const words = displayLocale(i18n.language, householdLocale);
-  const pending = r.status === "pending";
-  const amount = formatMoney(r.amount, r.currency, householdLocale, {
-    signDisplay: "exceptZero",
-  });
-  const shortDate = (iso: string) =>
-    new Intl.DateTimeFormat(words, {
-      day: "numeric",
-      month: "short",
-      timeZone: "UTC",
-    }).format(new Date(`${iso}T00:00:00Z`));
-  // A dateless entry's effective date is only the day it was added: never shown.
-  const date = r.date_known
-    ? new Intl.DateTimeFormat(words, {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        timeZone: "UTC",
-      }).format(new Date(`${r.effective_date}T00:00:00Z`))
-    : t("trackers.entries.noDate");
-
+  const { t } = useTranslation();
+  const {
+    words,
+    pending,
+    amount,
+    against,
+    green,
+    date,
+    facts,
+    notCounted,
+    ownTracker,
+    transfer,
+    note,
+  } = useTransactionFacts(r, { categories, trackers, allTrackers });
   const outcome = useOutcomeParts(r, categories, trackers);
-  const facts = trackers ? trackerFacts(r, categories, trackers) : NO_FACTS;
-  const ownTracker = allTrackers.find((tr) =>
-    tr.account_ids.includes(r.account_id),
-  );
-  const tone = amountTone(r, categories);
-  const green = amountGreen(r, categories, facts);
 
   // The outcome as the row names it; a pending entry waits for the bank, so it has none.
   const category =
@@ -108,14 +85,8 @@ export function TransactionView({
                 <Badge>{t("expenses.outcome.notCounted")}</Badge>
               )}
             </span>
-            {facts.notCounted && (
-              <span className="text-text-muted">
-                {t("expenses.outcome.notCountedTitle", {
-                  amount,
-                  tracker:
-                    trackers && categoryTracker(r, categories, trackers)?.name,
-                })}
-              </span>
+            {notCounted && (
+              <span className="text-text-muted">{notCounted}</span>
             )}
           </span>
         )
@@ -148,17 +119,6 @@ export function TransactionView({
       },
     );
 
-  const peer = r.transfer_peer;
-  const transfer =
-    peer &&
-    t("expenses.view.pairedWith", {
-      account: peer.account_name,
-      amount: formatMoney(peer.amount, peer.currency, householdLocale, {
-        signDisplay: "exceptZero",
-      }),
-      date: shortDate(peer.effective_date),
-    });
-
   const subtitle = [
     r.source === "manual" && t("expenses.manual.byHand"),
     r.account_name,
@@ -171,9 +131,9 @@ export function TransactionView({
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
       <span>
         {/* The bank's sign stays; against the category's kind, a word says what it means. */}
-        {tone.against && (
+        {against && (
           <span className="mr-2 text-sm font-normal text-text-muted">
-            {t(`expenses.outcome.${tone.against}`)}
+            {t(`expenses.outcome.${against}`)}
           </span>
         )}
         <span className={green ? "text-success" : ""}>{amount}</span>
@@ -183,12 +143,6 @@ export function TransactionView({
       )}
     </span>
   );
-
-  const note = pending
-    ? t("expenses.outcome.pendingHelp")
-    : r.source !== "manual"
-      ? t("expenses.view.fromBank")
-      : undefined;
 
   const edit = renderEditor
     ? { renderEditor, editLabel: t("expenses.manual.edit") }

@@ -462,7 +462,6 @@ export function TriageTable({
     });
   }, [rows, trackerId]);
   const manual = useManualEntries(month);
-  const [editingEntry, setEditingEntry] = useState<Txn>();
   // Set while a deleted entry is still in the list: once it leaves, the keys go to the row
   // that took its place, or to the table when none did.
   const leaving = useRef<string>();
@@ -1262,15 +1261,6 @@ export function TriageTable({
           onClose={() => setAdding(false)}
         />
       )}
-      {editingEntry && (
-        <ManualEntryDialog
-          key={editingEntry.id}
-          entry={editingEntry}
-          month={month}
-          tracker={entryScope}
-          onClose={() => setEditingEntry(undefined)}
-        />
-      )}
       {viewing && viewRow && (
         <TransactionView
           key={viewing.row.id}
@@ -1404,7 +1394,15 @@ export function TriageTable({
             onSearch={setSearchRow}
             focusRow={listed ? focusTarget : undefined}
             onRowFocused={() => entryFocused.current?.()}
-            onEditEntry={setEditingEntry}
+            renderEditor={(row, ends) => (
+              <ManualEntryDialog
+                key={row.id}
+                entry={row}
+                month={month}
+                tracker={entryScope}
+                {...ends}
+              />
+            )}
             onDeleteEntry={removeEntry}
             selectMode={selectMode}
             selected={grid.selected}
