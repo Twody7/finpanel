@@ -57,11 +57,17 @@ export function RowViewDialog({
   editLabel,
 }: Props) {
   const [editing, setEditing] = useState(false);
+  // Whether the editor is open, for `back`: an editor that has already left (below) and
+  // calls it after its save finishes changes nothing.
+  const editingNow = useRef(false);
   const pencilRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const backToPencil = useRef(false);
+  const canEdit = renderEditor !== undefined;
 
   const back = useCallback(() => {
+    if (!editingNow.current) return;
+    editingNow.current = false;
     backToPencil.current = true;
     setEditing(false);
   }, []);
@@ -70,6 +76,29 @@ export function RowViewDialog({
     backToPencil.current = false;
     pencilRef.current?.focus();
   }, [editing]);
+  // The row stopped being editable (a save that sold it out), while its editor was open or
+  // just after it returned: the editor leaves, and with the pencil gone the heading takes the
+  // focus (the pencil's, or the editor's), once it is the view's again (an editor's title
+  // stands in for it until the editor has left).
+  const toHeading = useRef(false);
+  const couldEdit = useRef(canEdit);
+  useLayoutEffect(() => {
+    const lost = couldEdit.current && !canEdit;
+    couldEdit.current = canEdit;
+    if (!lost) return;
+    const focusGone =
+      !document.activeElement || document.activeElement === document.body;
+    if (editing || focusGone) toHeading.current = true;
+    if (editing) {
+      editingNow.current = false;
+      setEditing(false);
+    }
+  }, [canEdit, editing]);
+  useLayoutEffect(() => {
+    if (!toHeading.current || !headingRef.current) return;
+    toHeading.current = false;
+    headingRef.current.focus();
+  });
 
   // Focus goes back to the row only after a close the person asked for, once the dialog has
   // left the page (an open modal makes the row inert): not on StrictMode's rehearsal unmount.
@@ -89,7 +118,6 @@ export function RowViewDialog({
     onClose();
   };
 
-  const canEdit = renderEditor !== undefined;
   return (
     <Dialog
       open
@@ -106,7 +134,10 @@ export function RowViewDialog({
             variant="secondary"
             size="sm"
             label={editLabel ?? ""}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              editingNow.current = true;
+              setEditing(true);
+            }}
             icon={<Pencil aria-hidden="true" className="h-4 w-4" />}
           />
         ) : undefined

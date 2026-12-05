@@ -130,10 +130,11 @@ export function HoldingGroup({
 }
 
 /**
- * What a line lets a person do, worked out once for its row and its view: whether it is
- * Kraken's alone, and whether History, Sell and Edit units are offered.
+ * What a line is and lets a person do, worked out once for its row and its view: whether it
+ * is Kraken's alone, whether History, Sell and Edit units are offered, and why it has no
+ * worth to show (nothing held yet, or no rate to count it with).
  */
-export function useLineRights(
+export function useLineFacts(
   line: Line,
   isArchived: (accountId: string) => boolean,
   isExchange: (accountId: string) => boolean,
@@ -161,7 +162,21 @@ export function useLineRights(
     !soldOut &&
     line.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
   const canEdit = byHand && (!soldOut || sharing);
-  return { fromKraken, unknownAsset, byHand, readable, canSell, canEdit };
+  // Only units still to come: nothing is held yet, so there is no value to show. Units at
+  // their own scale: 0.00005 of a coin is something.
+  const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
+  // Priced, but not in the base currency: no rate to count it with.
+  const noRate = line.value === null && line.price !== null && !soldOut;
+  return {
+    fromKraken,
+    unknownAsset,
+    byHand,
+    readable,
+    canSell,
+    canEdit,
+    notYet,
+    noRate,
+  };
 }
 
 /**
@@ -294,11 +309,8 @@ function HoldingLine({
   // mistaken sale. Its figures say nothing of today's worth.
   const soldOut = line.sold_out;
   const muted = soldOut ? "text-text-muted" : "text-text";
-  const { unknownAsset, byHand, readable, canSell } = useLineRights(
-    line,
-    isArchived,
-    isExchange,
-  );
+  const { unknownAsset, byHand, readable, canSell, notYet, noRate } =
+    useLineFacts(line, isArchived, isExchange);
   // The ticker leads the line; the market leads the one under it. A coin's "exchange" is its
   // price source, and an unknown code's is Kraken, which its account already says.
   const market =
@@ -316,9 +328,6 @@ function HoldingLine({
   const { priceText, priceFrom, staleBadge, dayMove, dayTone, priceSaid } =
     useLinePrice(line, now);
 
-  // Only units still to come: nothing is held yet, so there is no value to show. Units at
-  // their own scale: 0.00005 of a coin is something.
-  const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
   const named = { name, symbol: instrument.symbol };
   // Edit units is the view's pencil (row view dialog, owner's answer B): the menu keeps History.
   const menu = readable
@@ -335,9 +344,6 @@ function HoldingLine({
   };
   // A click anywhere on the line but its buttons opens its view (spec §4.1).
   const rowOpen = useRowOpen(view);
-  // Priced, but not in the base currency: no rate to count it with.
-  const noRate = line.value === null && price !== null && !soldOut;
-
   const actions = line.can_buy_more || canSell || menu.length > 0;
 
   return (
@@ -509,7 +515,9 @@ function HoldingLine({
             <span className="flex flex-col items-end text-sm text-text-muted">
               {t("investments.line.notCounted")}
               <span className="text-xs">
-                {t("investments.line.noRate", { currency: price.currency })}
+                {t("investments.line.noRate", {
+                  currency: price!.currency,
+                })}
               </span>
             </span>
           ) : (

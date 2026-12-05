@@ -188,3 +188,41 @@ test("a Dialog in the view's own content is an ordinary dialog, not hosted", () 
     screen.getByRole("dialog", { name: "Corner Grocer" }),
   ).toBeInTheDocument();
 });
+
+test("an editor whose row stops being editable while it is open leaves edit mode: the view, its heading focused", async () => {
+  function Host() {
+    const [editable, setEditable] = useState(true);
+    const edit = editable
+      ? {
+          editLabel: "Edit transaction",
+          renderEditor: () => (
+            <Dialog open size="md" onClose={() => {}} title="Edit it">
+              <button type="button" onClick={() => setEditable(false)}>
+                Save
+              </button>
+            </Dialog>
+          ),
+        }
+      : {};
+    return (
+      <RowViewDialog title="Corner Grocer" onClose={() => {}} {...edit}>
+        <DetailList items={[{ label: "Date", value: "12 Nov 2026" }]} />
+      </RowViewDialog>
+    );
+  }
+  render(
+    <TestProviders>
+      <Host />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit it" });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(dialog).toHaveAccessibleName("Corner Grocer");
+  expect(screen.getByText("12 Nov 2026")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Edit transaction" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Corner Grocer" })).toHaveFocus();
+});

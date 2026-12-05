@@ -9,8 +9,7 @@ import { RowViewDialog } from "@/shared/ui/RowViewDialog";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Line } from "./api";
 import { EditUnitsDialog } from "./EditUnitsDialog";
-import { compareUnits } from "./entryForm";
-import { NextTry, Upcoming, useLinePrice, useLineRights } from "./HoldingGroup";
+import { NextTry, Upcoming, useLineFacts, useLinePrice } from "./HoldingGroup";
 import { LineSubtitle } from "./holdingParts";
 import { useOwner } from "./owner";
 import { lineUnits } from "./units";
@@ -50,7 +49,7 @@ export function HoldingView({
   const now = new Date();
   const { instrument, price } = line;
   const soldOut = line.sold_out;
-  const { fromKraken, unknownAsset, canEdit } = useLineRights(
+  const { fromKraken, unknownAsset, canEdit, notYet, noRate } = useLineFacts(
     line,
     isArchived,
     isExchange,
@@ -64,8 +63,6 @@ export function HoldingView({
         name: owner.name,
       })
     : instrument.symbol;
-  const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
-  const noRate = line.value === null && price !== null && !soldOut;
 
   const lead = notYet ? (
     <span className={WORD}>{t("investments.line.notHeldYet")}</span>
@@ -78,7 +75,7 @@ export function HoldingView({
       {t("investments.line.notCounted")}
       {noRate && (
         <span className="text-sm">
-          {t("investments.line.noRate", { currency: price.currency })}
+          {t("investments.line.noRate", { currency: price!.currency })}
         </span>
       )}
     </span>

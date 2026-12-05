@@ -23,12 +23,22 @@ import { OwnerContext } from "./owner";
 
 // Invented instruments, accounts and figures only.
 
+// Node reads TZ again whenever it is set: the east-of-UTC test below moves it.
+const env = (
+  globalThis as unknown as {
+    process: { env: Record<string, string | undefined> };
+  }
+).process.env;
+const ZONE = env.TZ;
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 24, 10, 0) });
 });
 afterEach(() => {
   vi.useRealTimers();
   setHideAmounts(false);
+  if (ZONE === undefined) delete env.TZ;
+  else env.TZ = ZONE;
 });
 
 const krakenAccount = accountFixture({
@@ -108,9 +118,10 @@ test("the ticker and name are the line's one opener, and a click on the line ope
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(opener).toHaveFocus();
 
-  // A click on the line's Units, Price or Value opens it too.
-  for (const text of ["€1,200.00"]) {
-    await user.click(within(row).getAllByText(text)[0]!);
+  // A click on the line's Units, Price or Value cell opens it too.
+  const [, unitsCell, priceCell, valueCell] = within(row).getAllByRole("cell");
+  for (const cell of [unitsCell!, priceCell!, valueCell!]) {
+    await user.click(cell);
     dialog = await screen.findByRole("dialog", { name: "GIX" });
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -266,6 +277,98 @@ test("the pencil edits the units in place, and Save shows the units saved", asyn
       within(dialog).getByRole("button", { name: "Edit units of GIX" }),
     ).toHaveFocus(),
   );
+});
+
+/** A unit edit's save: the overview reads `after` once it is recorded. */
+function serveEdit(after: () => void) {
+  const record: unknown[] = [];
+  server.use(
+    http.post("/api/v1/investments/entries/preview", () =>
+      HttpResponse.json({
+        units_after: "0.0000000000",
+        cash: null,
+        converted: false,
+      }),
+    ),
+    http.post("/api/v1/investments/entries", async ({ request }) => {
+      record.push(await request.json());
+      after();
+      return HttpResponse.json({
+        entries: [entryFixture({ id: "e-new", type: "adjust", units: "-12" })],
+        cash: null,
+      });
+    }),
+  );
+  return record;
+}
+
+test("a save that sells the line out leaves edit mode: the view, sold out, its heading focused, and the toast", async () => {
+  let gone = false;
+  const record = serveEdit(() => {
+    gone = true;
+  });
+  const user = renderPage(() => one(gone ? soldOut() : lineFixture()));
+  const row = await rowOf("Global Index Fund");
+  await user.click(
+    within(row).getByRole("button", { name: "GIX, Global Index Fund" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "GIX" });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Edit units of GIX" }),
+  );
+  const total = await within(dialog).findByLabelText("Units you hold now");
+  await user.clear(total);
+  await user.type(total, "0");
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(dialog).toHaveAccessibleName("GIX"));
+  expect(record).toEqual([expect.objectContaining({ units: "-12" })]);
+  // Sold out now, and no longer editable: no pencil, so the heading has focus.
+  expect(within(dialog).getByText("Sold out")).toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("button", { name: /^Edit units/ }),
+  ).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(within(dialog).getByRole("heading", { name: "GIX" })).toHaveFocus(),
+  );
+  // The save still says what it did, with its Undo.
+  expect(
+    await screen.findByText("Saved: you now hold 0 GIX at Broker One."),
+  ).toBeInTheDocument();
+});
+
+describe("east of UTC, just after midnight", () => {
+  beforeEach(() => {
+    env.TZ = "Asia/Tokyo";
+    // 05:00 on 25 Oct in Tokyo; still 24 Oct in UTC.
+    vi.setSystemTime(new Date("2026-10-24T20:00:00Z"));
+  });
+
+  test("an edit dated after the UTC day is confirmed in place, and Done goes back to the view", async () => {
+    serveEdit(() => {});
+    const user = renderPage(one(lineFixture()));
+    const row = await rowOf("Global Index Fund");
+    await user.click(
+      within(row).getByRole("button", { name: "GIX, Global Index Fund" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "GIX" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Edit units of GIX" }),
+    );
+    const total = await within(dialog).findByLabelText("Units you hold now");
+    await user.clear(total);
+    await user.type(total, "0");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Done" }),
+    );
+    expect(dialog).toHaveAccessibleName("GIX");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Edit units of GIX" }),
+      ).toHaveFocus(),
+    );
+  });
 });
 
 test("a line held only at Kraken has no pencil, and says its units change only there", async () => {

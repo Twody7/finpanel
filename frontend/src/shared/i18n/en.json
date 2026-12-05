@@ -2849,7 +2849,6 @@
       "sell": "Sell",
       "sellNamed": "Sell {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",
-      "editUnits": "Edit units",
       "history": "History",
       "syncedFrom": "Synced from Kraken",
       "noPriceSource": "No price source for {{symbol}} · not counted"
