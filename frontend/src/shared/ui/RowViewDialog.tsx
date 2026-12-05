@@ -28,7 +28,7 @@ type Props = {
   | {
       /**
        * The row's editor, shown in this same dialog when the pencil is pressed. It renders its
-       * own `<Dialog>` (hosted here: see `Dialog`'s `host`) whose `onClose` must be `back`:
+       * own `<Dialog>` (hosted here: see `Dialog`'s `hosted`) whose `onClose` must be `back`:
        * Cancel, Escape and a finished save return to the view, with focus on the pencil.
        * Without it there is no pencil.
        */
@@ -93,7 +93,7 @@ export function RowViewDialog({
   return (
     <Dialog
       open
-      host
+      hosted={editing && renderEditor ? renderEditor(back) : undefined}
       size="md"
       onClose={close}
       title={title}
@@ -112,21 +112,17 @@ export function RowViewDialog({
         ) : undefined
       }
     >
-      {editing && renderEditor ? (
-        renderEditor(back)
-      ) : (
-        <div className="flex flex-col gap-4">
-          {/* Close under the title, as an editor's subtitle sits (`LineSubtitle`). */}
-          {subtitle && (
-            <div className="-mt-3 text-sm text-text-muted">{subtitle}</div>
-          )}
-          {lead && (
-            <div className="text-2xl font-semibold tabular-nums">{lead}</div>
-          )}
-          {children}
-          {note && <p className="text-sm text-text-muted">{note}</p>}
-        </div>
-      )}
+      <div className="flex flex-col gap-4">
+        {/* Close under the title, as an editor's subtitle sits (`LineSubtitle`). */}
+        {subtitle && (
+          <div className="-mt-3 text-sm text-text-muted">{subtitle}</div>
+        )}
+        {lead && (
+          <div className="text-2xl font-semibold tabular-nums">{lead}</div>
+        )}
+        {children}
+        {note && <p className="text-sm text-text-muted">{note}</p>}
+      </div>
     </Dialog>
   );
 }

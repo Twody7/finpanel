@@ -172,3 +172,19 @@ test("closing gives focus back through returnFocus once the view is gone", async
     screen.getByRole("button", { name: "Corner Grocer row" }),
   ).toHaveFocus();
 });
+
+test("a Dialog in the view's own content is an ordinary dialog, not hosted", () => {
+  render(
+    <TestProviders>
+      <RowViewDialog title="Corner Grocer" onClose={() => {}}>
+        <Dialog open onClose={() => {}} title="Value history">
+          <p>history</p>
+        </Dialog>
+      </RowViewDialog>
+    </TestProviders>,
+  );
+  expect(document.querySelectorAll("dialog")).toHaveLength(2);
+  expect(
+    screen.getByRole("dialog", { name: "Corner Grocer" }),
+  ).toBeInTheDocument();
+});

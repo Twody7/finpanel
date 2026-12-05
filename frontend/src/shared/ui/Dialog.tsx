@@ -52,18 +52,21 @@ type Props = {
    *  view's pencil). */
   headerActions?: ReactNode;
   /**
-   * True: this dialog hosts the `<Dialog>` rendered among its children (a row's editor opened
-   * from its view, `RowViewDialog`). That one opens no second `<dialog>`: its content shows
-   * in this one's body, its title, `initialFocus`, `titleRef` and `closeDisabled` stand in
-   * for this one's, and Escape calls its `onClose` (back to the view) instead of this one's.
-   * This one's close button and backdrop still call this one's `onClose` (close everything).
-   * A `<Dialog>` nested inside the hosted one (a confirmation) is an ordinary dialog.
+   * Set (not null): shown in this dialog's body in place of `children`, hosting the `<Dialog>`
+   * it renders (a row's editor opened from its view, `RowViewDialog`). That one opens no
+   * second `<dialog>`: its content shows in this one's body; its title, `initialFocus`,
+   * `titleRef` and `closeDisabled` stand in for this one's; and Escape calls its `onClose`
+   * (back to `children`) instead of this one's. This one's close button and backdrop still
+   * call this one's `onClose` (close everything). The hosted one's `size`,
+   * `dismissOnBackdrop`, `guardClose` and `headerActions` are ignored: this one's apply. A
+   * `<Dialog>` nested inside the hosted one (a confirmation), or among `children`, is an
+   * ordinary dialog.
    */
-  host?: boolean;
+  hosted?: ReactNode;
 };
 
 /** What a hosted `<Dialog>` hands to its host. */
-type Hosted = {
+type Guest = {
   title: string;
   closeDisabled: boolean;
   titleRef?: RefObject<HTMLHeadingElement>;
@@ -72,7 +75,7 @@ type Hosted = {
 };
 
 type HostApi = {
-  set: (hosted: Hosted | null) => void;
+  set: (guest: Guest | null) => void;
   /** The host's close button: focus lands there when the hosted dialog names no
    *  `initialFocus`, as `showModal()` would put it. */
   closeButton: RefObject<HTMLButtonElement>;
@@ -94,7 +97,11 @@ export function Dialog(props: Props) {
   return <ModalDialog {...props} />;
 }
 
-/** A `<Dialog>` inside a host: it hands its header to the host and renders its content. */
+/**
+ * A `<Dialog>` inside a host's `hosted`: it hands its title, `titleRef` and `closeDisabled`
+ * to the host, takes Escape as its `onClose`, focuses its `initialFocus`, and renders its
+ * content. Its `size`, `dismissOnBackdrop`, `guardClose` and `headerActions` are ignored.
+ */
 function HostedDialog({
   title,
   children,
@@ -103,7 +110,7 @@ function HostedDialog({
   titleRef,
   onClose,
   host,
-}: Omit<Props, "host"> & { host: HostApi }) {
+}: Omit<Props, "host" | "hosted"> & { host: HostApi }) {
   const latestClose = useRef(onClose);
   useLayoutEffect(() => {
     latestClose.current = onClose;
@@ -139,23 +146,24 @@ function ModalDialog({
   guardClose: ownGuardClose = false,
   titleRef: ownTitleRef,
   headerActions,
-  host = false,
+  hosted,
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [hosted, setHosted] = useState<Hosted | null>(null);
+  const hosting = hosted != null;
+  const [guest, setGuest] = useState<Guest | null>(null);
   const [hostApi] = useState<HostApi>(() => ({
-    set: setHosted,
+    set: setGuest,
     closeButton: closeRef,
   }));
-  const title = hosted?.title ?? ownTitle;
-  const titleRef = hosted ? hosted.titleRef : ownTitleRef;
-  const closeDisabled = ownCloseDisabled || !!hosted?.closeDisabled;
-  // While something is hosted, Escape steps back to the host's content rather than closing.
-  const guardClose = ownGuardClose || !!hosted;
-  const escape = () => (hosted ? hosted.back() : onClose());
+  const title = guest?.title ?? ownTitle;
+  const titleRef = guest ? guest.titleRef : ownTitleRef;
+  const closeDisabled = ownCloseDisabled || !!guest?.closeDisabled;
+  // While a dialog is hosted, Escape steps back to `children` rather than closing.
+  const guardClose = ownGuardClose || !!guest;
+  const escape = () => (guest ? guest.back() : onClose());
 
   // A layout effect, so the dialog is open before the toasts move into it (below).
   useLayoutEffect(() => {
@@ -190,7 +198,7 @@ function ModalDialog({
       onClose={(e) => {
         const own = e.target === e.currentTarget;
         // A host leaves a nested dialog's close (React passes it up) to that dialog.
-        if (host && !own) return;
+        if (hosting && !own) return;
         // The browser closed it on its own while the caller still holds it open: a repeated
         // Escape can make `cancel` uncancelable (Chrome's close-watcher rule), so a guarded
         // or saving dialog would vanish while mounted. It comes back; a guarded one still
@@ -205,7 +213,7 @@ function ModalDialog({
         onClose();
       }}
       onCancel={(e) => {
-        if (host && e.target !== e.currentTarget) return;
+        if (hosting && e.target !== e.currentTarget) return;
         if (closeDisabled || guardClose) e.preventDefault();
         if (!closeDisabled) escape();
       }}
@@ -222,7 +230,7 @@ function ModalDialog({
             id={titleId}
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="pt-1.5 text-lg font-semibold"
+            className="min-w-0 break-words pt-1.5 text-lg font-semibold"
           >
             {title}
           </h2>
@@ -238,10 +246,8 @@ function ModalDialog({
             />
           </div>
         </div>
-        {host ? (
-          <HostContext.Provider value={hostApi}>
-            {children}
-          </HostContext.Provider>
+        {hosting ? (
+          <HostContext.Provider value={hostApi}>{hosted}</HostContext.Provider>
         ) : (
           children
         )}

@@ -260,17 +260,25 @@ function Hosted({
   const ref = createRef<HTMLInputElement>();
   return (
     <TestProviders>
-      <Dialog open host onClose={hostClose} title="Corner Grocer" size="md">
-        <Dialog
-          open
-          size="md"
-          onClose={back}
-          title="Edit transaction"
-          closeDisabled={closeDisabled}
-          initialFocus={withFocus ? ref : undefined}
-        >
-          <input aria-label="Description" ref={ref} />
-        </Dialog>
+      <Dialog
+        open
+        onClose={hostClose}
+        title="Corner Grocer"
+        size="md"
+        hosted={
+          <Dialog
+            open
+            size="md"
+            onClose={back}
+            title="Edit transaction"
+            closeDisabled={closeDisabled}
+            initialFocus={withFocus ? ref : undefined}
+          >
+            <input aria-label="Description" ref={ref} />
+          </Dialog>
+        }
+      >
+        <p>The view</p>
       </Dialog>
     </TestProviders>
   );
@@ -286,6 +294,8 @@ test("a Dialog inside a host opens no second <dialog> and hands its title to the
     screen.queryByRole("heading", { name: "Corner Grocer" }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Description" })).toBeVisible();
+  // The hosted content takes the place of the host's own children.
+  expect(screen.queryByText("The view")).not.toBeInTheDocument();
 });
 
 test("Escape in a hosted Dialog calls its own onClose (back), not the host's", () => {
@@ -337,12 +347,19 @@ test("a hosted Dialog's initialFocus is focused when it shows", () => {
 test("a Dialog nested inside a hosted one opens its own <dialog>, as it does anywhere", () => {
   render(
     <TestProviders>
-      <Dialog open host onClose={() => {}} title="Corner Grocer">
-        <Dialog open onClose={() => {}} title="Edit rule">
-          <Dialog open onClose={() => {}} title="Delete rule?">
-            <p>sure?</p>
+      <Dialog
+        open
+        onClose={() => {}}
+        title="Corner Grocer"
+        hosted={
+          <Dialog open onClose={() => {}} title="Edit rule">
+            <Dialog open onClose={() => {}} title="Delete rule?">
+              <p>sure?</p>
+            </Dialog>
           </Dialog>
-        </Dialog>
+        }
+      >
+        <p>The view</p>
       </Dialog>
     </TestProviders>,
   );
@@ -352,15 +369,16 @@ test("a Dialog nested inside a hosted one opens its own <dialog>, as it does any
   ).toBeInTheDocument();
 });
 
-test("a host with nothing hosted keeps its own title, and Escape closes it", () => {
+test("with nothing hosted a dialog shows its children and own title, and Escape closes it", () => {
   const onClose = vi.fn();
   render(
     <TestProviders>
-      <Dialog open host onClose={onClose} title="Corner Grocer">
+      <Dialog open hosted={null} onClose={onClose} title="Corner Grocer">
         <p>body</p>
       </Dialog>
     </TestProviders>,
   );
+  expect(screen.getByText("body")).toBeInTheDocument();
   expect(
     screen.getByRole("dialog", { name: "Corner Grocer" }),
   ).toBeInTheDocument();
@@ -376,12 +394,19 @@ test("Escape in a dialog nested inside a hosted one closes that dialog only", ()
   const confirmClose = vi.fn();
   render(
     <TestProviders>
-      <Dialog open host onClose={hostClose} title="Corner Grocer">
-        <Dialog open onClose={back} title="Edit rule">
-          <Dialog open onClose={confirmClose} title="Delete rule?">
-            <p>sure?</p>
+      <Dialog
+        open
+        onClose={hostClose}
+        title="Corner Grocer"
+        hosted={
+          <Dialog open onClose={back} title="Edit rule">
+            <Dialog open onClose={confirmClose} title="Delete rule?">
+              <p>sure?</p>
+            </Dialog>
           </Dialog>
-        </Dialog>
+        }
+      >
+        <p>The view</p>
       </Dialog>
     </TestProviders>,
   );
@@ -391,4 +416,23 @@ test("Escape in a dialog nested inside a hosted one closes that dialog only", ()
   expect(confirmClose).toHaveBeenCalledTimes(1);
   expect(back).not.toHaveBeenCalled();
   expect(hostClose).not.toHaveBeenCalled();
+});
+
+test("a long unbroken title wraps rather than pushing the header's buttons out", () => {
+  render(
+    <TestProviders>
+      <Dialog
+        open
+        onClose={() => {}}
+        title="PAYPAL*SOMETHINGVERYLONGWITHOUTSPACES"
+      >
+        <p>body</p>
+      </Dialog>
+    </TestProviders>,
+  );
+  expect(
+    screen.getByRole("heading", {
+      name: "PAYPAL*SOMETHINGVERYLONGWITHOUTSPACES",
+    }),
+  ).toHaveClass("min-w-0", "break-words");
 });

@@ -16,9 +16,9 @@ export function DetailList({ items }: { items: DetailItem[] }) {
   return (
     <div className="[container-type:inline-size]">
       <dl className="flex flex-col gap-3">
-        {shown.map((i) => (
+        {shown.map((i, n) => (
           <div
-            key={i.label}
+            key={`${i.label}-${n}`}
             className="grid gap-0.5 [@container(min-width:30rem)]:grid-cols-[9rem_1fr] [@container(min-width:30rem)]:gap-x-4"
           >
             {/* Written out whole: Tailwind only generates classes it finds as literal text. */}
