@@ -3443,6 +3443,7 @@
       "noDate": "No date",
       "noDateLower": "no date",
       "datelessPicker": "It has no date, so it stays in one of {{name}}'s categories. Open it and give it a date with Edit transaction.",
+      "datelessPickerSheet": "It has no date, so it stays in one of {{name}}'s categories. Give it a date with the pencil above.",
       "filtersEmpty": "No entries match",
       "clearFilters": "Clear filters",
       "showing": "Showing the entries in {{name}}",

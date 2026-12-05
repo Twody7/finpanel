@@ -274,12 +274,21 @@ export function TriageTable({
   // and can only stay in one (UX §3.1): no household category, transfer, exclusion or No
   // category.
   const trackerName = tracker?.name;
-  const trackerOnly = useCallback(
-    (row: Txn) =>
+  // The phone's sheet is already the entry's view: its note points at the pencil above it.
+  const datelessNote = useCallback(
+    (row: Txn, key: "datelessPicker" | "datelessPickerSheet") =>
       trackerId && !row.date_known && !ownAccountIds?.includes(row.account_id)
-        ? t("trackers.entries.datelessPicker", { name: trackerName })
+        ? t(`trackers.entries.${key}`, { name: trackerName })
         : undefined,
     [trackerId, trackerName, ownAccountIds, t],
+  );
+  const trackerOnly = useCallback(
+    (row: Txn) => datelessNote(row, "datelessPicker"),
+    [datelessNote],
+  );
+  const trackerOnlySheet = useCallback(
+    (row: Txn) => datelessNote(row, "datelessPickerSheet"),
+    [datelessNote],
   );
   // An entry on a tracker's own account takes that tracker's categories and nothing of the
   // household's (the API refuses anything else); any other entry, the household's and every
@@ -1378,7 +1387,7 @@ export function TriageTable({
             markDone={view === "triage"}
             recede={tracker ? "excluded-only" : "sorted"}
             noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
-            trackerOnly={tracker ? trackerOnly : undefined}
+            trackerOnly={tracker ? trackerOnlySheet : undefined}
             hasPreviousPage={!!data?.prev_cursor}
             categories={categories}
             categoriesFor={pickFrom}

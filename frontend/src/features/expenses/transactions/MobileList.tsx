@@ -193,7 +193,9 @@ export function MobileList({
     setSheet(undefined);
   };
   // Closed by the person (× or Escape, here or in the editor): the keys go back to the row,
-  // once nothing modal is left open over it.
+  // once nothing modal is left open over it. If an edit took it out of the list, to the row
+  // now at its place, else the first (as `focusRow`).
+  const openedAt = useRef(-1);
   const returnTo = useRef<string>();
   const closeAll = () => {
     returnTo.current = sheetRow?.id;
@@ -201,10 +203,19 @@ export function MobileList({
   };
   useLayoutEffect(() => {
     if (sheet || !returnTo.current) return;
-    rowButtons.current.get(returnTo.current)?.focus();
+    const button = (id?: string) =>
+      id ? rowButtons.current.get(id) : undefined;
+    (
+      button(returnTo.current) ??
+      button(rows[openedAt.current]?.id) ??
+      button(rows[0]?.id)
+    )?.focus();
     returnTo.current = undefined;
+    // Only when the sheet has just closed: the rows as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheet]);
   const open = (row: Txn) => {
+    openedAt.current = rows.findIndex((r) => r.id === row.id);
     setQuery("");
     setLearn(false);
     setBackFromEdit(false);

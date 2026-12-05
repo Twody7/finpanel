@@ -20,7 +20,9 @@ type Props = {
   /**
    * Opt-in: what the close button and the backdrop do, where Cancel and Escape call
    * `onClose`. For an editor handed over from a row's view on a phone (`MobileList`):
-   * Cancel and Escape go back to the view, × closes everything.
+   * Cancel and Escape go back to the view, × closes everything. Only for a dialog mounted
+   * while open: one kept mounted and closed by `open` turning false would get `onDismiss`
+   * and then `onClose` (from the `<dialog>`'s close event).
    */
   onDismiss?: () => void;
   title: string;
