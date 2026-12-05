@@ -285,7 +285,7 @@ test("the sheet keeps search and Remember fixed; only the options scroll", async
   expect(scroller).not.toContainElement(remember);
 });
 
-test("a sorted row's sheet can clear the outcome", async () => {
+test("a sorted row's sheet clears the outcome with No category, its first choice", async () => {
   let called = false;
   server.use(
     http.get("/api/v1/transactions", () =>
@@ -308,8 +308,66 @@ test("a sorted row's sheet can clear the outcome", async () => {
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   await user.click(await screen.findByRole("button", { name: /EDP/ }));
-  await user.click(await screen.findByRole("button", { name: "Clear" }));
+  const sheet = await screen.findByRole("dialog", { name: "EDP" });
+  const scroller = within(sheet)
+    .getByRole("button", { name: /Food/ })
+    .closest("ul")!;
+  const first = within(scroller).getAllByRole("button")[0]!;
+  expect(first).toHaveAccessibleName("No category");
+  expect(first).toHaveClass("text-text-muted");
+  // No separate Clear among the sheet's actions any more.
+  expect(
+    within(sheet).queryByRole("button", { name: "Clear" }),
+  ).not.toBeInTheDocument();
+  await user.click(first);
   await waitFor(() => expect(called).toBe(true));
+  expect(
+    await screen.findByRole("button", { name: "Undo" }),
+  ).toBeInTheDocument();
+});
+
+test("a row to categorise has no No category in its sheet", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  await within(sheet).findByRole("button", { name: /Food/ });
+  expect(
+    within(sheet).queryByRole("button", { name: "No category" }),
+  ).not.toBeInTheDocument();
+});
+
+test("No category with Create rule on still only clears: no rule is offered", async () => {
+  let called = false;
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t9",
+            description: "EDP",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "manual",
+          }),
+        ]),
+      ),
+    ),
+    http.delete("/api/v1/transactions/t9/triage", () => {
+      called = true;
+      return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(await screen.findByRole("button", { name: /EDP/ }));
+  const sheet = await screen.findByRole("dialog", { name: "EDP" });
+  await user.click(within(sheet).getByRole("switch", { name: "Create rule" }));
+  await user.click(within(sheet).getByRole("button", { name: "No category" }));
+  await waitFor(() => expect(called).toBe(true));
+  expect(
+    screen.queryByRole("dialog", { name: /rule/i }),
+  ).not.toBeInTheDocument();
 });
 
 const rule = {
@@ -497,7 +555,7 @@ test("money in under an expense reads as a refund, not as income", async () => {
   expect(amount.parentElement).toHaveTextContent(/refund\s*\+€30\.00$/);
 });
 
-test("the sheet's Count in another month opens the month dialog, above Clear", async () => {
+test("the sheet's Count in another month opens the month dialog", async () => {
   server.use(
     http.get("/api/v1/transactions", () =>
       HttpResponse.json(
@@ -519,11 +577,6 @@ test("the sheet's Count in another month opens the month dialog, above Clear", a
     await screen.findByRole("button", { name: /Corner Grocer/ }),
   );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
-  const buttons = within(sheet).getAllByRole("button");
-  const names = buttons.map((b) => b.textContent);
-  expect(names.indexOf("Count in another month")).toBe(
-    names.indexOf("Clear") - 1,
-  );
   await user.click(
     within(sheet).getByRole("button", { name: "Count in another month" }),
   );
@@ -709,7 +762,6 @@ describe("searching an entry on the web", () => {
     const actions = Array.from(grid?.children ?? []);
     expect(actions.map((a) => a.textContent?.trim())).toEqual([
       "Count in another month",
-      "Clear",
       "Edit transaction",
       "Delete transaction",
     ]);
@@ -963,7 +1015,7 @@ describe("a tracker's page on a phone: entries without a date", () => {
     ).toBeInTheDocument();
   });
 
-  test("its sheet on a shared account: the tracker's categories, the note, no Clear or month", async () => {
+  test("its sheet on a shared account: the tracker's categories, the note, no No category or month", async () => {
     const { user } = renderTrackerEntries([sharedDateless]);
     await user.click(await screen.findByRole("button", { name: /Glaze tins/ }));
     const sheet = await screen.findByRole("dialog", { name: "Glaze tins" });
@@ -973,6 +1025,7 @@ describe("a tracker's page on a phone: entries without a date", () => {
       /Internal transfer/,
       /Exclude/,
       /^Clear$/,
+      /No category/,
       /Count in another month/,
     ])
       expect(

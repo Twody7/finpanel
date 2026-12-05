@@ -176,18 +176,7 @@ describe("row menu keyboard", () => {
     expect(trigger()).toHaveFocus();
   });
 
-  test("the trigger opens the menu on its first item; arrows and Enter activate Clear", async () => {
-    let cleared = false;
-    server.use(
-      http.delete("/api/v1/transactions/:id/triage", () => {
-        cleared = true;
-        return HttpResponse.json({
-          previous: [snapshot("t1")],
-          rule: null,
-          applied: 0,
-        });
-      }),
-    );
+  test("the trigger opens the menu on its first item; arrows and Enter activate the next", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
     await user.tab();
@@ -197,9 +186,15 @@ describe("row menu keyboard", () => {
         name: "Create rule",
       }),
     ).toHaveFocus();
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    await waitFor(() => expect(cleared).toBe(true));
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("menuitem", { name: "Count in another month" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByRole("dialog", { name: "Count in another month" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   test("Esc closes the menu and returns focus to the trigger", async () => {

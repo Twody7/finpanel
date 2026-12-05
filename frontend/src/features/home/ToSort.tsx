@@ -126,6 +126,8 @@ export function ToSort({
 
   function pick(row: Txn, option: PickerOption) {
     setPicker(null);
+    // Never offered here: these entries are still to categorise, with no outcome to take away.
+    if (option.kind === "none") return;
     actions
       .assign([row], outcomeOf(option))
       .catch((e: unknown) =>

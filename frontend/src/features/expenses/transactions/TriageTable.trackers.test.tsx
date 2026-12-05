@@ -263,7 +263,7 @@ describe("a tracker's page: entries without a date", () => {
     ).toBeInTheDocument();
   });
 
-  test("its menu has no Count in another month, and no Clear on a shared account", async () => {
+  test("its menu has no Count in another month, and no Clear anywhere", async () => {
     const { user } = renderTrackerEntries([dated, ownDateless, sharedDateless]);
     const items = async (description: string) => {
       await user.click(
@@ -281,7 +281,7 @@ describe("a tracker's page: entries without a date", () => {
     expect(await items("Bowl sale")).toContain("Count in another month");
     const own = await items("Kiln shelf");
     expect(own).not.toContain("Count in another month");
-    expect(own).toContain("Clear");
+    expect(own).not.toContain("Clear");
     const shared = await items("Glaze tins");
     expect(shared).not.toContain("Count in another month");
     expect(shared).not.toContain("Clear");
@@ -322,6 +322,8 @@ describe("a tracker's page: entries without a date", () => {
     expect(names.some((n) => n.includes("Food"))).toBe(false);
     expect(names.some((n) => n.includes("Internal transfer"))).toBe(false);
     expect(names.some((n) => n.includes("Exclude"))).toBe(false);
+    // It must keep one of the tracker's categories: no taking it away.
+    expect(names).not.toContain("No category");
     const note =
       "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.";
     expect(screen.getAllByText(note).length).toBeGreaterThan(0);
@@ -342,6 +344,7 @@ describe("a tracker's page: entries without a date", () => {
       .map((o) => o.textContent ?? "");
     expect(names.some((n) => n.includes("Internal transfer"))).toBe(true);
     expect(names.some((n) => n.includes("Exclude"))).toBe(true);
+    expect(names[0]).toBe("No category");
     expect(screen.queryByText(/It has no date/)).not.toBeInTheDocument();
   });
 

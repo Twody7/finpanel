@@ -270,7 +270,8 @@ export function TriageTable({
   );
   const ownAccountIds = tracker?.ownAccountIds;
   // A dateless entry from a shared account is here through one of the tracker's categories
-  // and can only stay in one (UX §3.1): no household category, transfer, exclusion or Clear.
+  // and can only stay in one (UX §3.1): no household category, transfer, exclusion or No
+  // category.
   const trackerName = tracker?.name;
   const trackerOnly = useCallback(
     (row: Txn) =>
@@ -647,6 +648,12 @@ export function TriageTable({
     target = active,
   ) {
     if (!target) return;
+    // No category takes this row's outcome away, as ⌫ does: the same call, toast and Undo.
+    if (option.kind === "none") {
+      setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+      void actions.clear(target).catch(fail);
+      return;
+    }
     const picked = target === active ? selectedBooked() : [];
     const targets = picked.length ? picked : [target];
     const outcome = outcomeOf(option);
@@ -697,8 +704,8 @@ export function TriageTable({
       }
       case "clear": {
         if (!active) return;
-        // A dateless entry from a shared account must keep a tracker's category (its menu
-        // has no Clear either): say why instead of asking for the server's refusal.
+        // A dateless entry from a shared account must keep a tracker's category (its picker
+        // has no No category either): say why instead of asking for the server's refusal.
         const kept = trackerOnly(active);
         if (kept) setAnnouncement(kept);
         else void actions.clear(active).catch(fail);

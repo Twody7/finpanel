@@ -92,6 +92,14 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
       o?.kind === "category" && o.group === "shortlist";
     const divided =
       p.options.some(isSuggestion) && p.options.some((o) => !isSuggestion(o));
+    const cleared = p.options[0]?.kind === "none";
+    // Seven and a half rows, plus each 9px divider above them: the suggestions' and No
+    // category's.
+    const listHeight = [
+      "max-h-[16.875rem]",
+      "max-h-[17.4375rem]",
+      "max-h-[18rem]",
+    ][Number(divided) + Number(cleared)];
     // A tracker's options sit together under its name; the rest stand alone.
     type Segment =
       | { kind: "one"; o: PickerOption; n: number }
@@ -119,13 +127,15 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
     const renderOption = (o: PickerOption, n: number) => {
       const prev = p.options[n - 1];
       const inGroup = o.kind === "category" && o.group === "tracker";
-      // After the suggestions, and after the last tracker group; a group brings its own.
+      // After No category, after the suggestions, and after the last tracker group; a group
+      // brings its own.
       const divider =
-        prev?.kind === "category" &&
-        !inGroup &&
-        (prev.group === "tracker" ||
-          (prev.group === "shortlist" &&
-            !(o.kind === "category" && o.group === "shortlist")));
+        (prev?.kind === "none" && !inGroup) ||
+        (prev?.kind === "category" &&
+          !inGroup &&
+          (prev.group === "tracker" ||
+            (prev.group === "shortlist" &&
+              !(o.kind === "category" && o.group === "shortlist"))));
       return (
         <Fragment key={o.key}>
           {/* Suggestions above, everything else below. Hidden from assistive
@@ -144,7 +154,9 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               p.onPick(o);
             }}
             onMouseEnter={() => p.onHover?.(n)}
-            className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
+            // No category is no outcome: muted, like the field's placeholder; in body text on
+            // the highlight, as the other options' muted parts are.
+            className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm ${o.kind === "none" && n !== p.activeOption ? "text-text-muted" : "text-text"} ${
               n === p.activeOption
                 ? "bg-primary-subtle"
                 : "hover:bg-surface-subtle"
@@ -293,10 +305,9 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              // Seven and a half rows (plus the suggestions' 9px divider when there is one): the
-              // half row at the bottom says the list goes on, where a whole number of rows
-              // would end flush and look complete.
-              className={`overflow-y-auto ${divided ? "max-h-[17.4375rem]" : "max-h-[16.875rem]"}`}
+              // Seven and a half rows (plus the dividers): the half row at the bottom says the
+              // list goes on, where a whole number of rows would end flush and look complete.
+              className={`overflow-y-auto ${listHeight}`}
             >
               {segments.map((seg) => {
                 if (seg.kind === "one") return renderOption(seg.o, seg.n);

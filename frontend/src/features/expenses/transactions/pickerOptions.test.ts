@@ -6,6 +6,7 @@ import { CATEGORIES, txn } from "../fixtures";
 import {
   buildOptions,
   filterOptions,
+  landingOption,
   optionsForRow,
   outcomeOf,
   type PickerOption,
@@ -107,6 +108,50 @@ describe("optionsForRow", () => {
     // Wherever it sits, a shortlist included.
     expect(byLabel(outflow, "Salary")).toMatchObject({ against: "reversal" });
     expect(byLabel(outflow, "Food")).not.toHaveProperty("against");
+  });
+
+  test("a row with an outcome offers No category first, never as its current one", () => {
+    for (const row of [
+      { classification: "categorised" as const, category_id: "c-food" },
+      { classification: "transfer" as const },
+      { classification: "excluded" as const },
+    ]) {
+      const opts = of(row);
+      expect(opts[0]).toEqual({
+        kind: "none",
+        key: "none",
+        label: "expenses.picker.noCategory",
+      });
+      expect(opts.filter((o) => o.kind === "none")).toHaveLength(1);
+    }
+  });
+
+  test("a row to categorise, or one held to a tracker's categories, has no No category", () => {
+    expect(of({}).some((o) => o.kind === "none")).toBe(false);
+    const held = optionsForRow({
+      row: txn({ classification: "categorised", category_id: "c-food" }),
+      categories: CATEGORIES,
+      locale: "pt-PT",
+      t,
+      categoriesOnly: true,
+    });
+    expect(held.some((o) => o.kind === "none")).toBe(false);
+  });
+
+  test("No category is no category: typing a filter leaves it out", () => {
+    const opts = of({ classification: "categorised", category_id: "c-food" });
+    expect(filterOptions(opts, "").map((o) => o.kind)[0]).toBe("none");
+    expect(filterOptions(opts, "no").some((o) => o.kind === "none")).toBe(
+      false,
+    );
+    expect(filterOptions(opts, "cat").some((o) => o.kind === "none")).toBe(
+      false,
+    );
+  });
+
+  test("a list opens on the first outcome to choose, never on No category", () => {
+    const opts = of({ classification: "categorised", category_id: "c-food" });
+    expect(opts[landingOption(opts)]).toMatchObject({ key: "c:c-rent" });
   });
 });
 

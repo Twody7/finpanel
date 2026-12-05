@@ -559,7 +559,7 @@ describe("opening the Remember dialog", () => {
     ).toHaveValue("c:c-food");
   });
 
-  test("Clear then Undo brings the rule back whole: its lightning and its pattern", async () => {
+  test("No category then Undo brings the rule back whole: its lightning and its pattern", async () => {
     const snapshot = {
       id: "t3",
       classification: "categorised",
@@ -582,10 +582,12 @@ describe("opening the Remember dialog", () => {
       name: /Category for EDP/,
     });
     const row = box.closest("tr")!;
+    await user.click(box);
     await user.click(
-      within(row).getByRole("button", { name: /More actions for EDP/ }),
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: "No category",
+      }),
     );
-    await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
     await waitFor(() =>
       expect(
         within(row).queryByTestId("set-automatically"),
@@ -1630,6 +1632,96 @@ describe("the current outcome in the picker", () => {
   });
 });
 
+describe("No category in the picker", () => {
+  test("a row with an outcome offers it first, set apart, muted and never checked", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("combobox", { name: /Category for EDP/ }),
+    );
+    const list = screen.getByRole("listbox");
+    const options = within(list).getAllByRole("option");
+    expect(options[0]).toHaveAccessibleName("No category");
+    expect(options[0]).toHaveClass("text-text-muted");
+    expect(options[0]).toHaveAttribute("aria-selected", "false");
+    // A hairline under it, hidden from assistive tech; no heading.
+    const divider = options[0]!.nextElementSibling;
+    expect(divider).toHaveAttribute("aria-hidden", "true");
+    expect(divider).toHaveClass("h-px", "bg-border");
+    expect(within(list).queryAllByRole("group")).toHaveLength(0);
+  });
+
+  test("a row to categorise has none", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      }),
+    );
+    expect(
+      within(screen.getByRole("listbox")).queryByRole("option", {
+        name: "No category",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("typing a filter leaves it out", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    box.focus();
+    await user.keyboard("{Enter}no");
+    expect(
+      within(screen.getByRole("listbox")).queryByRole("option", {
+        name: "No category",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("↑ reaches it and ↵ takes the outcome away, with Undo", async () => {
+    const hits: string[] = [];
+    server.use(
+      http.delete("/api/v1/transactions/:id/triage", ({ params }) => {
+        hits.push(String(params.id));
+        return HttpResponse.json(emptyUndo);
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    box.focus();
+    // Lands on Rent (Food is current); up past Food to No category.
+    await user.keyboard("{Enter}{ArrowUp}{ArrowUp}");
+    expect(
+      document.getElementById(box.getAttribute("aria-activedescendant")!),
+    ).toHaveAccessibleName("No category");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(hits).toEqual(["t3"]));
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByText("Cleared")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  test("with Shift it still only clears: no rule dialog", async () => {
+    const hits: string[] = [];
+    server.use(
+      http.delete("/api/v1/transactions/:id/triage", ({ params }) => {
+        hits.push(String(params.id));
+        return HttpResponse.json(emptyUndo);
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    box.focus();
+    await user.keyboard("{Enter}{ArrowUp}{ArrowUp}{Shift>}{Enter}{/Shift}");
+    await waitFor(() => expect(hits).toEqual(["t3"]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("the keyboard, found", () => {
   test("the footer says what the keys do while the table has focus, and how to start when not", async () => {
     renderExpenses("/expenses?month=2026-09&view=all");
@@ -1637,7 +1729,7 @@ describe("the keyboard, found", () => {
       name: /Category for Corner Grocer/,
     });
     const row = box.closest("tr")!;
-    const keys = "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo";
+    const keys = "↑↓ move · ↵ categorise · ⌫ no category · ⌘Z undo";
     const start = "Click or Tab to a row to use the keyboard";
     // The first row takes focus on arrival, so the keys work straight away.
     await waitFor(() => expect(box).toHaveFocus());
@@ -1866,7 +1958,7 @@ test("undoing a pick brings the rule's suggestions back to the top of the list",
   ]);
 });
 
-test("a Clear shows the rule's suggestions again straight away, without a refetch", async () => {
+test("No category shows the rule's suggestions again straight away, without a refetch", async () => {
   server.use(
     http.delete("/api/v1/transactions/t3/triage", () =>
       HttpResponse.json({
@@ -1889,13 +1981,12 @@ test("a Clear shows the rule's suggestions again straight away, without a refetc
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const name = { name: /Category for EDP/ };
-  const box = await screen.findByRole("combobox", name);
+  await user.click(await screen.findByRole("combobox", name));
   await user.click(
-    within(box.closest("tr")!).getByRole("button", {
-      name: /More actions for EDP/,
+    within(await screen.findByRole("listbox")).getByRole("option", {
+      name: "No category",
     }),
   );
-  await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
   await waitFor(() =>
     expect(screen.getByRole("combobox", name)).toHaveTextContent("Choose"),
   );
@@ -1960,7 +2051,7 @@ test("picking a rule's suggestion is the rule's doing: its lightning, Edit rule,
   ).not.toBeInTheDocument();
 });
 
-test("after a Clear, picking a suggestion again is still the rule's", async () => {
+test("after No category, picking a suggestion again is still the rule's", async () => {
   server.use(
     http.get("/api/v1/rules", () =>
       HttpResponse.json([
@@ -1996,11 +2087,14 @@ test("after a Clear, picking a suggestion again is still the rule's", async () =
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const name = { name: /Category for EDP/ };
-  const row = (await screen.findByRole("combobox", name)).closest("tr")!;
+  const box = await screen.findByRole("combobox", name);
+  const row = box.closest("tr")!;
+  await user.click(box);
   await user.click(
-    within(row).getByRole("button", { name: /More actions for EDP/ }),
+    within(await screen.findByRole("listbox")).getByRole("option", {
+      name: "No category",
+    }),
   );
-  await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
   await waitFor(() =>
     expect(within(row).queryByTestId("set-automatically")).toBeNull(),
   );
@@ -2036,7 +2130,8 @@ describe("count in another month", () => {
     const names = (await screen.findAllByRole("menuitem")).map(
       (i) => i.textContent,
     );
-    expect(names).toEqual(["Create rule", "Count in another month", "Clear"]);
+    // No Clear: the picker's No category takes an outcome away.
+    expect(names).toEqual(["Create rule", "Count in another month"]);
     await user.keyboard("{Escape}");
     expect(
       screen.queryByRole("button", { name: /More actions for Card purchase/ }),

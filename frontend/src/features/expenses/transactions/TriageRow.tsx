@@ -131,14 +131,13 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.countInMonth"),
         onSelect: p.onCountIn,
       });
-    // Unpair and Clear are the same call: the API releases the peer along with the outcome.
+    // Unpair is the picker's No category: the API releases the peer along with the outcome.
+    // Taking any other outcome away is the picker's alone.
     if (r.transfer_peer)
       menuItems.push({
         label: t("expenses.menu.unpair"),
         onSelect: p.onClear,
       });
-    if (sorted && !p.trackerOnly)
-      menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
     // Last, and in plain text: a delete can be undone. Synced rows never offer either.
     if (r.source === "manual" && p.onEditEntry)
       menuItems.push({

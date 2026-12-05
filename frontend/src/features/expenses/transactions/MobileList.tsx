@@ -155,7 +155,9 @@ export function MobileList({
   };
   const choose = (row: Txn, option: PickerOption) => {
     close();
-    if (learn) onRemember(row, option);
+    // No category only takes the outcome away: there is nothing for a rule to learn.
+    if (option.kind === "none") onClear(row);
+    else if (learn) onRemember(row, option);
     else onPick(row, option);
   };
 
@@ -459,7 +461,8 @@ export function MobileList({
                   <button
                     type="button"
                     onClick={() => choose(sheetRow, o)}
-                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-text transition-colors hover:bg-surface-subtle focus-visible:outline-offset-[-2px]"
+                    // No category is no outcome: muted, like the table's.
+                    className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-surface-subtle focus-visible:outline-offset-[-2px] ${o.kind === "none" ? "text-text-muted" : "text-text"}`}
                   >
                     <span className="min-w-0 flex-1 truncate">
                       {optionText(o)}
@@ -494,6 +497,13 @@ export function MobileList({
                       </span>
                     )}
                   </button>
+                  {/* No category stands apart from the outcomes below it. */}
+                  {o.kind === "none" && (
+                    <span
+                      aria-hidden="true"
+                      className="mx-2 my-1 block h-px bg-border"
+                    />
+                  )}
                 </li>
               ))}
             </ul>
@@ -532,20 +542,6 @@ export function MobileList({
                   className={SHEET_ACTION}
                 >
                   {t("expenses.menu.countInMonth")}
-                </Button>
-              )}
-            {!sheetPending &&
-              sheetRow.classification !== null &&
-              !sheetNote && (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    close();
-                    onClear(sheetRow);
-                  }}
-                  className={SHEET_ACTION}
-                >
-                  {t("expenses.menu.clear")}
                 </Button>
               )}
             {!sheetPending && sheetRow.source === "manual" && onEditEntry && (
