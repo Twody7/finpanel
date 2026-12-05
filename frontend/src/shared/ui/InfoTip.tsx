@@ -28,8 +28,9 @@ const GAP = 8;
  *   outside, on a second click, or once the pointer has left both (WCAG 1.4.13);
  * - the ⓘ's hit area is 24px (WCAG 2.5.8).
  *
- * The bubble renders into <body>, above the trigger and centred, kept inside the window, and
- * below the trigger when there is no room above: it never covers it.
+ * The bubble renders into the innermost open modal's slot, else the end of the page, above
+ * the trigger and centred, kept inside the window, and below the trigger when there is no
+ * room above: it never covers it.
  */
 export function InfoTip({
   tip,
