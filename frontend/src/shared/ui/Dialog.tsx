@@ -262,8 +262,8 @@ function ModalDialog({
           children
         )}
       </div>
-      {/* Filled by ToastProvider while this is the innermost open dialog; React never
-          renders into it. */}
+      {/* Holds the toasts and the floating bubbles (LayerPortal) while this is the
+          innermost open dialog. */}
       <div ref={slot} />
     </dialog>
   );

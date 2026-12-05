@@ -102,7 +102,7 @@ export function BottomSheet({
         </div>
         {children}
       </div>
-      {/* Filled by ToastProvider while this is the innermost open modal. */}
+      {/* Holds the toasts and the floating bubbles (LayerPortal) while this is the innermost open modal. */}
       <div ref={slot} />
     </dialog>
   );

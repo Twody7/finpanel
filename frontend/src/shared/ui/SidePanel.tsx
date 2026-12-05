@@ -297,7 +297,7 @@ function Sheet({
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-surface p-0 text-text open:flex open:animate-drawer-in-right open:flex-col"
     >
       <div ref={frame} className={FRAME} />
-      {/* Filled by ToastProvider while this is the innermost open modal. */}
+      {/* Holds the toasts and the floating bubbles (LayerPortal) while this is the innermost open modal. */}
       <div ref={slot} />
     </dialog>
   );

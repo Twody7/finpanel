@@ -152,7 +152,7 @@ export function RowViewDialog({
           <div className="text-2xl font-semibold tabular-nums">{lead}</div>
         )}
         {children}
-        {note && <p className="text-sm text-text-muted">{note}</p>}
+        {note && <p className="text-xs text-text-muted">{note}</p>}
       </div>
     </Dialog>
   );
