@@ -327,7 +327,7 @@ describe("a tracker's page: entries without a date", () => {
     // It must keep one of the tracker's categories: no taking it away.
     expect(names).not.toContain("No category");
     const note =
-      "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.";
+      "It has no date, so it stays in one of Pottery stall's categories. Open it and give it a date with Edit transaction.";
     expect(screen.getAllByText(note).length).toBeGreaterThan(0);
     // Heard with the picker, not only seen under it.
     expect(

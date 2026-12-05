@@ -12,6 +12,7 @@ import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
 import { CategoryPicker } from "./CategoryPicker";
 import {
+  amountGreen,
   amountTone,
   SetByBadge,
   useOutcomeParts,
@@ -19,7 +20,7 @@ import {
 } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
-import { NO_FACTS, trackerFacts } from "./trackerRows";
+import { categoryTracker, NO_FACTS, trackerFacts } from "./trackerRows";
 import { rawText } from "./rawText";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { WebSearchControl } from "./WebSearchControl";
@@ -338,12 +339,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             facts.notCounted && p.trackers
               ? t("expenses.outcome.notCountedTitle", {
                   amount,
-                  tracker: p.trackers.find(
-                    (tr) =>
-                      tr.id ===
-                      p.categories.find((c) => c.id === r.category_id)
-                        ?.tracker_id,
-                  )?.name,
+                  tracker: categoryTracker(r, p.categories, p.trackers)?.name,
                 })
               : amount
           }
@@ -357,14 +353,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
           )}
           <span
             className={
-              // Receded rows (pending) are never green; transfers and excluded entries
-              // are no income (`amountTone`).
-              tone.income &&
-              !pending &&
-              !r.counted_elsewhere &&
-              !facts.notCounted
-                ? "text-success"
-                : ""
+              amountGreen(r, p.categories, facts) ? "text-success" : ""
             }
           >
             {amount}

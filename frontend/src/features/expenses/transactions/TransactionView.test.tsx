@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, txn } from "../fixtures";
@@ -167,9 +168,63 @@ describe("a click on a row opens its view", () => {
     await user.click(within(view).getByRole("button", { name: "Close" }));
     await user.click(within(rowOf(g, "To savings")).getByText("To savings"));
     view = await screen.findByRole("dialog", { name: "To savings" });
+    // Named once: the Category line says what it is, the Transfer line its other side.
+    expect(detail(view, "Category")).toHaveTextContent(/^Internal transfer$/);
     expect(detail(view, "Set by")).toHaveTextContent("Matched automatically");
     expect(detail(view, "Transfer")).toHaveTextContent(
       "Paired with Savings · +€100.00 · 28 Sept",
+    );
+  });
+
+  test("a rule whose name hasn't come back yet reads Rule", async () => {
+    serve({ current: [{ ...EDP, rule: null }] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const g = await grid();
+    await user.click(within(rowOf(g, "EDP")).getByText("EDP"));
+    const view = await screen.findByRole("dialog", { name: "EDP" });
+    expect(detail(view, "Set by")).toHaveTextContent(/^Rule$/);
+  });
+
+  test("a click while rows are selected opens the view and keeps the selection", async () => {
+    serve({ current: [GROCER, EDP] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const g = await grid();
+    const box = within(g).getByRole("checkbox", { name: "Select EDP" });
+    await user.click(box);
+    await user.click(
+      within(rowOf(g, "Corner Grocer")).getByText("Corner Grocer"),
+    );
+    const view = await screen.findByRole("dialog", { name: "Corner Grocer" });
+    expect(box).toBeChecked();
+    await user.click(within(view).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(box).toBeChecked();
+  });
+
+  test("an open view follows its row when the list reads it again", async () => {
+    const rows = { current: [GROCER] };
+    serve(rows);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all", {
+      queryClient,
+    });
+    const g = await grid();
+    await user.click(
+      within(rowOf(g, "Corner Grocer")).getByText("Corner Grocer"),
+    );
+    const view = await screen.findByRole("dialog", { name: "Corner Grocer" });
+    expect(detail(view, "Category")).toHaveTextContent("To categorise");
+    // Another tab categorised it.
+    rows.current = [
+      { ...GROCER, classification: "categorised", category_id: "c-food" },
+    ];
+    await queryClient.invalidateQueries({ queryKey: ["expenses"] });
+    await waitFor(() =>
+      expect(detail(view, "Category")).toHaveTextContent("🍽️Food"),
     );
   });
 

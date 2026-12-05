@@ -1033,7 +1033,7 @@ describe("a tracker's page on a phone: entries without a date", () => {
       ).not.toBeInTheDocument();
     expect(
       within(sheet).getByText(
-        "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.",
+        "It has no date, so it stays in one of Pottery stall's categories. Open it and give it a date with Edit transaction.",
       ),
     ).toBeInTheDocument();
     expect(

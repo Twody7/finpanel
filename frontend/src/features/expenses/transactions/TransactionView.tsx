@@ -10,10 +10,15 @@ import { RowViewDialog } from "@/shared/ui/RowViewDialog";
 import type { Txn } from "../api";
 import { monthLabel, monthName } from "../month";
 import { ruleName } from "../rules/ruleName";
-import { bookedMonth } from "./countsIn";
-import { amountTone, setByWords, useOutcomeParts } from "./OutcomeTag";
+import { countsInMonth } from "./countsIn";
+import {
+  amountGreen,
+  amountTone,
+  setByWords,
+  useOutcomeParts,
+} from "./OutcomeTag";
 import { rawText } from "./rawText";
-import { NO_FACTS, trackerFacts } from "./trackerRows";
+import { categoryTracker, NO_FACTS, trackerFacts } from "./trackerRows";
 
 type Props = {
   row: Txn;
@@ -78,13 +83,8 @@ export function TransactionView({
   const ownTracker = allTrackers.find((tr) =>
     tr.account_ids.includes(r.account_id),
   );
-  const categoryTracker = trackers?.find(
-    (tr) =>
-      tr.id === categories.find((c) => c.id === r.category_id)?.tracker_id,
-  );
   const tone = amountTone(r, categories);
-  const green =
-    tone.income && !pending && !r.counted_elsewhere && !facts.notCounted;
+  const green = amountGreen(r, categories, facts);
 
   // The outcome as the row names it; a pending entry waits for the bank, so it has none.
   const category =
@@ -98,7 +98,12 @@ export function TransactionView({
               >
                 {outcome.mark}
               </span>
-              <span>{outcome.title}</span>
+              {/* A paired transfer is named once: its peer is the Transfer line's. */}
+              <span>
+                {r.transfer_peer
+                  ? t("expenses.outcome.transfer")
+                  : outcome.title}
+              </span>
               {facts.notCounted && (
                 <Badge>{t("expenses.outcome.notCounted")}</Badge>
               )}
@@ -107,7 +112,8 @@ export function TransactionView({
               <span className="text-text-muted">
                 {t("expenses.outcome.notCountedTitle", {
                   amount,
-                  tracker: categoryTracker?.name,
+                  tracker:
+                    trackers && categoryTracker(r, categories, trackers)?.name,
                 })}
               </span>
             )}
@@ -124,23 +130,21 @@ export function TransactionView({
     r.status === "booked" && r.triage_source === "rule"
       ? r.rule
         ? t("expenses.view.rule", { name: ruleName(r.rule) })
-        : t("expenses.outcome.byRuleLabelNoPattern")
+        : t("expenses.view.ruleNoName")
       : setByWords(r, t)?.description;
 
   // Only when it differs from the date's month (a dateless entry has none to differ from).
-  const moved = r.date_known && r.counts_in_month !== bookedMonth(r);
-  const crossYear =
-    r.counts_in_month.slice(0, 4) !== r.effective_date.slice(0, 4);
+  const moved = r.date_known ? countsInMonth(r) : null;
   const countsIn =
     moved &&
     t(
-      r.counts_in_source === "rule"
+      moved.byRule
         ? "expenses.view.countsInRule"
         : "expenses.view.countsInHand",
       {
-        month: crossYear
-          ? monthLabel(r.counts_in_month, words)
-          : monthName(r.counts_in_month, words),
+        month: moved.crossYear
+          ? monthLabel(moved.month, words)
+          : monthName(moved.month, words),
       },
     );
 

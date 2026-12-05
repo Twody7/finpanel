@@ -9,7 +9,7 @@ import { displayLocale } from "@/shared/format";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
-import { trackerFacts } from "./trackerRows";
+import { trackerFacts, type TrackerFacts } from "./trackerRows";
 import { ruleName } from "../rules/ruleName";
 
 /**
@@ -231,6 +231,24 @@ export function RuleBadge({ row }: { row: Txn }) {
       <Zap aria-hidden="true" className="h-3.5 w-3.5" />
       <span className="sr-only">{words.description}</span>
     </span>
+  );
+}
+
+/**
+ * Whether a row's amount is green: income (`amountTone`), booked, counted in the month it
+ * is listed in, and in Expenses' totals. Transfers and exclusions are no income; pending
+ * entries and those counted elsewhere or nowhere step back.
+ */
+export function amountGreen(
+  row: Txn,
+  categories: Category[],
+  facts: TrackerFacts,
+): boolean {
+  return (
+    amountTone(row, categories).income &&
+    row.status !== "pending" &&
+    !row.counted_elsewhere &&
+    !facts.notCounted
   );
 }
 

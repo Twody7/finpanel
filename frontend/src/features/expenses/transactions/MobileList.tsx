@@ -15,7 +15,13 @@ import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { rawText } from "./rawText";
 import { NO_FACTS, trackerFacts } from "./trackerRows";
-import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
+import {
+  amountGreen,
+  amountTone,
+  OutcomeLabel,
+  RuleBadge,
+  setByWords,
+} from "./OutcomeTag";
 import {
   filterOptions,
   optionsForRow,
@@ -232,7 +238,7 @@ export function MobileList({
               </span>
             )}
             <span
-              className={`font-medium ${tone.income && r.status !== "pending" && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
+              className={`font-medium ${amountGreen(r, categories, facts) ? "text-success" : ""}`}
             >
               {amount}
             </span>
