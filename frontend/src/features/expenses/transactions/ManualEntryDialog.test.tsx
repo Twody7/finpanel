@@ -584,6 +584,56 @@ describe("an entry without a date", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 
+  test("Clear the date empties it in one press, focuses the field and saves with no date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 14) });
+    const bodies = posted();
+    const { user } = renderScoped({ month: "2026-10" });
+    const date = await screen.findByLabelText("Date");
+    const clear = screen.getByRole("button", { name: "Clear the date" });
+    expect(clear).toBeEnabled();
+    await user.click(clear);
+    expect(date).toHaveValue("");
+    expect(date).toHaveFocus();
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+    // Nothing left to clear: it stays in place, disabled.
+    expect(clear).toBeDisabled();
+    await user.type(screen.getByLabelText("Description"), "Roof tiles");
+    await user.type(screen.getByLabelText(/^Amount/), "60");
+    await user.click(screen.getByRole("button", { name: "Add transaction" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ effective_date: null });
+  });
+
+  test("Clear the date also clears a day typed only in part", async () => {
+    renderScoped({ month: "2026-10" });
+    const date = await screen.findByLabelText("Date");
+    // The browser holds an unfinished day: value "" with badInput.
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      get: () => ({ badInput: true }),
+    });
+    fireEvent.change(date, { target: { value: "" } });
+    fireEvent.blur(date);
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    Object.defineProperty(date, "validity", {
+      configurable: true,
+      get: () => ({ badInput: false }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear the date" }));
+    expect(date).toHaveAttribute("aria-invalid", "false");
+    expect(date).toHaveAccessibleDescription(
+      "Without a date, it counts in this tracker only.",
+    );
+  });
+
+  test("no Clear the date where the date is required", async () => {
+    renderScoped({ followBy: "time", month: "2026-10" });
+    await screen.findByLabelText("Date");
+    expect(screen.queryByRole("button", { name: "Clear the date" })).toBeNull();
+  });
+
   test("a date typed only in part is unfinished, never sent as no date", async () => {
     const bodies = posted();
     const { user } = renderScoped({ month: "2026-10" });

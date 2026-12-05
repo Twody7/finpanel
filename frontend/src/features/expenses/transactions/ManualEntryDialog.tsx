@@ -8,7 +8,9 @@ import {
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
+import { X } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
+import { IconButton } from "@/shared/ui/IconButton";
 import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/Input";
 import { useTrackers } from "@/features/trackers/api";
@@ -370,6 +372,18 @@ function EntryForm({
     empty &&
     !dateOptional &&
     !!activeTrackers?.some((tr) => tr.follow_by === "total");
+  function clearDate() {
+    const el = dateRef.current;
+    // A half-typed day lives only in the native control: React's "" → "" would leave it.
+    if (el) {
+      el.value = "";
+      // Focus first: the button disables itself once the date is empty.
+      el.focus();
+    }
+    setTypedDay("");
+    setPartDay(false);
+    setErrors((x) => ({ ...x, day: undefined }));
+  }
   const dateField = (
     <div className="flex flex-col gap-1.5">
       <Input
@@ -381,6 +395,19 @@ function EntryForm({
         hint={dateHint}
         value={day}
         describedBy={unavailable ? `${dateId}-why` : undefined}
+        // A native date input has no clear of its own in most browsers: one press empties it.
+        // Kept in place, disabled, once there is nothing to clear, so nothing shifts.
+        trailing={
+          dateOptional ? (
+            <IconButton
+              variant="secondary"
+              label={t("trackers.manual.clearDate")}
+              icon={<X aria-hidden="true" className="h-4 w-4" />}
+              disabled={empty}
+              onClick={clearDate}
+            />
+          ) : null
+        }
         onChange={(e) => {
           setTypedDay(e.target.value);
           setPartDay(!!e.target.validity?.badInput);
