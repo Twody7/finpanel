@@ -1987,7 +1987,6 @@
       "deleteTitle": "Delete this rule?",
       "deleteBody": "Entries this rule categorised keep their category.",
       "deleteConfirm": "Delete rule",
-      "edit": "Edit",
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "atAmount": "{{name}} at {{amount}}",
@@ -1996,7 +1995,13 @@
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”.",
       "trackerOnlyLabel": "Where are its entries?",
-      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page."
+      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page.",
+      "view": {
+        "matches": "Matches",
+        "anyAmount": "Any amount",
+        "noneIn": "None in {{year}}",
+        "off": "Off"
+      }
     },
     "ruleMode": {
       "title_one": "1 entry matched by “{{name}}” in {{year}}",

@@ -65,7 +65,7 @@ test("lists rules with outcome, usage and state; disabling never re-applies", as
   await waitFor(() => expect(patch).toEqual({ enabled: false, apply: false }));
 });
 
-test("deleting asks first and explains what happens to sorted entries", async () => {
+test("⋯ holds Delete alone; deleting asks first and explains what happens to sorted entries", async () => {
   let deleted = false;
   server.use(
     http.get("/api/v1/rules", () => HttpResponse.json([rule()])),
@@ -80,6 +80,10 @@ test("deleting asks first and explains what happens to sorted entries", async ()
       name: "More actions for village grocer",
     }),
   );
+  // Its only action: Edit is the view's pencil, and there is no View.
+  expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+    "Delete",
+  ]);
   await user.click(screen.getByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(
@@ -440,10 +444,8 @@ describe("a rule into a tracker's category", () => {
     const { user } = renderExpenses("/expenses/rules?month=2026-09");
     const table = await screen.findByRole("table", { name: "Rules" });
     await within(table).findByText(/Cabin build ›/);
-    await user.click(
-      within(table).getByRole("button", { name: /sawmill|Actions/ }),
-    );
-    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    await user.click(within(table).getByRole("button", { name: "sawmill" }));
+    await user.click(await screen.findByRole("button", { name: "Edit rule" }));
     const outcome = await screen.findByRole("combobox", { name: "Category" });
     const group = await within(outcome).findByRole("group", {
       name: "Pottery stall",
@@ -477,10 +479,8 @@ describe("a rule into a tracker's category", () => {
     const { user } = renderExpenses("/expenses/rules?month=2026-09");
     const table = await screen.findByRole("table", { name: "Rules" });
     await within(table).findByText(/Cabin build ›/);
-    await user.click(
-      within(table).getByRole("button", { name: /sawmill|Actions/ }),
-    );
-    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    await user.click(within(table).getByRole("button", { name: "sawmill" }));
+    await user.click(await screen.findByRole("button", { name: "Edit rule" }));
     const category = await screen.findByRole("combobox", { name: "Category" });
     await waitFor(() =>
       expect(category).toHaveDisplayValue("Cabin build › 🪵 Timber (archived)"),

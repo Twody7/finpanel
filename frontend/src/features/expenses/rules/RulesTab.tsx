@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Ban, Search, Wand2 } from "lucide-react";
+import { Search, Wand2 } from "lucide-react";
 import { useCategories } from "@/features/categories/useCategories";
 import { useTrackers } from "@/features/trackers/api";
 import { useLocale } from "@/features/household/useLocale";
@@ -18,9 +18,9 @@ import { Switch } from "@/shared/ui/Switch";
 import { Table } from "@/shared/ui/Table";
 import { useToast } from "@/shared/ui/Toast";
 import { useRules, type Rule } from "../api";
-import { RememberDialog } from "../RememberDialog";
 import { RowMenu } from "../transactions/RowMenu";
 import { ruleAmount, ruleName, ruleTitle } from "./ruleName";
+import { RuleOutcome, RuleView, ruleTracker, useShiftWords } from "./RuleView";
 import { scheduleParts } from "./schedule";
 import { useRuleMutations } from "./useRuleMutations";
 
@@ -49,20 +49,38 @@ export function RulesTab({ month }: { month: string }) {
   const rules = useRules();
   const categories = useCategories(true, { includeTrackers: true }).data ?? [];
   const trackers = useTrackers(true).data ?? [];
-  // The tracker a rule's categories belong to: what its outcome names, and what its search
-  // answers to.
-  const trackerOf = (r: Rule) =>
-    trackers.find(
-      (tr) =>
-        tr.id ===
-        categories.find((c) => r.category_ids.includes(c.id) && c.tracker_id)
-          ?.tracker_id,
-    );
+  const trackerOf = (r: Rule) => ruleTracker(r, categories, trackers);
+  const shift = useShiftWords();
   const { update, remove } = useRuleMutations();
   const [search, setSearch] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Rule | null>(null);
   const [deleting, setDeleting] = useState<Rule | null>(null);
+
+  // The rule whose view is open. It follows the list by id while the list holds it, and keeps
+  // its last copy once it doesn't. After an edit's Save it is the saved rule (`savedAt`) until
+  // the list has read again: the list's copy from before the save is never shown.
+  const [viewing, setViewing] = useState<{ rule: Rule; savedAt?: number }>();
+  const listedView =
+    viewing && (!viewing.savedAt || rules.dataUpdatedAt > viewing.savedAt)
+      ? rules.data?.find((r) => r.id === viewing.rule.id)
+      : undefined;
+  const viewRule = listedView ?? viewing?.rule;
+  useEffect(() => {
+    if (listedView && viewing && listedView !== viewing.rule)
+      setViewing({ rule: listedView });
+  }, [listedView, viewing]);
+  const openView = (rule: Rule) => {
+    setMenuFor(null);
+    setViewing({ rule });
+  };
+  // Each row's name button, by rule id: where focus goes back once its view has closed. A
+  // rule no longer listed (deleted, or filtered out by an edit) gives it to the search.
+  const names = useRef(new Map<string, HTMLButtonElement>());
+  const searchRef = useRef<HTMLInputElement>(null);
+  const returnFocusTo = (id: string) => () => {
+    const name = names.current.get(id);
+    (name?.isConnected ? name : searchRef.current)?.focus();
+  };
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -84,44 +102,6 @@ export function RulesTab({ month }: { month: string }) {
         body={t("expenses.rules.emptyBody")}
       />
     );
-
-  const chipIcon = "h-3 w-3 text-text-muted";
-  function outcome(r: Rule) {
-    if (r.action === "transfer")
-      return (
-        <Badge
-          icon={<ArrowLeftRight aria-hidden="true" className={chipIcon} />}
-        >
-          {t("expenses.outcome.transfer")}
-        </Badge>
-      );
-    if (r.action === "exclude")
-      return (
-        <Badge icon={<Ban aria-hidden="true" className={chipIcon} />}>
-          {t("expenses.rules.exclude")}
-        </Badge>
-      );
-    return (
-      <span className="flex flex-wrap gap-1">
-        {r.category_ids.map((id) => {
-          const c = categories.find((x) => x.id === id);
-          if (!c) return null;
-          const name = c.archived_at
-            ? t("expenses.outcome.archived", { name: c.name })
-            : c.name;
-          const tracker = c.tracker_id
-            ? trackers.find((tr) => tr.id === c.tracker_id)
-            : undefined;
-          return (
-            <Badge key={id}>
-              {tracker && `${tracker.name} › `}
-              {c.emoji} {name}
-            </Badge>
-          );
-        })}
-      </span>
-    );
-  }
 
   function toggle(r: Rule, enabled: boolean) {
     // Disabling only stops future matching; it must never unsort what the rule already sorted.
@@ -150,6 +130,7 @@ export function RulesTab({ month }: { month: string }) {
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
               />
               <Input
+                ref={searchRef}
                 label={t("expenses.rules.search")}
                 hideLabel
                 placeholder={t("expenses.rules.search")}
@@ -169,6 +150,8 @@ export function RulesTab({ month }: { month: string }) {
             rows={rows}
             rowKey={(r) => r.id}
             empty={t("expenses.rules.noMatch", { query: search.trim() })}
+            onOpenRow={openView}
+            controlColumns={["enabled", "matched", "menu"]}
             columns={[
               {
                 key: "enabled",
@@ -189,28 +172,45 @@ export function RulesTab({ month }: { month: string }) {
                 header: t("expenses.rules.rule"),
                 render: (r) => {
                   const label = r.label?.trim();
+                  const pattern = (
+                    <code
+                      className={
+                        label
+                          ? "truncate font-mono text-xs text-text-muted"
+                          : `truncate font-mono text-[13px] ${r.enabled ? "font-medium text-text" : "text-text-muted"}`
+                      }
+                    >
+                      {r.pattern}
+                    </code>
+                  );
                   return (
                     // The cap lets `truncate` work in a cell that has no width of its own.
                     <span
-                      className="flex min-w-0 max-w-[18rem] flex-col"
+                      className="flex min-w-0 max-w-[18rem] flex-col items-start"
                       title={label ? `${label} · ${r.pattern}` : r.pattern}
                     >
-                      {label && (
-                        <span
-                          className={`truncate text-sm font-medium ${r.enabled ? "text-text" : "text-text-muted"}`}
-                        >
-                          {label}
-                        </span>
-                      )}
-                      <code
-                        className={
-                          label
-                            ? "truncate font-mono text-xs text-text-muted"
-                            : `truncate font-mono text-[13px] ${r.enabled ? "font-medium text-text" : "text-text-muted"}`
-                        }
+                      {/* The row's one opener (its name), styled as the text it replaces. */}
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        ref={(el) => {
+                          if (el) names.current.set(r.id, el);
+                          else names.current.delete(r.id);
+                        }}
+                        onClick={() => openView(r)}
+                        className="flex min-w-0 max-w-full rounded-sm text-left"
                       >
-                        {r.pattern}
-                      </code>
+                        {label ? (
+                          <span
+                            className={`truncate text-sm font-medium ${r.enabled ? "text-text" : "text-text-muted"}`}
+                          >
+                            {label}
+                          </span>
+                        ) : (
+                          pattern
+                        )}
+                      </button>
+                      {label && pattern}
                     </span>
                   );
                 },
@@ -236,7 +236,11 @@ export function RulesTab({ month }: { month: string }) {
                   <span
                     className={`flex flex-wrap items-center gap-2 ${muted(r)}`}
                   >
-                    {outcome(r)}
+                    <RuleOutcome
+                      rule={r}
+                      categories={categories}
+                      trackers={trackers}
+                    />
                     {r.paused && (
                       <Badge tone="warning">{t("expenses.rules.paused")}</Badge>
                     )}
@@ -276,17 +280,13 @@ export function RulesTab({ month }: { month: string }) {
                 key: "countsIn",
                 header: t("expenses.rules.countsIn"),
                 render: (r) => {
-                  const earlier = r.month_shift.months_earlier ?? 0;
-                  const day = r.month_shift.next_month_from_day;
-                  if (earlier <= 0 && day == null) return null;
+                  const words = shift(r);
                   return (
-                    <span className={`whitespace-nowrap ${muted(r)}`}>
-                      <Badge>
-                        {earlier > 0
-                          ? t("expenses.rules.shiftEarlier", { count: earlier })
-                          : t("expenses.rules.shiftNext", { day })}
-                      </Badge>
-                    </span>
+                    words && (
+                      <span className={`whitespace-nowrap ${muted(r)}`}>
+                        <Badge>{words}</Badge>
+                      </span>
+                    )
                   );
                 },
               },
@@ -370,10 +370,6 @@ export function RulesTab({ month }: { month: string }) {
                     onOpenChange={(o) => setMenuFor(o ? r.id : null)}
                     items={[
                       {
-                        label: t("expenses.rules.edit"),
-                        onSelect: () => setEditing(r),
-                      },
-                      {
                         label: t("expenses.rules.delete"),
                         onSelect: () => setDeleting(r),
                       },
@@ -385,13 +381,16 @@ export function RulesTab({ month }: { month: string }) {
           />
         </div>
       </Card>
-      {editing && (
-        <RememberDialog
-          key={editing.id}
-          open
-          onClose={() => setEditing(null)}
+      {viewing && viewRule && (
+        <RuleView
+          key={viewing.rule.id}
+          rule={viewRule}
           month={month}
-          mode={{ kind: "edit", rule: editing }}
+          categories={categories}
+          trackers={trackers}
+          onClose={() => setViewing(undefined)}
+          returnFocus={returnFocusTo(viewing.rule.id)}
+          onSaved={(rule) => setViewing({ rule, savedAt: Date.now() })}
         />
       )}
       <ConfirmDialog
