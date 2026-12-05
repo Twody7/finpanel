@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Skeleton } from "./Skeleton";
+import { useRowOpen } from "./rowOpen";
 
 type Column<T> = {
   key: string;
@@ -24,6 +25,15 @@ type Props<T> = {
    * polling must pass this.
    */
   rowKey?: (row: T) => string;
+  /**
+   * A click on a row opens its view (`rowOpen`'s rule: not on a control, not a text drag).
+   * It is the pointer's shortcut only: each row must still carry a real button that opens
+   * the view (its name), for the keyboard and screen readers.
+   */
+  onOpenRow?: (row: T) => void;
+  /** Keys of the columns whose cells hold controls (a Switch, ⋯): the whole cell is the
+   *  control's (`data-row-control`), so a near miss beside it opens nothing. */
+  controlColumns?: string[];
 };
 
 const SKELETON_ROWS = 4;
@@ -34,8 +44,8 @@ export const TH =
 export const TD = "px-3 py-2.5 align-middle";
 export const TR = "border-t border-border transition-colors";
 
-/* No `onRowClick`: a clickable <tr> is unreachable by keyboard and announces nothing.
-   Rows that need an action carry a real <button> in a column of their own. */
+/* A clickable <tr> alone is unreachable by keyboard and announces nothing: rows that need an
+   action carry a real <button>, and `onOpenRow` only adds the pointer's shortcut to it. */
 export function Table<T>({
   columns,
   rows,
@@ -43,6 +53,8 @@ export function Table<T>({
   empty,
   rowKey,
   label,
+  onOpenRow,
+  controlColumns,
 }: Props<T>) {
   const align = (c: Column<T>) =>
     c.align === "right" ? "text-right" : "text-left";
@@ -70,16 +82,23 @@ export function Table<T>({
                 </tr>
               ))
             : rows.map((row, i) => (
-                <tr
+                <Row
                   key={rowKey ? rowKey(row) : i}
-                  className={`${TR} hover:bg-surface-subtle/60`}
+                  onOpen={onOpenRow && (() => onOpenRow(row))}
                 >
-                  {columns.map((c) => (
-                    <td key={c.key} className={`${TD} ${align(c)}`}>
-                      {c.render(row)}
-                    </td>
-                  ))}
-                </tr>
+                  {columns.map((c) => {
+                    const control = controlColumns?.includes(c.key);
+                    return (
+                      <td
+                        key={c.key}
+                        data-row-control={control || undefined}
+                        className={`${TD} ${align(c)}${onOpenRow && control ? " cursor-default" : ""}`}
+                      >
+                        {c.render(row)}
+                      </td>
+                    );
+                  })}
+                </Row>
               ))}
           {!loading && rows.length === 0 && empty && (
             <tr className={TR}>
@@ -94,5 +113,23 @@ export function Table<T>({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Row({
+  onOpen,
+  children,
+}: {
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
+  const open = useRowOpen(() => onOpen?.());
+  return (
+    <tr
+      {...(onOpen ? open : {})}
+      className={`${TR} hover:bg-surface-subtle/60${onOpen ? " cursor-pointer" : ""}`}
+    >
+      {children}
+    </tr>
   );
 }

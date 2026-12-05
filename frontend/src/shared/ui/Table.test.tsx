@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Table } from "./Table";
 
 const columns = [
@@ -50,5 +50,52 @@ test("keeps a row's DOM identity when the list is reordered", async () => {
   // Keyed by id, the edit travels with Alpha. Keyed by index it would land on Beta.
   expect((screen.getByLabelText("Alpha") as HTMLInputElement).value).toBe(
     "Alpha edited",
+  );
+});
+
+test("onOpenRow opens a row from a cell click, but not from a control column's cell", () => {
+  const onOpenRow = vi.fn();
+  const rows = [{ id: "a", name: "Groceries" }];
+  render(
+    <Table
+      columns={[
+        {
+          key: "name",
+          header: "Name",
+          render: (r: { id: string; name: string }) => r.name,
+        },
+        {
+          key: "actions",
+          header: "Actions",
+          render: () => <button type="button">Delete</button>,
+        },
+      ]}
+      rows={rows}
+      rowKey={(r) => r.id}
+      onOpenRow={onOpenRow}
+      controlColumns={["actions"]}
+    />,
+  );
+  const click = (el: Element) => {
+    fireEvent.mouseDown(el, { button: 0 });
+    fireEvent.click(el, { button: 0 });
+  };
+  const cell = screen.getByText("Groceries");
+  expect(cell.closest("tr")).toHaveClass("cursor-pointer");
+  click(cell);
+  expect(onOpenRow).toHaveBeenCalledWith(rows[0]);
+  const button = screen.getByRole("button", { name: "Delete" });
+  const controlCell = button.closest("td")!;
+  expect(controlCell).toHaveAttribute("data-row-control");
+  // A near miss beside the control does nothing, and so does the control itself.
+  click(controlCell);
+  click(button);
+  expect(onOpenRow).toHaveBeenCalledTimes(1);
+});
+
+test("without onOpenRow rows are not pointer targets", () => {
+  render(<Table columns={columns} rows={[{ name: "Rent" }]} />);
+  expect(screen.getByText("Rent").closest("tr")).not.toHaveClass(
+    "cursor-pointer",
   );
 });
