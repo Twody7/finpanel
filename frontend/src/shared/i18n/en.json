@@ -1930,6 +1930,19 @@
       "edit": "Edit transaction",
       "delete": "Delete transaction"
     },
+    "view": {
+      "date": "Date",
+      "category": "Category",
+      "setBy": "Set by",
+      "rule": "Rule “{{name}}”",
+      "countsIn": "Counts in",
+      "countsInHand": "{{month}} · set by hand",
+      "countsInRule": "{{month}} · set by rule",
+      "transfer": "Transfer",
+      "pairedWith": "Paired with {{account}} · {{amount}} · {{date}}",
+      "bankText": "Bank’s text",
+      "fromBank": "From the bank: its date, description and amount can't be changed."
+    },
     "bulk": {
       "selected": "{{count}} selected",
       "assign": "Assign",
@@ -2103,8 +2116,8 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hintIdle": "Click or Tab to a row to use the keyboard",
-      "hintFocused": "↑↓ move · ↵ categorise · ⌫ no category · ⌘Z undo",
+      "hintIdle": "Click a row for its details · Tab to the rows to use the keyboard",
+      "hintFocused": "↑↓ move · ↵ categorise · O open · ⌫ no category · ⌘Z undo",
       "countsIn": "Counts in {{month}}",
       "countsInYear": "Counts in {{month}} ’{{year}}",
       "countsInTitle": "Booked {{date}} · counts in {{month}} · set by hand",

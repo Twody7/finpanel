@@ -6,6 +6,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Tooltip } from "@/shared/ui/Tooltip";
+import { useRowOpen } from "@/shared/ui/rowOpen";
 import type { Tracker } from "@/features/trackers/api";
 import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
@@ -24,8 +25,10 @@ import { RowMenu, type MenuItem } from "./RowMenu";
 import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
-  /** Called for a click on the row's own surface: puts keyboard focus on the row. */
+  /** Called for a click on the row's own surface (no control): puts keyboard focus on the row. */
   onRowClick?: () => void;
+  /** Opens the row's view: a click on its date, description, amount or By rule. */
+  onOpen?: () => void;
   row: Txn;
   active: boolean;
   /** The table has focus: only then does the active row show its bar. */
@@ -60,8 +63,7 @@ type Props = {
   onCountIn?: () => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
-  /** Entries added by hand only: they are the household's to edit or delete. */
-  onEditEntry?: () => void;
+  /** Entries added by hand only: they are the household's to delete. */
   onDeleteEntry?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
@@ -138,12 +140,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.unpair"),
         onSelect: p.onClear,
       });
-    // Last, and in plain text: a delete can be undone. Synced rows never offer either.
-    if (r.source === "manual" && p.onEditEntry)
-      menuItems.push({
-        label: t("expenses.manual.edit"),
-        onSelect: p.onEditEntry,
-      });
+    // Last, and in plain text: a delete can be undone. Synced rows never offer it. An entry
+    // added by hand is edited from its view's pencil, never from here.
     if (r.source === "manual" && p.onDeleteEntry)
       menuItems.push({
         label: t("expenses.manual.delete"),
@@ -196,16 +194,21 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       .join(" · ");
     const tone = amountTone(r, p.categories);
     const pendingHelpId = `pending-${r.id}`;
+    const opener = useRowOpen(() => p.onOpen?.());
     return (
       <tr
         aria-selected={p.selected}
+        onMouseDown={opener.onMouseDown}
         onClick={(e) => {
           p.onActivate();
-          // A click on the row itself (not on a control in it) hands it the keyboard, as the
-          // footer's "Click a row" promises; a control keeps the focus it just took.
+          // A click on the row itself (not on a control in it) hands it the keyboard; a
+          // control keeps the focus it just took. A near miss in a control cell does only
+          // that; anywhere else the view opens too (`rowOpen`'s rule), and gives the
+          // keyboard back to the row when it closes.
           const target = e.target as HTMLElement;
           if (!target.closest("button, a, input, select, textarea, label"))
             p.onRowClick?.();
+          opener.onClick(e);
         }}
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
@@ -215,7 +218,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         // One fixed 48px line: every cell centred and truncating, its full text in a title.
         className={`h-12 cursor-pointer border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : marked ? "bg-success/10" : "hover:bg-surface-subtle/60"} ${marked ? "group" : ""} ${barShown ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
-        <td role="gridcell" className="pl-4 pr-2 align-middle">
+        <td
+          role="gridcell"
+          data-row-control
+          className="cursor-default pl-4 pr-2 align-middle"
+        >
           <span className="flex items-center">
             {marked && (
               <>
@@ -285,7 +292,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         {/* Its own narrow column, so the icons form one line and every description starts
             at the same place; a row with nothing to search keeps the empty cell. First of the
             row's tab stops: search, then the picker, then the menu. */}
-        <td role="gridcell" className="px-0.5 align-middle">
+        <td
+          role="gridcell"
+          data-row-control
+          className="cursor-default px-0.5 align-middle"
+        >
           {r.search_text && p.onSearch && (
             <span className="flex">
               <WebSearchControl
@@ -359,7 +370,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             {amount}
           </span>
         </td>
-        <td role="gridcell" className="px-2 align-middle">
+        <td
+          role="gridcell"
+          data-row-control
+          className="cursor-default px-2 align-middle"
+        >
           {pending ? (
             <>
               {/* Why it waits, on hover or focus; assistive tech hears it as the
@@ -369,6 +384,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
                   ref={ref}
                   tabIndex={p.active ? 0 : -1}
                   aria-describedby={pendingHelpId}
+                  aria-keyshortcuts="O"
                   className={`flex h-8 cursor-help items-center gap-2 whitespace-nowrap rounded-md px-0.5 text-xs ${muted}`}
                 >
                   <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
@@ -405,6 +421,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               query={p.query}
               activeOption={p.activeOption}
               tabIndex={p.active ? 0 : -1}
+              keyShortcuts="O"
               onToggle={p.onTogglePicker}
               onPick={p.onPick}
               onHover={p.onHoverOption}
@@ -414,7 +431,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         <td role="gridcell" className="px-2 text-center align-middle">
           {setBy && <SetByBadge words={setBy} />}
         </td>
-        <td role="gridcell" className="pr-3 align-middle">
+        <td
+          role="gridcell"
+          data-row-control
+          className="cursor-default pr-3 align-middle"
+        >
           <RowMenu
             label={t("expenses.menu.label", { description: r.description })}
             items={menuItems}

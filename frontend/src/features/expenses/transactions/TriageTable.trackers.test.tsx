@@ -285,7 +285,9 @@ describe("a tracker's page: entries without a date", () => {
     const shared = await items("Glaze tins");
     expect(shared).not.toContain("Count in another month");
     expect(shared).not.toContain("Clear");
-    expect(shared).toContain("Edit transaction");
+    // Edited from its view's pencil, never from the menu.
+    expect(shared).not.toContain("Edit transaction");
+    expect(shared).toContain("Delete transaction");
   });
 
   test("Delete clears a dateless row on its own account, never one from a shared account", async () => {
