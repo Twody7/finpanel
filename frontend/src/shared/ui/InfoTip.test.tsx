@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InfoTip } from "./InfoTip";
+import { registerModalSlot } from "./modalLayer";
 
 /** The visible bubble: the one copy of the words that is not the sr-only description. */
 const bubble = () =>
@@ -115,4 +116,28 @@ test("the icon trigger takes its tone", () => {
     .querySelector("svg")!;
   expect(svg).toHaveClass("text-warning");
   expect(svg).toHaveAttribute("aria-hidden", "true");
+});
+
+describe("inside an open modal", () => {
+  // A modal <dialog> sits in the browser's top layer: a bubble left at the end of the page
+  // would be under it, so it goes in the innermost open modal's slot.
+  test("the bubble renders in the modal's slot, and at the end of the page with none", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<InfoTip label="More" tip="The words" />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(bubble()!.parentElement).toBe(document.body);
+    unmount();
+
+    const slot = document.createElement("div");
+    document.body.append(slot);
+    const release = registerModalSlot(slot);
+    try {
+      render(<InfoTip label="More" tip="The words" />);
+      await user.click(screen.getByRole("button", { name: "More" }));
+      expect(bubble()!.parentElement).toBe(slot);
+    } finally {
+      release();
+      slot.remove();
+    }
+  });
 });

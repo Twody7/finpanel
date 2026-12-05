@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type Ref,
 } from "react";
-import { createPortal } from "react-dom";
+import { LayerPortal } from "./LayerPortal";
 
 const SHOW_DELAY_MS = 400;
 const GAP = 8;
@@ -173,8 +173,8 @@ export function Tooltip({
   return (
     <>
       {trigger}
-      {at &&
-        createPortal(
+      {at && (
+        <LayerPortal>
           <span
             ref={tip}
             aria-hidden="true"
@@ -187,9 +187,9 @@ export function Tooltip({
             }`}
           >
             {label}
-          </span>,
-          document.body,
-        )}
+          </span>
+        </LayerPortal>
+      )}
     </>
   );
 }

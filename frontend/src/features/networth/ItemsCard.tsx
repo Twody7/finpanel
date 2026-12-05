@@ -198,6 +198,8 @@ export function ItemsCard({
           leftOut={isLeftOut(viewItem, leftOut)}
           onClose={() => setViewing(undefined)}
           returnFocus={returnFocusTo(viewing.item.id)}
+          // A list read landing before this stamp (the save's own refetch, which its
+          // mutation awaits) keeps the saved copy until the next read: the same data.
           onSaved={(item) => setViewing({ item, savedAt: Date.now() })}
         />
       )}

@@ -9,8 +9,8 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { Info } from "lucide-react";
+import { LayerPortal } from "./LayerPortal";
 
 const SHOW_DELAY_MS = 300;
 const GRACE_MS = 150;
@@ -175,8 +175,8 @@ export function InfoTip({
       <span id={descId} className="sr-only">
         {tip}
       </span>
-      {open &&
-        createPortal(
+      {open && (
+        <LayerPortal>
           <span
             ref={bubble}
             data-infotip-bubble=""
@@ -191,9 +191,9 @@ export function InfoTip({
             className="pointer-events-auto fixed z-[60] w-max max-w-xs animate-fade-in whitespace-normal rounded-md bg-brand-navy px-2.5 py-1.5 text-left text-xs font-medium text-on-primary shadow-md motion-reduce:animate-none dark:bg-surface-subtle dark:text-text dark:ring-1 dark:ring-border"
           >
             {tip}
-          </span>,
-          document.body,
-        )}
+          </span>
+        </LayerPortal>
+      )}
     </>
   );
 }

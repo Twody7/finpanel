@@ -1,6 +1,7 @@
 import { createRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { registerModalSlot } from "./modalLayer";
 import { Tooltip } from "./Tooltip";
 
 test("keyboard focus shows the tooltip at once and Esc dismisses it", async () => {
@@ -166,4 +167,40 @@ test("an open tip follows its element when the page scrolls", async () => {
   fireEvent.scroll(window);
   expect(tip).toHaveStyle({ top: "72px" });
   rect.mockRestore();
+});
+
+describe("inside an open modal", () => {
+  // A modal <dialog> sits in the browser's top layer: a tip left at the end of the page would
+  // be under it, so it goes in the innermost open modal's slot.
+  test("the tip renders in the modal's slot, and at the end of the page with none", async () => {
+    const user = userEvent.setup();
+    const tip = () =>
+      screen.getByText("Edit Hillside flat", { selector: "span" });
+    const { unmount } = render(
+      <Tooltip label="Edit Hillside flat">
+        <button type="button">edit</button>
+      </Tooltip>,
+    );
+    await user.hover(screen.getByRole("button", { name: "edit" }));
+    await screen.findByText("Edit Hillside flat", { selector: "span" });
+    expect(tip().parentElement).toBe(document.body);
+    unmount();
+
+    const slot = document.createElement("div");
+    document.body.append(slot);
+    const release = registerModalSlot(slot);
+    try {
+      render(
+        <Tooltip label="Edit Hillside flat">
+          <button type="button">edit</button>
+        </Tooltip>,
+      );
+      await user.hover(screen.getByRole("button", { name: "edit" }));
+      await screen.findByText("Edit Hillside flat", { selector: "span" });
+      expect(tip().parentElement).toBe(slot);
+    } finally {
+      release();
+      slot.remove();
+    }
+  });
 });

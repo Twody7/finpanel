@@ -394,9 +394,6 @@ describe("an item's view", () => {
     server.use(
       http.get("/api/v1/networth/items", () => HttpResponse.json(listed)),
     );
-    server.use(
-      http.get("/api/v1/networth/items", () => HttpResponse.json(listed)),
-    );
     const user = renderCard({ queryClient });
     const c = await card();
     await user.click(
