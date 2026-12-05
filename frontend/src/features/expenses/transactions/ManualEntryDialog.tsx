@@ -8,7 +8,7 @@ import {
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
-import { X } from "lucide-react";
+import { Delete } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { IconButton } from "@/shared/ui/IconButton";
 import { FieldError } from "@/shared/ui/field";
@@ -402,7 +402,7 @@ function EntryForm({
             <IconButton
               variant="secondary"
               label={t("trackers.manual.clearDate")}
-              icon={<X aria-hidden="true" className="h-4 w-4" />}
+              icon={<Delete aria-hidden="true" className="h-4 w-4" />}
               disabled={empty}
               onClick={clearDate}
             />
