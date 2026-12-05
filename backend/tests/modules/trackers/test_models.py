@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.categories.models import Category
 from finpanel.modules.household.models import Household
 from finpanel.modules.trackers.models import Tracker
+from tests.modules.expenses.conftest import add_tx, bank_account, committed
 
 
 async def _tracker(household: Household, db: AsyncSession, **over: object) -> Tracker:
@@ -79,3 +83,17 @@ async def test_tracker_names_unique_per_household(household: Household, db: Asyn
     with pytest.raises(IntegrityError):
         await _tracker(household, db, name="pottery STALL")
     await db.rollback()
+
+
+async def test_date_known_only_on_manual_rows(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        acct = await bank_account(household, s, name="Everyday", uid="u-dk")
+        fresh = await add_tx(s, acct, "-5.00", date(2026, 3, 1))
+        assert fresh.date_known is True
+        manual = await add_tx(s, acct, "-6.00", date(2026, 3, 1), source="manual", date_known=False)
+        assert manual.date_known is False
+        with pytest.raises(IntegrityError):
+            await add_tx(s, acct, "-7.00", date(2026, 3, 1), source="bank", date_known=False)
+        await s.rollback()

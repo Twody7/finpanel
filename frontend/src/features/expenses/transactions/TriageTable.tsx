@@ -81,6 +81,8 @@ export type TrackerScope = {
   /** "all" or a counts-in year. */
   period: "all" | number;
   kind: "in" | "out" | "both";
+  /** Followed by its total: Add transaction may leave the date empty. */
+  followBy: "time" | "total";
   ownAccountIds: string[];
   /** Switches the page to another year (an entry added there: its toast's Show). */
   onShowYear: (year: number) => void;
@@ -122,6 +124,9 @@ function rowOutcome(row: Txn): Outcome | null {
 }
 
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
+
+/** The tracker page's Category filter value for its own accounts' entries with no category. */
+const NO_CATEGORY = "none";
 
 /** A stable empty list: a tracker's page starts with no accounts seen. */
 const NO_ACCOUNTS: { id: string; display_name: string }[] = [];
@@ -264,13 +269,25 @@ export function TriageTable({
     [categories, trackerId],
   );
   const ownAccountIds = tracker?.ownAccountIds;
+  // A dateless entry from a shared account is here through one of the tracker's categories
+  // and can only stay in one (UX §3.1): no household category, transfer, exclusion or No
+  // category.
+  const trackerName = tracker?.name;
+  const trackerOnly = useCallback(
+    (row: Txn) =>
+      trackerId && !row.date_known && !ownAccountIds?.includes(row.account_id)
+        ? t("trackers.entries.datelessPicker", { name: trackerName })
+        : undefined,
+    [trackerId, trackerName, ownAccountIds, t],
+  );
   // An entry on a tracker's own account takes that tracker's categories and nothing of the
   // household's (the API refuses anything else); any other entry, the household's and every
-  // tracker's (a tracker's page: this one's).
+  // tracker's (a tracker's page: this one's). On a tracker's page a dateless entry, from any
+  // account, takes the tracker's alone.
   const pickFrom = useCallback(
     (row: Txn) => {
       if (trackerId)
-        return ownAccountIds?.includes(row.account_id)
+        return ownAccountIds?.includes(row.account_id) || !row.date_known
           ? scopeCategories
           : categories;
       const own = trackerList.find((tr) =>
@@ -281,6 +298,18 @@ export function TriageTable({
         : categories;
     },
     [trackerId, ownAccountIds, scopeCategories, categories, trackerList],
+  );
+  const rowOptions = useCallback(
+    (row: Txn) =>
+      optionsForRow({
+        row,
+        categories: pickFrom(row),
+        trackers: trackerList,
+        locale,
+        t,
+        categoriesOnly: !!trackerOnly(row),
+      }),
+    [pickFrom, trackerList, locale, t, trackerOnly],
   );
   const [categoryId, setCategoryId] = useState(category);
   // A link or Back to another category is a new filter; the person's own pick comes back
@@ -357,7 +386,9 @@ export function TriageTable({
     ? {
         trackerId: tracker.id,
         period: String(tracker.period),
-        categoryId,
+        // "none": the own accounts' entries with no category.
+        categoryId: categoryId === NO_CATEGORY ? undefined : categoryId,
+        noCategory: categoryId === NO_CATEGORY || undefined,
         accountId,
         q,
         cursor,
@@ -461,16 +492,10 @@ export function TriageTable({
   const focusAfterMonth = useRef(false);
 
   const active: Txn | undefined = rows[grid.row];
-  const options = useMemo(() => {
-    if (!active) return [];
-    return optionsForRow({
-      row: active,
-      categories: pickFrom(active),
-      trackers: trackerList,
-      locale,
-      t,
-    });
-  }, [active, pickFrom, trackerList, locale, t]);
+  const options = useMemo(
+    () => (active ? rowOptions(active) : []),
+    [active, rowOptions],
+  );
   const filtered = useMemo(
     () => filterOptions(options, grid.query),
     [options, grid.query],
@@ -623,6 +648,12 @@ export function TriageTable({
     target = active,
   ) {
     if (!target) return;
+    // No category takes this row's outcome away, as ⌫ does: the same call, toast and Undo.
+    if (option.kind === "none") {
+      setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+      void actions.clear(target).catch(fail);
+      return;
+    }
     const picked = target === active ? selectedBooked() : [];
     const targets = picked.length ? picked : [target];
     const outcome = outcomeOf(option);
@@ -671,9 +702,15 @@ export function TriageTable({
         if (option) void pick(option, command.remember);
         return;
       }
-      case "clear":
-        if (active) void actions.clear(active).catch(fail);
+      case "clear": {
+        if (!active) return;
+        // A dateless entry from a shared account must keep a tracker's category (its picker
+        // has no No category either): say why instead of asking for the server's refusal.
+        const kept = trackerOnly(active);
+        if (kept) setAnnouncement(kept);
+        else void actions.clear(active).catch(fail);
         return;
+      }
       case "undo":
         actions.undo();
         return;
@@ -785,6 +822,12 @@ export function TriageTable({
       }}
       options={[
         { value: "", label: t("expenses.table.filters.allCategories") },
+        // A tracker with accounts of its own: the entries on them with no category (a
+        // link may carry it after the last account left, so it stays while chosen).
+        ...(tracker &&
+        (tracker.ownAccountIds.length > 0 || categoryId === NO_CATEGORY)
+          ? [{ value: NO_CATEGORY, label: t("trackers.entries.noCategory") }]
+          : []),
         ...categoryChoices.options,
       ]}
       groups={categoryChoices.groups}
@@ -1086,6 +1129,7 @@ export function TriageTable({
     id: tracker.id,
     name: tracker.name,
     kind: tracker.kind,
+    followBy: tracker.followBy,
     ownAccountIds: tracker.ownAccountIds,
     categories: scopeCategories,
     year: tracker.period === "all" ? undefined : tracker.period,
@@ -1165,7 +1209,11 @@ export function TriageTable({
             tracker
               ? (entry) => {
                   const year = Number(entry.counts_in_month.slice(0, 4));
-                  if (tracker.period === "all" || year === tracker.period)
+                  // One with no date is listed under All time only, in its No date group.
+                  if (
+                    tracker.period === "all" ||
+                    (entry.date_known && year === tracker.period)
+                  )
                     setAddedEntry(entry.id);
                 }
               : undefined
@@ -1272,6 +1320,8 @@ export function TriageTable({
             markDone={view === "triage"}
             recede={tracker ? "excluded-only" : "sorted"}
             noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
+            trackerOnly={tracker ? trackerOnly : undefined}
+            hasPreviousPage={!!data?.prev_cursor}
             categories={categories}
             categoriesFor={pickFrom}
             trackers={rowTrackers}
@@ -1324,6 +1374,65 @@ export function TriageTable({
     );
   }
 
+  // Dateless rows come last (the server's order); a header sets them apart once dated rows
+  // came before them, on this page or an earlier one. A list of them alone needs none.
+  const split = rows.findIndex((r) => !r.date_known);
+  const grouped = split > 0 || (split === 0 && !!data?.prev_cursor);
+  const renderRow = (r: Txn, i: number) => (
+    <TriageRow
+      key={r.id}
+      ref={(el) => {
+        focusRefs.current[i] = el;
+      }}
+      row={r}
+      active={i === grid.row}
+      focused={focused}
+      keysHint={keysHint(r)}
+      selected={grid.selected.has(r.id)}
+      done={view === "triage" && r.classification !== null}
+      recede={tracker ? "excluded-only" : "sorted"}
+      noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
+      trackerOnly={trackerOnly(r)}
+      showAccount={accounts.length > 1}
+      categories={categories}
+      trackers={rowTrackers}
+      options={i === grid.row ? filtered : []}
+      open={i === grid.row && grid.open}
+      query={grid.query}
+      activeOption={Math.min(grid.option, Math.max(filtered.length - 1, 0))}
+      onActivate={() => setGrid((g) => (g.row === i ? g : { ...g, row: i }))}
+      onRowClick={() => focusRefs.current[i]?.focus()}
+      onToggleSelect={() =>
+        setGrid((g) => {
+          const selected = new Set(g.selected);
+          if (selected.has(r.id)) selected.delete(r.id);
+          else selected.add(r.id);
+          return { ...g, selected, anchor: i };
+        })
+      }
+      onTogglePicker={() =>
+        setGrid((g) => ({
+          ...g,
+          row: i,
+          open: !(g.open && g.row === i),
+          query: "",
+          option: landing(rowOptions(r), ""),
+        }))
+      }
+      onPick={(o) => void pick(o)}
+      menuOpen={menuRow === r.id}
+      onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
+      onClear={() => void actions.clear(r).catch(fail)}
+      onEditRule={() => editRuleOf(r)}
+      onRemember={() => rememberFromMenu(r)}
+      onLinkBill={linkable(r) ? () => setLinkRow(r) : undefined}
+      onCountIn={() => setMonthRow(r)}
+      onSearch={setSearchRow}
+      onEditEntry={() => setEditingEntry(r)}
+      onDeleteEntry={() => removeEntry(r)}
+      onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
+    />
+  );
   const bulk = grid.selected.size > 0;
   // Last on the views' row on two rows, last of all on one; the bulk bar stands in for it.
   const addEntry = !bulk && !ruleMode && (
@@ -1506,78 +1615,29 @@ export function TriageTable({
               </th>
             </tr>
           </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <TriageRow
-                key={r.id}
-                ref={(el) => {
-                  focusRefs.current[i] = el;
-                }}
-                row={r}
-                active={i === grid.row}
-                focused={focused}
-                keysHint={keysHint(r)}
-                selected={grid.selected.has(r.id)}
-                done={view === "triage" && r.classification !== null}
-                recede={tracker ? "excluded-only" : "sorted"}
-                noneLabel={
-                  tracker ? t("trackers.entries.noCategory") : undefined
-                }
-                showAccount={accounts.length > 1}
-                categories={categories}
-                trackers={rowTrackers}
-                options={i === grid.row ? filtered : []}
-                open={i === grid.row && grid.open}
-                query={grid.query}
-                activeOption={Math.min(
-                  grid.option,
-                  Math.max(filtered.length - 1, 0),
-                )}
-                onActivate={() =>
-                  setGrid((g) => (g.row === i ? g : { ...g, row: i }))
-                }
-                onRowClick={() => focusRefs.current[i]?.focus()}
-                onToggleSelect={() =>
-                  setGrid((g) => {
-                    const selected = new Set(g.selected);
-                    if (selected.has(r.id)) selected.delete(r.id);
-                    else selected.add(r.id);
-                    return { ...g, selected, anchor: i };
-                  })
-                }
-                onTogglePicker={() =>
-                  setGrid((g) => ({
-                    ...g,
-                    row: i,
-                    open: !(g.open && g.row === i),
-                    query: "",
-                    option: landing(
-                      optionsForRow({
-                        row: r,
-                        categories: pickFrom(r),
-                        trackers: trackerList,
-                        locale,
-                        t,
-                      }),
-                      "",
-                    ),
-                  }))
-                }
-                onPick={(o) => void pick(o)}
-                menuOpen={menuRow === r.id}
-                onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
-                onClear={() => void actions.clear(r).catch(fail)}
-                onEditRule={() => editRuleOf(r)}
-                onRemember={() => rememberFromMenu(r)}
-                onLinkBill={linkable(r) ? () => setLinkRow(r) : undefined}
-                onCountIn={() => setMonthRow(r)}
-                onSearch={setSearchRow}
-                onEditEntry={() => setEditingEntry(r)}
-                onDeleteEntry={() => removeEntry(r)}
-                onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
-              />
-            ))}
-          </tbody>
+          {!grouped ? (
+            <tbody>{rows.map(renderRow)}</tbody>
+          ) : (
+            <>
+              {split > 0 && (
+                <tbody>{rows.slice(0, split).map(renderRow)}</tbody>
+              )}
+              {/* After every dated row, in both orders (the server's): a group of their
+                  own, under a header that is no grid row for the keys (UX §3.2). */}
+              <tbody>
+                <tr className="border-t border-border">
+                  <th
+                    scope="rowgroup"
+                    colSpan={8}
+                    className="h-10 bg-surface-subtle px-4 text-left text-xs font-medium text-text-muted"
+                  >
+                    {t("trackers.entries.noDate")}
+                  </th>
+                </tr>
+                {rows.slice(split).map((r, i) => renderRow(r, split + i))}
+              </tbody>
+            </>
+          )}
         </table>
       )}
       {list.isPending && (

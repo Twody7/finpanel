@@ -6,8 +6,8 @@ import { trackerGroups } from "@/features/trackers/grouping";
 import type { Tracker } from "@/features/trackers/api";
 import type { Outcome, Txn } from "../api";
 
-/** `current`: the row already has this outcome, so picking it again changes nothing. */
-export type PickerOption = { current?: boolean } & (
+/** An option that gives the row an outcome. */
+export type OutcomeOption = { current?: boolean } & (
   | { kind: "possible_transfer"; key: string; peerId: string; label: string }
   | {
       kind: "category";
@@ -29,6 +29,15 @@ export type PickerOption = { current?: boolean } & (
   | { kind: "excluded"; key: "excluded"; label: string }
 );
 
+/**
+ * `current`: the row already has this outcome, so picking it again changes nothing.
+ * `none` (No category) takes the row's outcome away: it is offered first, and only to a row
+ * that has one.
+ */
+export type PickerOption =
+  | OutcomeOption
+  | { kind: "none"; key: "none"; label: string; current?: undefined };
+
 type Input = {
   categories: Category[];
   /** Every tracker, for naming and grouping their categories; archived ones are not offered. */
@@ -37,6 +46,8 @@ type Input = {
   shortlist: string[];
   possibleTransfer: { id: string; label: string } | null;
   labels: { transfer: string; exclude: string };
+  /** Categories only: no possible transfer, Internal transfer or Exclude. */
+  categoriesOnly?: boolean;
 };
 
 /**
@@ -46,7 +57,7 @@ type Input = {
  * tracker's categories as a group (in the tracker's order; within it, those fitting the
  * direction first, each side in its own order).
  */
-export function buildOptions(i: Input): PickerOption[] {
+export function buildOptions(i: Input): OutcomeOption[] {
   const groups = trackerGroups(i.categories, i.trackers ?? []);
   const trackerOf = new Map(
     groups.flatMap((g) => g.categories.map((c) => [c.id, g.tracker] as const)),
@@ -71,7 +82,7 @@ export function buildOptions(i: Input): PickerOption[] {
   const cat = (
     c: Category,
     group: "shortlist" | "match" | "other" | "tracker",
-  ): PickerOption => {
+  ): OutcomeOption => {
     const a = against(c);
     const tr = trackerOf.get(c.id);
     return {
@@ -85,17 +96,7 @@ export function buildOptions(i: Input): PickerOption[] {
       ...(a ? { against: a } : {}),
     };
   };
-  return [
-    ...(i.possibleTransfer
-      ? [
-          {
-            kind: "possible_transfer" as const,
-            key: `p:${i.possibleTransfer.id}`,
-            peerId: i.possibleTransfer.id,
-            label: i.possibleTransfer.label,
-          },
-        ]
-      : []),
+  const categoryOptions: OutcomeOption[] = [
     ...short.map((c) => cat(c, "shortlist")),
     ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
     ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
@@ -108,6 +109,20 @@ export function buildOptions(i: Input): PickerOption[] {
         ...left.filter((c) => c.kind !== wanted),
       ].map((c) => cat(c, "tracker"));
     }),
+  ];
+  if (i.categoriesOnly) return categoryOptions;
+  return [
+    ...(i.possibleTransfer
+      ? [
+          {
+            kind: "possible_transfer" as const,
+            key: `p:${i.possibleTransfer.id}`,
+            peerId: i.possibleTransfer.id,
+            label: i.possibleTransfer.label,
+          },
+        ]
+      : []),
+    ...categoryOptions,
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];
@@ -125,6 +140,8 @@ export function filterOptions(
   const prefix: PickerOption[] = [];
   const contains: PickerOption[] = [];
   for (const o of options) {
+    // Not a category: a filter is looking for one.
+    if (o.kind === "none") continue;
     const label = fold(o.label);
     if (label.startsWith(q)) prefix.push(o);
     // A category also answers to its tracker's name.
@@ -151,7 +168,7 @@ export function filterOptions(
   });
 }
 
-export function outcomeOf(o: PickerOption): Outcome {
+export function outcomeOf(o: OutcomeOption): Outcome {
   switch (o.kind) {
     case "category":
       return { kind: "category", category_id: o.categoryId };
@@ -170,10 +187,12 @@ type RowOptionsInput = {
   trackers?: Tracker[];
   locale: string;
   t: TFunction;
+  /** Categories only (a dateless entry from a shared account on a tracker's page). */
+  categoriesOnly?: boolean;
 };
 
 /** Whether `o` is the outcome `row` already has. */
-function isCurrent(o: PickerOption, row: Txn): boolean {
+function isCurrent(o: OutcomeOption, row: Txn): boolean {
   switch (o.kind) {
     case "category":
       return (
@@ -188,16 +207,20 @@ function isCurrent(o: PickerOption, row: Txn): boolean {
   }
 }
 
-/** Where a freshly opened (or refiltered) list lands: its first option the row does not have. */
+/**
+ * Where a freshly opened (or refiltered) list lands: its first outcome the row does not have,
+ * never No category (↵ on arrival must not take the outcome away).
+ */
 export const landingOption = (options: PickerOption[]) =>
   Math.max(
-    options.findIndex((o) => !o.current),
+    options.findIndex((o) => !o.current && o.kind !== "none"),
     0,
   );
 
 /**
  * The options for one row, with the possible-transfer peer labelled in the household's format
- * and the row's current outcome marked.
+ * and the row's current outcome marked; No category first when the row has an outcome to take
+ * away (never when it must keep a category: `categoriesOnly`).
  */
 export function optionsForRow({
   row,
@@ -205,7 +228,8 @@ export function optionsForRow({
   trackers,
   locale,
   t,
-}: RowOptionsInput) {
+  categoriesOnly,
+}: RowOptionsInput): PickerOption[] {
   const peer = row.possible_transfer;
   const options = buildOptions({
     categories,
@@ -227,6 +251,19 @@ export function optionsForRow({
       transfer: t("expenses.picker.transfer"),
       exclude: t("expenses.picker.exclude"),
     },
+    categoriesOnly,
   });
-  return options.map((o) => (isCurrent(o, row) ? { ...o, current: true } : o));
+  const marked: PickerOption[] = options.map((o) =>
+    isCurrent(o, row) ? { ...o, current: true } : o,
+  );
+  return row.classification !== null && !categoriesOnly
+    ? [
+        {
+          kind: "none",
+          key: "none",
+          label: t("expenses.picker.noCategory"),
+        },
+        ...marked,
+      ]
+    : marked;
 }

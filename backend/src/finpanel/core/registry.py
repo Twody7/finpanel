@@ -538,6 +538,8 @@ class TrackerFacts:
     kinds: Mapping[uuid.UUID, str]  # tracker -> "in" | "out" | "both"
     # household category -> the tracker sides counting under it (archived trackers too)
     counted_in: Mapping[uuid.UUID, tuple[CountedIn, ...]] = field(default_factory=dict)
+    # trackers followed by their total rather than over time (archived too)
+    totals: frozenset[uuid.UUID] = field(default_factory=frozenset)
 
     def allows(self, category_id: uuid.UUID, account_id: uuid.UUID) -> bool:
         """A category may sit on an account when their trackers match (None is the household's);
@@ -546,6 +548,14 @@ class TrackerFacts:
         if account is None:
             return True
         return self.category_tracker.get(category_id) == account
+
+    def tracker_of(self, account_id: uuid.UUID, category_id: uuid.UUID | None) -> uuid.UUID | None:
+        """The tracker an entry belongs to: its own account's, else its category's, else None
+        (the household's)."""
+        own = self.account_tracker.get(account_id)
+        if own is not None:
+            return own
+        return None if category_id is None else self.category_tracker.get(category_id)
 
     @property
     def empty(self) -> bool:

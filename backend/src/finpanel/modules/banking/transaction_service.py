@@ -7,9 +7,10 @@ which reaches this table only through these functions.
 Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
 month stats, sorted counts, rule usage, a bill's link candidates) sees `in_expenses`: the
 accounts shown in Expenses (`account.in_expenses`) plus what a tracker's counted side adds
-(`TrackerFacts`, fetched once per call). Everything else here (lookups by id, rule candidates
-and previews, transfer candidates, the plan's outgoing rows and rule totals, import month
-counts, deletes) sees every account.
+(`TrackerFacts`, fetched once per call). An entry whose day nobody knows (`date_known`
+false: a manual entry that is some tracker's) is never in that scope.
+Everything else here (lookups by id, rule candidates and previews, transfer candidates, the
+plan's outgoing rows and rule totals, import month counts, deletes) sees every account.
 """
 
 from __future__ import annotations
@@ -17,8 +18,8 @@ from __future__ import annotations
 import typing
 import uuid
 from calendar import monthrange
-from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -91,12 +92,17 @@ class TxFilter:
     # refuses it with `month`, `year`, `view` and `rule_id`.
     tracker_id: uuid.UUID | None = None
     reporting_year: int | None = None
+    # A tracker's list only: its own accounts' entries with no outcome (what its figures'
+    # "No category" lines sum, plus the pending ones).
+    no_category: bool = False
 
 
 @dataclass(frozen=True)
 class Position:
     effective_date: date
     id: uuid.UUID
+    # False for an entry without a date: a tracker's list puts those after every dated one.
+    dated: bool = True
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,7 @@ class TxRow:
     counts_in_source: str | None
     counterparty_iban: str | None = None
     source: str = "bank"
+    date_known: bool = True
 
     @property
     def reporting_month(self) -> date:
@@ -128,7 +135,7 @@ class TxRow:
 
     @property
     def position(self) -> Position:
-        return Position(self.effective_date, self.id)
+        return Position(self.effective_date, self.id, self.date_known)
 
 
 @dataclass(frozen=True)
@@ -163,6 +170,7 @@ def _row(t: BankTransaction, account_name: str) -> TxRow:
         counts_in_source=t.counts_in_source,
         counterparty_iban=t.counterparty_iban,
         source=t.source,
+        date_known=t.date_known,
     )
 
 
@@ -214,7 +222,7 @@ def _own_sides(
     ]
     if not sides:
         return None
-    return and_(_UNSORTED, or_(*sides))
+    return and_(_UNSORTED, T.date_known.is_(True), or_(*sides))
 
 
 def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[bool]:
@@ -223,7 +231,8 @@ def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[b
     The accounts shown in Expenses, plus every entry in a tracker category whose side counts
     in Expenses (`facts.rollup`) whatever its account, plus the uncategorised booked entries
     on a tracker's own accounts whose side counts. So a counted category's total and its
-    filtered list are the same set. Without trackers it is exactly `shown_in_expenses`.
+    filtered list are the same set. An entry without a known date is never in it. Without
+    trackers it is exactly `shown_in_expenses` (dateless entries exist only while one does).
     """
     shown = shown_in_expenses(household_id)
     if facts.empty:
@@ -234,7 +243,7 @@ def in_expenses(household_id: uuid.UUID, facts: TrackerFacts) -> ColumnElement[b
     own = _own_sides(facts, lambda _target: True)
     if own is not None:
         terms.append(own)
-    return or_(*terms) if len(terms) > 1 else shown
+    return and_(T.date_known.is_(True), or_(*terms) if len(terms) > 1 else shown)
 
 
 def expenses_unsorted(facts: TrackerFacts) -> ColumnElement[bool]:
@@ -357,9 +366,17 @@ def _conditions(f: TxFilter, facts: TrackerFacts) -> list[ColumnElement[bool]]:
     if f.tracker_id is not None:
         tc = [T.household_id == f.household_id, tracker_scope(f.tracker_id, facts)]
         if f.reporting_year is not None:
-            tc.append(_reporting_year(f.reporting_year))
+            # A year lists dated entries only: one without a date has no counts-in month.
+            tc.extend([_reporting_year(f.reporting_year), T.date_known.is_(True)])
         if f.category_id is not None:
             tc.append(T.category_id == f.category_id)
+        if f.no_category:
+            own_accounts = sorted(a for a, t in facts.account_tracker.items() if t == f.tracker_id)
+            tc.append(
+                and_(T.account_id.in_(own_accounts), T.classification.is_(None))
+                if own_accounts
+                else false()
+            )
         if f.account_id is not None:
             tc.append(T.account_id == f.account_id)
         if f.q and f.q.strip():
@@ -431,8 +448,20 @@ async def list_transactions(
     starts after a row, not after a count of rows that may since have left the filter.
     `older_than` / `newer_than` are positions in time, whichever way the list runs: newest
     first, the next page is older than the last row; oldest first, it is newer.
+
+    A tracker's list puts its entries without a date after every dated one in both orders
+    (`_tracker_page`); Expenses never holds one, and keeps the plain (effective_date, id) key.
     """
     conds = _conditions(f, await tracker_facts.get(session, f.household_id))
+    if f.tracker_id is not None:
+        return await _tracker_page(
+            session,
+            conds,
+            oldest_first=oldest_first,
+            older_than=older_than,
+            newer_than=newer_than,
+            limit=limit,
+        )
     q = _select().where(*conds)
     asc = (T.effective_date.asc(), T.id.asc())
     desc = (T.effective_date.desc(), T.id.desc())
@@ -455,6 +484,66 @@ async def list_transactions(
     first = (rows[0].position.effective_date, rows[0].position.id)
     before = _KEY < first if oldest_first else _KEY > first
     start = await _count(session, [*conds, before])
+    return TxPage(rows, total, start, start > 0, start + len(rows) < total)
+
+
+def _after(pos: Position, *, oldest_first: bool) -> ColumnElement[bool]:
+    """Rows after `pos` in a tracker list's order: dated rows by (effective_date, id), newest
+    or oldest first, then the rows without a date in that same order."""
+    key = (pos.effective_date, pos.id)
+    same = _KEY > key if oldest_first else _KEY < key
+    if pos.dated:
+        return or_(T.date_known.is_(False), and_(T.date_known.is_(True), same))
+    return and_(T.date_known.is_(False), same)
+
+
+def _before(pos: Position, *, oldest_first: bool) -> ColumnElement[bool]:
+    """Rows before `pos` in a tracker list's order (the mirror of `_after`)."""
+    key = (pos.effective_date, pos.id)
+    same = _KEY < key if oldest_first else _KEY > key
+    if pos.dated:
+        return and_(T.date_known.is_(True), same)
+    return or_(T.date_known.is_(True), and_(T.date_known.is_(False), same))
+
+
+async def _tracker_page(
+    session: AsyncSession,
+    conds: Sequence[ColumnElement[bool]],
+    *,
+    oldest_first: bool,
+    older_than: Position | None,
+    newer_than: Position | None,
+    limit: int,
+) -> TxPage:
+    """`list_transactions` for a tracker's list, keyed on (dated, effective_date, id): dated
+    entries first in both orders, then those without a date (by their stored day, in the
+    list's direction). A cursor's "older"/"newer" is read as after/before in that order."""
+    asc = (T.effective_date.asc(), T.id.asc())
+    desc = (T.effective_date.desc(), T.id.desc())
+    # The list's order, and its mirror for a page read backwards from a cursor.
+    forward = (T.date_known.desc(), *(asc if oldest_first else desc))
+    backward = (T.date_known.asc(), *(desc if oldest_first else asc))
+    q = _select().where(*conds)
+    # Newest first, the next page is older; oldest first, it is newer.
+    after = older_than if not oldest_first else newer_than
+    before = newer_than if not oldest_first else older_than
+    if after is not None:
+        q = q.where(_after(after, oldest_first=oldest_first)).order_by(*forward)
+        reverse = False
+    elif before is not None:
+        q = q.where(_before(before, oldest_first=oldest_first)).order_by(*backward)
+        reverse = True
+    else:
+        q = q.order_by(*forward)
+        reverse = False
+    result = list((await session.execute(q.limit(limit))).all())
+    if reverse:
+        result.reverse()
+    rows = [_row(t, name) for t, name in result]
+    total = await _count(session, conds)
+    if not rows:
+        return TxPage([], total, 0, False, False)
+    start = await _count(session, [*conds, _before(rows[0].position, oldest_first=oldest_first)])
     return TxPage(rows, total, start, start > 0, start + len(rows) < total)
 
 
@@ -509,6 +598,7 @@ async def booked_rows(
         session,
         T.household_id == household_id,
         T.status == "booked",
+        T.date_known.is_(True),
         T.effective_date >= date_from,
         T.effective_date <= date_to,
     )
@@ -581,7 +671,7 @@ async def outgoing_rows(
     date_to: date,
     currency: str,
 ) -> list[TxRow]:
-    """Booked money out of some accounts between two dates (inclusive)."""
+    """Booked money out of some accounts between two dates (inclusive); a dateless entry never."""
     if not account_ids:
         return []
     return await _rows(
@@ -590,6 +680,7 @@ async def outgoing_rows(
         T.status == "booked",
         T.amount < 0,
         T.currency == currency,
+        T.date_known.is_(True),
         T.account_id.in_(list(account_ids)),
         T.effective_date >= date_from,
         T.effective_date <= date_to,
@@ -642,13 +733,19 @@ async def release_plan_transfers(
 async def transfer_candidates(
     session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
 ) -> list[TxRow]:
-    """Booked rows that could be the other side of `row` moving between own accounts."""
+    """Booked rows that could be the other side of `row` moving between own accounts.
+
+    A dateless entry neither has candidates nor is one.
+    """
+    if not row.date_known:
+        return []
     distance: Any = func.abs(T.effective_date - row.effective_date)
     stmt = (
         _select()
         .where(
             T.household_id == household_id,
             T.status == "booked",
+            T.date_known.is_(True),
             T.id != row.id,
             T.account_id != row.account_id,
             T.currency == row.currency,
@@ -845,6 +942,45 @@ async def foreign_categorised_ids(
     return [id_ for id_, cid in rows.all() if cid is not None and not allowed(cid)]
 
 
+async def count_dateless_untracked(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    category_ids: Collection[uuid.UUID],
+) -> int:
+    """How many of the account's entries without a date are in none of `category_ids` (no
+    category counts as none): freed from their tracker, they would belong to no tracker."""
+    elsewhere: ColumnElement[bool] = T.category_id.is_(None)
+    if category_ids:
+        elsewhere = or_(elsewhere, T.category_id.not_in(list(category_ids)))
+    return int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(T)
+                .where(
+                    T.household_id == household_id,
+                    T.account_id == account_id,
+                    T.date_known.is_(False),
+                    elsewhere,
+                )
+            )
+        ).scalar_one()
+    )
+
+
+async def dateless_counts(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[tuple[uuid.UUID, uuid.UUID | None, int]]:
+    """The household's entries without a date, counted per (account, category)."""
+    rows = await session.execute(
+        select(T.account_id, T.category_id, func.count())
+        .where(T.household_id == household_id, T.date_known.is_(False))
+        .group_by(T.account_id, T.category_id)
+    )
+    return [(a, c, int(n)) for a, c, n in rows.all()]
+
+
 async def count_category(
     session: AsyncSession, household_id: uuid.UUID, category_id: uuid.UUID
 ) -> int:
@@ -890,8 +1026,9 @@ async def clear_outcome(
 
 
 def _open_to_pairing(t: BankTransaction) -> bool:
-    return t.classification is None or (
-        t.classification == "transfer" and t.transfer_peer_id is None
+    """Unsorted, or a transfer with no peer; a dateless entry is never open to pairing."""
+    return t.date_known and (
+        t.classification is None or (t.classification == "transfer" and t.transfer_peer_id is None)
     )
 
 
@@ -970,6 +1107,8 @@ async def restore(
             else None
         )
         t.triaged_at = moment if s.classification is not None else None
+        if not t.date_known:
+            continue  # no month to count in: a snapshot's month never lands on it
         month_rule_ok = s.counts_in_source != "rule" or rule_ok
         t.counts_in_month = s.counts_in_month
         t.counts_in_source = (
@@ -1028,7 +1167,8 @@ async def write_rule_months(
     rows = {t.id: t for t in await _load(session, household_id, [i for i, _ in months])}
     for tx_id, month in months:
         t = rows[tx_id]
-        if t.counts_in_source == "manual" or t.triage_source != "rule":
+        # An entry without a date has no month to count in.
+        if t.counts_in_source == "manual" or t.triage_source != "rule" or not t.date_known:
             continue
         t.counts_in_month = month
         t.counts_in_source = "rule" if month is not None else None
@@ -1071,9 +1211,11 @@ async def adopt_into_rule(
 
 @dataclass(frozen=True)
 class ManualFields:
-    """What a person typed for an entry they added by hand."""
+    """What a person typed for an entry they added by hand. `effective_date` None: no date (a
+    Total-so-far tracker's entry); the row then stores a day of its own (see `create_manual`,
+    `update_manual`) with `date_known` false."""
 
-    effective_date: date
+    effective_date: date | None
     amount: Decimal
     description: str
 
@@ -1085,6 +1227,8 @@ class ManualRecord:
     id: uuid.UUID
     account_id: uuid.UUID
     fields: ManualFields
+    # The row's effective_date: its date, or the day stored for an entry without one.
+    stored_day: date
 
 
 class NotManual(Conflict):
@@ -1111,8 +1255,12 @@ async def create_manual(
     *,
     entry_id: uuid.UUID | None = None,
     now: datetime | None = None,
+    undated_day: date | None = None,
 ) -> uuid.UUID:
     """Store an entry a person added by hand: booked on its date, in the account's currency.
+
+    An entry without a date (`fields.effective_date` None) is stored on `undated_day` (the day
+    it was added, or the day it had before a delete) with `date_known` false.
 
     Its dedupe key is its own, never a bank's identifier or digest, and `source = 'manual'`
     keeps every sync from refreshing, matching or sweeping it. `entry_id` puts a deleted entry
@@ -1135,6 +1283,9 @@ async def create_manual(
         raise Conflict("A crypto wallet has no entries: record its coins on Investments")
     if entry_id is not None and await session.get(T, entry_id) is not None:
         raise Conflict("This entry is already back")
+    day = fields.effective_date if fields.effective_date is not None else undated_day
+    if day is None:
+        raise ValueError("An entry without a date needs the day it is stored on")
     extra: dict[str, Any] = {"id": entry_id} if entry_id is not None else {}
     row = BankTransaction(
         household_id=household_id,
@@ -1143,8 +1294,9 @@ async def create_manual(
         amount=fields.amount,
         currency=account.currency,
         status="booked",
-        booking_date=fields.effective_date,
-        effective_date=fields.effective_date,
+        booking_date=day,
+        effective_date=day,
+        date_known=fields.effective_date is not None,
         counterparty_name=fields.description,
         raw={},
         last_seen_at=now or datetime.now(UTC),
@@ -1171,12 +1323,18 @@ async def update_manual(
     stays, and so does their month unless the new date is more than MAX_MONTH_SHIFT months
     from it (the bound a person's month is set within): the entry then counts in its booked
     month again, and the snapshot holds the month for undo.
+
+    Taking the date away (`fields.effective_date` None) keeps the row on the day it was added
+    (`created_at`'s date; an entry already without one keeps its stored day) and drops its month,
+    which the snapshot holds. `before.effective_date` is None for an entry that had no date.
     """
     rows, locked = await _lock(session, household_id, [tx_id])
     t = rows[0]
     if t.source != "manual":
         raise NotManual()
-    before = ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+    before = ManualFields(
+        t.effective_date if t.date_known else None, t.amount, t.counterparty_name or ""
+    )
     snaps: list[Snapshot] = []
     automatic = t.transfer_peer_id is not None or t.triage_source in (
         "rule",
@@ -1184,22 +1342,32 @@ async def update_manual(
         "plan",
     )
     redecide = before != fields and automatic
+    dateless = fields.effective_date is None
     month_too_far = (
-        fields.effective_date != before.effective_date
+        fields.effective_date is not None
+        and fields.effective_date != before.effective_date
         and t.counts_in_source == "manual"
         and t.counts_in_month is not None
         and _months_apart(t.counts_in_month, fields.effective_date) > MAX_MONTH_SHIFT
     )
-    if redecide or month_too_far:
+    drop_month = month_too_far or (dateless and t.counts_in_month is not None)
+    if redecide or drop_month:
         snaps.append(_snap(t))
     if redecide:
         _release_peers([t], locked, snaps)
         _clear(t)
-    if month_too_far:
+    if drop_month:
         t.counts_in_month = None
         t.counts_in_source = None
-    t.effective_date = fields.effective_date
-    t.booking_date = fields.effective_date
+    if fields.effective_date is not None:
+        day = fields.effective_date
+    elif t.date_known:
+        day = t.created_at.date()
+    else:
+        day = t.effective_date
+    t.effective_date = day
+    t.booking_date = day
+    t.date_known = not dateless
     t.amount = fields.amount
     t.counterparty_name = fields.description
     await session.flush()
@@ -1219,7 +1387,12 @@ async def delete_manual(
     if t.source != "manual":
         raise NotManual()
     record = ManualRecord(
-        t.id, t.account_id, ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+        t.id,
+        t.account_id,
+        ManualFields(
+            t.effective_date if t.date_known else None, t.amount, t.counterparty_name or ""
+        ),
+        t.effective_date,
     )
     snaps = [_snap(t)]
     _release_peers([t], locked, snaps)
@@ -1413,10 +1586,13 @@ async def category_totals(
 
 @dataclass(frozen=True)
 class TrackerSum:
+    # An entry without a date has no month: `month` is then its stored day's, which only
+    # groups it (never chart it).
     month: date
     category_id: uuid.UUID | None
     positive: bool
     total: Decimal
+    dated: bool = True
 
 
 @dataclass(frozen=True)
@@ -1426,6 +1602,10 @@ class TrackerStats:
     years: list[int]
     first_month: date | None
     last_month: date | None
+    # The listed entries without a date (All time only; a year holds none).
+    undated: int = 0
+    # `other_currency` per (category, sign): the uncategorised ones under None.
+    other_currency_by: Mapping[tuple[uuid.UUID | None, bool], int] = field(default_factory=dict)
 
 
 def _tracker_counted(
@@ -1451,25 +1631,31 @@ async def tracker_sums(
     currency: str,
     year: int | None,
 ) -> list[TrackerSum]:
-    """Signed booked sums per (counts-in month, category, sign) of what counts in a tracker,
-    in `currency`; the uncategorised ones (category None) come from `account_ids` only."""
+    """Signed booked sums per (counts-in month, category, sign, dated) of what counts in a
+    tracker, in `currency`; the uncategorised ones (category None) come from `account_ids`
+    only. A year holds dated entries only; All time also those without a date."""
     month = REPORTING_MONTH.label("month")
     positive = (T.amount > 0).label("positive")
     stmt = (
-        select(month, T.category_id, positive, func.sum(T.amount))
+        select(month, T.category_id, positive, T.date_known, func.sum(T.amount))
         .where(
             T.household_id == household_id,
             _tracker_counted(category_ids, account_ids),
             T.currency == currency,
-            *([_reporting_year(year)] if year is not None else []),
+            *_tracker_period(year),
         )
-        .group_by(month, T.category_id, positive)
+        .group_by(month, T.category_id, positive, T.date_known)
         .order_by(month)
     )
     return [
-        TrackerSum(m, cid, bool(pos), Decimal(total))
-        for m, cid, pos, total in (await session.execute(stmt)).all()
+        TrackerSum(m, cid, bool(pos), Decimal(total), bool(dated))
+        for m, cid, pos, dated, total in (await session.execute(stmt)).all()
     ]
+
+
+def _tracker_period(year: int | None) -> list[ColumnElement[bool]]:
+    """A tracker's period: a counts-in year (dated entries only), or All time (None)."""
+    return [] if year is None else [_reporting_year(year), T.date_known.is_(True)]
 
 
 async def tracker_stats(
@@ -1481,34 +1667,47 @@ async def tracker_stats(
     currency: str,
     year: int | None,
 ) -> TrackerStats:
-    """What sits beside a tracker's totals: its pending entries' sum and the booked counted
-    entries in other currencies (both within `year`), and, over every period, the counts-in
-    years of everything its page lists and the first and last month of what counts."""
+    """What sits beside a tracker's totals: its pending entries' sum, the booked counted
+    entries in other currencies (in all and per category and sign) and the entries without a
+    date (all within `year`: a year holds none of those), and, over every period, the
+    counts-in years of every dated entry its page lists and the first and last month of the
+    dated ones that count."""
     listed = or_(
         T.category_id.in_(sorted(category_ids)) if category_ids else false(),
         T.account_id.in_(sorted(account_ids)) if account_ids else false(),
     )
     counted = _tracker_counted(category_ids, account_ids)
-    in_period = [_reporting_year(year)] if year is not None else []
+    in_period = _tracker_period(year)
     zero = Decimal("0")
-    pending, other = (
+    pending, undated = (
         await session.execute(
             select(
                 func.coalesce(
                     func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
                     zero,
                 ),
-                func.count().filter(and_(counted, T.currency != currency)),
+                func.count().filter(T.date_known.is_(False)),
             ).where(T.household_id == household_id, listed, *in_period)
         )
     ).one()
+    positive = (T.amount > 0).label("positive")
+    other_by = {
+        (cid, bool(pos)): int(n)
+        for cid, pos, n in (
+            await session.execute(
+                select(T.category_id, positive, func.count())
+                .where(T.household_id == household_id, counted, T.currency != currency, *in_period)
+                .group_by(T.category_id, positive)
+            )
+        ).all()
+    }
     year_expr = extract("year", REPORTING_MONTH)
     years = [
         int(y)
         for (y,) in (
             await session.execute(
                 select(year_expr)
-                .where(T.household_id == household_id, listed)
+                .where(T.household_id == household_id, listed, T.date_known.is_(True))
                 .distinct()
                 .order_by(year_expr)
             )
@@ -1517,11 +1716,13 @@ async def tracker_stats(
     first, last = (
         await session.execute(
             select(func.min(REPORTING_MONTH), func.max(REPORTING_MONTH)).where(
-                T.household_id == household_id, counted
+                T.household_id == household_id, counted, T.date_known.is_(True)
             )
         )
     ).one()
-    return TrackerStats(Decimal(pending), int(other), years, first, last)
+    return TrackerStats(
+        Decimal(pending), sum(other_by.values()), years, first, last, int(undated), other_by
+    )
 
 
 async def booked_counts_by_month(
@@ -1622,12 +1823,14 @@ async def transaction_counts_by_month(
 
     Booked month (`effective_date`), not the counts-in month: this measures the bank data an
     import of that month replaces, and `delete_in_months` deletes by `effective_date`.
+    A dateless entry is no bank data and is not counted.
     """
     month = extract("month", T.effective_date).label("m")
     stmt = (
         select(month, func.count())
         .where(
             T.household_id == household_id,
+            T.date_known.is_(True),
             T.effective_date >= date(year, 1, 1),
             T.effective_date <= date(year, 12, 31),
         )
@@ -1642,7 +1845,7 @@ async def delete_in_months(
     """Delete every transaction dated in `months` (first days); returns how many went.
 
     The far side of a transfer whose other half goes is released (unsorted), not left
-    claiming a pair with nothing on the other end.
+    claiming a pair with nothing on the other end. A dateless entry stays.
     """
     if not months:
         return 0
@@ -1653,7 +1856,9 @@ async def delete_in_months(
         )
         for m in months
     ]
-    return await _delete_releasing_peers(session, and_(T.household_id == household_id, or_(*spans)))
+    return await _delete_releasing_peers(
+        session, and_(T.household_id == household_id, T.date_known.is_(True), or_(*spans))
+    )
 
 
 async def delete_for_account(
@@ -1758,6 +1963,7 @@ async def rule_month_totals(
     """Signed sums of the booked entries each rule sorted, per month (first days, inclusive).
 
     `reporting` groups by the month an entry counts in, `booked` by the month it was booked.
+    A dateless entry adds nothing.
     """
     if not rule_ids:
         return {}
@@ -1770,6 +1976,7 @@ async def rule_month_totals(
             T.status == "booked",
             T.rule_id.in_(list(rule_ids)),
             T.currency == currency,
+            T.date_known.is_(True),
             expr >= date_from,
             expr <= date_to,
         )

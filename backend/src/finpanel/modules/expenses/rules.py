@@ -600,6 +600,13 @@ async def apply_rules(
         want = _desired(row, specs, facts)
         if want == _current(row):
             continue
+        if not row.date_known and (
+            facts.tracker_of(
+                row.account_id, want.category_id if want.classification == "categorised" else None
+            )
+            is None
+        ):
+            continue  # an entry without a date stays some tracker's, as a manual choice stays
         if (
             take is not None
             and row.classification is not None
@@ -1113,6 +1120,8 @@ async def preview(
     session: AsyncSession, household_id: uuid.UUID, body: RulePreviewIn, *, today: date
 ) -> RulePreviewOut:
     pattern = normalise(body.pattern)
+    # Dated entries only: one without a date has none to fall in the window, though a save may
+    # still sort it (on a tracker's own account), so the count can be lower than what it sorts.
     rows = await tx.booked_rows(session, household_id, today - timedelta(days=365), today)
     want = body.amount
     hits = [

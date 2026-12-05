@@ -16,6 +16,9 @@ import type { PickerOption } from "./pickerOptions";
 // The popover's tallest: the list (7.5 rows of 36px) plus the filter line, the key strip
 // and padding.
 const POPOVER_HEIGHT = 352;
+// A footnote under the options: up to four lines of text-xs (16px each) plus its 16px of
+// padding, at the popover's narrowest (a 16rem Category column).
+const NOTE_HEIGHT = 80;
 
 type Props = {
   id: string;
@@ -31,6 +34,11 @@ type Props = {
   description?: string;
   /** The open popover's closing line of keys, for sighted keyboard users. */
   keysHint?: string;
+  /**
+   * Why the options are fewer than usual (a dateless entry from a shared account): a muted
+   * footnote under them, and part of the trigger's description.
+   */
+  note?: string;
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -65,6 +73,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
     const { t } = useTranslation();
     const listId = `${p.id}-list`;
     const descId = `${p.id}-desc`;
+    const noteId = `${p.id}-note`;
+    const describedBy =
+      [p.description && descId, p.note && noteId].filter(Boolean).join(" ") ||
+      undefined;
     const optionId = (n: number) => `${p.id}-opt-${n}`;
     const button = useRef<HTMLButtonElement>(null);
     useImperativeHandle(ref, () => button.current as HTMLButtonElement);
@@ -73,15 +85,21 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
     useLayoutEffect(() => {
       if (!p.open || !button.current) return;
       const r = button.current.getBoundingClientRect();
-      setUp(
-        window.innerHeight - r.bottom < POPOVER_HEIGHT &&
-          r.top > POPOVER_HEIGHT,
-      );
-    }, [p.open]);
+      const height = POPOVER_HEIGHT + (p.note ? NOTE_HEIGHT : 0);
+      setUp(window.innerHeight - r.bottom < height && r.top > height);
+    }, [p.open, p.note]);
     const isSuggestion = (o: PickerOption | undefined) =>
       o?.kind === "category" && o.group === "shortlist";
     const divided =
       p.options.some(isSuggestion) && p.options.some((o) => !isSuggestion(o));
+    const cleared = p.options[0]?.kind === "none";
+    // Seven and a half rows, plus each 9px divider above them: the suggestions' and No
+    // category's.
+    const listHeight = [
+      "max-h-[16.875rem]",
+      "max-h-[17.4375rem]",
+      "max-h-[18rem]",
+    ][Number(divided) + Number(cleared)];
     // A tracker's options sit together under its name; the rest stand alone.
     type Segment =
       | { kind: "one"; o: PickerOption; n: number }
@@ -109,13 +127,15 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
     const renderOption = (o: PickerOption, n: number) => {
       const prev = p.options[n - 1];
       const inGroup = o.kind === "category" && o.group === "tracker";
-      // After the suggestions, and after the last tracker group; a group brings its own.
+      // After No category, after the suggestions, and after the last tracker group; a group
+      // brings its own.
       const divider =
-        prev?.kind === "category" &&
-        !inGroup &&
-        (prev.group === "tracker" ||
-          (prev.group === "shortlist" &&
-            !(o.kind === "category" && o.group === "shortlist")));
+        (prev?.kind === "none" && !inGroup) ||
+        (prev?.kind === "category" &&
+          !inGroup &&
+          (prev.group === "tracker" ||
+            (prev.group === "shortlist" &&
+              !(o.kind === "category" && o.group === "shortlist"))));
       return (
         <Fragment key={o.key}>
           {/* Suggestions above, everything else below. Hidden from assistive
@@ -134,7 +154,9 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               p.onPick(o);
             }}
             onMouseEnter={() => p.onHover?.(n)}
-            className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
+            // No category is no outcome: muted, like the field's placeholder; in body text on
+            // the highlight, as the other options' muted parts are.
+            className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm ${o.kind === "none" && n !== p.activeOption ? "text-text-muted" : "text-text"} ${
               n === p.activeOption
                 ? "bg-primary-subtle"
                 : "hover:bg-surface-subtle"
@@ -223,7 +245,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           aria-activedescendant={
             p.open && p.options.length ? optionId(p.activeOption) : undefined
           }
-          aria-describedby={p.description ? descId : undefined}
+          aria-describedby={describedBy}
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
           className={p.quiet ? CHIP : FIELD}
@@ -264,6 +286,11 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
             {p.description}
           </span>
         )}
+        {p.note && (
+          <span id={noteId} className="sr-only">
+            {p.note}
+          </span>
+        )}
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.
           <div
@@ -278,10 +305,9 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              // Seven and a half rows (plus the suggestions' 9px divider when there is one): the
-              // half row at the bottom says the list goes on, where a whole number of rows
-              // would end flush and look complete.
-              className={`overflow-y-auto ${divided ? "max-h-[17.4375rem]" : "max-h-[16.875rem]"}`}
+              // Seven and a half rows (plus the dividers): the half row at the bottom says the
+              // list goes on, where a whole number of rows would end flush and look complete.
+              className={`overflow-y-auto ${listHeight}`}
             >
               {segments.map((seg) => {
                 if (seg.kind === "one") return renderOption(seg.o, seg.n);
@@ -316,6 +342,15 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                 </li>
               )}
             </ul>
+            {/* Seen under the options; heard as the trigger's description. */}
+            {p.note && (
+              <p
+                aria-hidden="true"
+                className="px-2.5 py-2 text-xs text-text-muted"
+              >
+                {p.note}
+              </p>
+            )}
             {/* The keys that work in here, for sighted keyboard users; assistive tech has
                 the combobox's own semantics. */}
             {p.keysHint && (

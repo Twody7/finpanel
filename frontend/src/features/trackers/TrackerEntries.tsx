@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { currentMonth } from "@/features/expenses/month";
 import {
@@ -12,7 +12,8 @@ const NO_ACCOUNTS: { id: string; display_name: string }[] = [];
 /**
  * The tracker page's entries (UX §2.6, owner choice 5): Expenses' table in its tracker mode,
  * every entry of the period newest first, uncategorised ones in date order among the rest.
- * Its heading is for assistive tech only and takes focus when a filter is cleared.
+ * Its heading is for assistive tech only and takes focus when a filter is cleared. A polite
+ * status says which entries a breakdown line just chose (UX §2.4).
  */
 export function TrackerEntries({
   tracker,
@@ -20,6 +21,8 @@ export function TrackerEntries({
   category,
   onCategoryChange,
   onShowYear,
+  status,
+  sectionRef,
 }: {
   tracker: Tracker;
   period: TrackerPeriod;
@@ -27,6 +30,9 @@ export function TrackerEntries({
   category?: string;
   onCategoryChange: (category: string | undefined) => void;
   onShowYear: (year: number) => void;
+  /** Read out politely: the entries a breakdown line just chose. */
+  status?: string;
+  sectionRef?: Ref<HTMLElement>;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -37,6 +43,7 @@ export function TrackerEntries({
       name: tracker.name,
       period,
       kind: tracker.kind,
+      followBy: tracker.follow_by,
       ownAccountIds: tracker.account_ids,
       onShowYear,
     }),
@@ -44,16 +51,20 @@ export function TrackerEntries({
       tracker.id,
       tracker.name,
       tracker.kind,
+      tracker.follow_by,
       tracker.account_ids,
       period,
       onShowYear,
     ],
   );
   return (
-    <section aria-labelledby={headingId}>
+    <section ref={sectionRef} aria-labelledby={headingId}>
       <h2 id={headingId} tabIndex={-1} className="sr-only">
         {t("trackers.entries.title")}
       </h2>
+      <p role="status" className="sr-only">
+        {status}
+      </p>
       <TriageTable
         // The dialogs that need a month (Count in month, rules) start from this one.
         month={currentMonth()}

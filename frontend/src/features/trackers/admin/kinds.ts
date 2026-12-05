@@ -1,4 +1,4 @@
-import type { Tracker, TrackerKind } from "../api";
+import type { Tracker, TrackerFollowBy, TrackerKind } from "../api";
 
 export type Side = "income" | "spending";
 export type CategoryKind = "income" | "expense";
@@ -6,6 +6,10 @@ export type CategoryKind = "income" | "expense";
 /** The tracker's kind, typed (the API sends a plain string). */
 export const kindOf = (tr: Pick<Tracker, "kind">): TrackerKind =>
   tr.kind === "in" || tr.kind === "out" ? tr.kind : "both";
+
+/** How the tracker is followed, typed (the API sends a plain string). */
+export const followOf = (tr: Pick<Tracker, "follow_by">): TrackerFollowBy =>
+  tr.follow_by === "total" ? "total" : "time";
 
 /** The sides a kind has: money in is income, money out is spending. */
 export const sidesOf = (kind: TrackerKind): Side[] =>

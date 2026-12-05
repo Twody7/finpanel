@@ -3388,6 +3388,20 @@ export interface components {
       /** Delta */
       delta: string;
     };
+    /** CategoryFigure */
+    CategoryFigure: {
+      /** Category Id */
+      category_id: string | null;
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: "in" | "out";
+      /** Amount */
+      amount: string;
+      /** Other Currency */
+      other_currency: number;
+    };
     /** CategoryIn */
     CategoryIn: {
       /** Name */
@@ -3672,6 +3686,11 @@ export interface components {
       /** Description */
       description: string;
       /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
+      /**
        * Id
        * Format: uuid
        */
@@ -3696,6 +3715,11 @@ export interface components {
       amount: string;
       /** Description */
       description: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
       /**
        * Id
        * Format: uuid
@@ -4662,11 +4686,8 @@ export interface components {
        * Format: uuid
        */
       account_id: string;
-      /**
-       * Effective Date
-       * Format: date
-       */
-      effective_date: string;
+      /** Effective Date */
+      effective_date: string | null;
       /** Amount */
       amount: number | string;
       /** Description */
@@ -4679,6 +4700,10 @@ export interface components {
     /**
      * ManualEntryPatch
      * @description What changes on an entry added by hand. The account never does.
+     *
+     *     `effective_date` sent as null takes the date away; left out, it stays. `undo`: the edit's
+     *     Undo putting back what was, so taking the date away needs only that the entry is some
+     *     tracker's (its tracker may have switched to Over time since), not a Total-so-far one's.
      */
     ManualEntryPatch: {
       /** Effective Date */
@@ -4687,6 +4712,11 @@ export interface components {
       amount?: number | string | null;
       /** Description */
       description?: string | null;
+      /**
+       * Undo
+       * @default false
+       */
+      undo: boolean;
     };
     /** ManualFieldsOut */
     ManualFieldsOut: {
@@ -4699,6 +4729,11 @@ export interface components {
       amount: string;
       /** Description */
       description: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
     };
     /**
      * ManualRestoreIn
@@ -5944,6 +5979,11 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
       /** Period */
       period: string;
       /** Years */
@@ -5971,6 +6011,10 @@ export interface components {
       pending_total: string;
       /** Other Currency */
       other_currency: number;
+      /** Undated */
+      undated: number;
+      /** By Category */
+      by_category: components["schemas"]["CategoryFigure"][];
     };
     /** TrackerIn */
     TrackerIn: {
@@ -5981,6 +6025,12 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @default time
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
     };
     /** TrackerOut */
     TrackerOut: {
@@ -5996,6 +6046,11 @@ export interface components {
        * @enum {string}
        */
       kind: "in" | "out" | "both";
+      /**
+       * Follow By
+       * @enum {string}
+       */
+      follow_by: "time" | "total";
       /** Income Counted In */
       income_counted_in: string | null;
       /** Spending Counted In */
@@ -6010,6 +6065,8 @@ export interface components {
       account_ids: string[];
       /** In Use */
       in_use: boolean;
+      /** Undated */
+      undated: number;
     };
     /** TrackerPatch */
     TrackerPatch: {
@@ -6017,6 +6074,8 @@ export interface components {
       name?: string | null;
       /** Kind */
       kind?: ("in" | "out" | "both") | null;
+      /** Follow By */
+      follow_by?: ("time" | "total") | null;
       /** Income Counted In */
       income_counted_in?: string | null;
       /** Spending Counted In */
@@ -6085,6 +6144,11 @@ export interface components {
       source: "bank" | "manual";
       /** Search Text */
       search_text: string;
+      /**
+       * Date Known
+       * @default true
+       */
+      date_known: boolean;
     };
     /** TransactionPageOut */
     TransactionPageOut: {
@@ -8553,6 +8617,7 @@ export interface operations {
         order?: "asc" | "desc";
         tracker_id?: string | null;
         period?: string | null;
+        no_category?: boolean;
       };
       header?: never;
       path?: never;

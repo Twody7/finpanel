@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -106,6 +107,7 @@ export function RemoveAccountDialog({
   account,
   loading,
   error,
+  refused = false,
   onConfirm,
   onCancel,
 }: {
@@ -113,6 +115,8 @@ export function RemoveAccountDialog({
   account: Account | null;
   loading: boolean;
   error: string | null;
+  /** The server refused (409): the entries to sort out are on the tracker's page. */
+  refused?: boolean;
   onConfirm: (showInExpenses: boolean) => void;
   onCancel: () => void;
 }) {
@@ -159,6 +163,15 @@ export function RemoveAccountDialog({
           {error && (
             <Alert tone="danger" role="alert">
               {error}
+              {refused && (
+                <Link
+                  to="/trackers/{-$tab}"
+                  params={{ tab: tracker.id }}
+                  className="link mt-1 block text-sm"
+                >
+                  {t("trackers.accounts.open", { name: tracker.name })}
+                </Link>
+              )}
             </Alert>
           )}
           <Actions

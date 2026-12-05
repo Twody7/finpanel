@@ -11,6 +11,7 @@ import {
 } from "../fixtures";
 import { renderExpenses, searchSchema } from "../testing";
 import { TRACKER_CATEGORIES, tracker } from "@/features/trackers/fixtures";
+import { renderTrackerEntries } from "@/features/trackers/testing";
 
 beforeEach(() => {
   window.matchMedia = ((q: string) => ({
@@ -284,7 +285,7 @@ test("the sheet keeps search and Remember fixed; only the options scroll", async
   expect(scroller).not.toContainElement(remember);
 });
 
-test("a sorted row's sheet can clear the outcome", async () => {
+test("a sorted row's sheet clears the outcome with No category, its first choice", async () => {
   let called = false;
   server.use(
     http.get("/api/v1/transactions", () =>
@@ -307,8 +308,66 @@ test("a sorted row's sheet can clear the outcome", async () => {
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   await user.click(await screen.findByRole("button", { name: /EDP/ }));
-  await user.click(await screen.findByRole("button", { name: "Clear" }));
+  const sheet = await screen.findByRole("dialog", { name: "EDP" });
+  const scroller = within(sheet)
+    .getByRole("button", { name: /Food/ })
+    .closest("ul")!;
+  const first = within(scroller).getAllByRole("button")[0]!;
+  expect(first).toHaveAccessibleName("No category");
+  expect(first).toHaveClass("text-text-muted");
+  // No separate Clear among the sheet's actions any more.
+  expect(
+    within(sheet).queryByRole("button", { name: "Clear" }),
+  ).not.toBeInTheDocument();
+  await user.click(first);
   await waitFor(() => expect(called).toBe(true));
+  expect(
+    await screen.findByRole("button", { name: "Undo" }),
+  ).toBeInTheDocument();
+});
+
+test("a row to categorise has no No category in its sheet", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  await within(sheet).findByRole("button", { name: /Food/ });
+  expect(
+    within(sheet).queryByRole("button", { name: "No category" }),
+  ).not.toBeInTheDocument();
+});
+
+test("No category with Create rule on still only clears: no rule is offered", async () => {
+  let called = false;
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t9",
+            description: "EDP",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "manual",
+          }),
+        ]),
+      ),
+    ),
+    http.delete("/api/v1/transactions/t9/triage", () => {
+      called = true;
+      return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(await screen.findByRole("button", { name: /EDP/ }));
+  const sheet = await screen.findByRole("dialog", { name: "EDP" });
+  await user.click(within(sheet).getByRole("switch", { name: "Create rule" }));
+  await user.click(within(sheet).getByRole("button", { name: "No category" }));
+  await waitFor(() => expect(called).toBe(true));
+  expect(
+    screen.queryByRole("dialog", { name: /rule/i }),
+  ).not.toBeInTheDocument();
 });
 
 const rule = {
@@ -496,7 +555,7 @@ test("money in under an expense reads as a refund, not as income", async () => {
   expect(amount.parentElement).toHaveTextContent(/refund\s*\+€30\.00$/);
 });
 
-test("the sheet's Count in another month opens the month dialog, above Clear", async () => {
+test("the sheet's Count in another month opens the month dialog", async () => {
   server.use(
     http.get("/api/v1/transactions", () =>
       HttpResponse.json(
@@ -518,11 +577,6 @@ test("the sheet's Count in another month opens the month dialog, above Clear", a
     await screen.findByRole("button", { name: /Corner Grocer/ }),
   );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
-  const buttons = within(sheet).getAllByRole("button");
-  const names = buttons.map((b) => b.textContent);
-  expect(names.indexOf("Count in another month")).toBe(
-    names.indexOf("Clear") - 1,
-  );
   await user.click(
     within(sheet).getByRole("button", { name: "Count in another month" }),
   );
@@ -708,7 +762,6 @@ describe("searching an entry on the web", () => {
     const actions = Array.from(grid?.children ?? []);
     expect(actions.map((a) => a.textContent?.trim())).toEqual([
       "Count in another month",
-      "Clear",
       "Edit transaction",
       "Delete transaction",
     ]);
@@ -889,4 +942,102 @@ test("on the phone, a long chip truncates its own parts instead of collapsing to
   expect(line).toHaveClass("flex", "min-w-0");
   expect(line).not.toHaveClass("truncate");
   expect(within(line).getByText("✓")).toHaveClass("shrink-0");
+});
+
+describe("a tracker's page on a phone: entries without a date", () => {
+  const dated = txn({
+    id: "t-bowl",
+    description: "Bowl sale",
+    amount: "84.0000",
+    account_id: "a-pottery",
+    account_name: "Pottery account",
+    effective_date: "2025-05-10",
+    counts_in_month: "2025-05",
+    classification: "categorised",
+    category_id: "c-sales",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+  });
+  const sharedDateless = txn({
+    id: "t-glaze",
+    description: "Glaze tins",
+    amount: "-60.0000",
+    account_id: "a-everyday",
+    account_name: "Everyday",
+    effective_date: "2026-11-20",
+    counts_in_month: "2026-10",
+    classification: "categorised",
+    category_id: "c-clay",
+    tracker_id: "tr-pottery",
+    triage_source: "manual",
+    source: "manual",
+    date_known: false,
+  });
+
+  test("its meta line says No date in words, with no counts-in note", async () => {
+    renderTrackerEntries([dated, sharedDateless]);
+    const row = await screen.findByRole("button", { name: /Glaze tins/ });
+    expect(row).toHaveTextContent("No date · Everyday");
+    expect(row).not.toHaveTextContent(/Counts in/);
+    expect(row).not.toHaveTextContent(/20 Nov/);
+  });
+
+  test("the dateless rows sit in a section under a No date heading", async () => {
+    renderTrackerEntries([dated, sharedDateless]);
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    const heading = screen.getByRole("heading", { level: 3, name: "No date" });
+    const section = heading.closest("section")!;
+    expect(
+      within(section).getByRole("button", { name: /Glaze tins/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(section).queryByRole("button", { name: /Bowl sale/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("dateless rows alone have no heading", async () => {
+    renderTrackerEntries([sharedDateless]);
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    expect(
+      screen.queryByRole("heading", { name: "No date" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("a later page that starts inside the dateless rows opens with the No date heading", async () => {
+    // The dated rows came on an earlier page: this one has only dateless rows.
+    renderTrackerEntries([sharedDateless], { page: { prev_cursor: "p1" } });
+    await screen.findByRole("button", { name: /Glaze tins/ });
+    const heading = screen.getByRole("heading", { level: 3, name: "No date" });
+    expect(
+      within(heading.closest("section")!).getByRole("button", {
+        name: /Glaze tins/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("its sheet on a shared account: the tracker's categories, the note, no No category or month", async () => {
+    const { user } = renderTrackerEntries([sharedDateless]);
+    await user.click(await screen.findByRole("button", { name: /Glaze tins/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Glaze tins" });
+    expect(within(sheet).getByRole("button", { name: /Sales/ })).toBeTruthy();
+    for (const name of [
+      /Food/,
+      /Internal transfer/,
+      /Exclude/,
+      /^Clear$/,
+      /No category/,
+      /Count in another month/,
+    ])
+      expect(
+        within(sheet).queryByRole("button", { name }),
+      ).not.toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    ).toBeInTheDocument();
+  });
 });

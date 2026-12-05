@@ -53,6 +53,8 @@ export type TxnParams = {
   trackerId?: string;
   period?: string;
   categoryId?: string;
+  /** A tracker's page only: its own accounts' entries with no category (never with `categoryId`). */
+  noCategory?: boolean;
   /** With a category: only entries counting in the month, so the list is what a total sums. */
   countingOnly?: boolean;
   accountId?: string;
@@ -98,6 +100,7 @@ export const useTransactions = (p: TxnParams) =>
               year: p.year,
               view: p.view,
               category_id: p.categoryId,
+              no_category: p.noCategory || undefined,
               include_booked_elsewhere: p.countingOnly ? false : undefined,
               account_id: p.accountId,
               rule_id: p.ruleId,

@@ -7,6 +7,7 @@ export const tracker = (o: Partial<Tracker> = {}): Tracker => ({
   id: "tr-pottery",
   name: "Pottery stall",
   kind: "both",
+  follow_by: "time",
   income_counted_in: null,
   spending_counted_in: null,
   sort_order: 0,
@@ -14,6 +15,7 @@ export const tracker = (o: Partial<Tracker> = {}): Tracker => ({
   category_count: 2,
   account_ids: ["a-pottery"],
   in_use: true,
+  undated: 0,
   ...o,
 });
 
@@ -82,6 +84,7 @@ export const CABIN_ACCOUNT = {
 
 export const figures = (o: Partial<TrackerFigures> = {}): TrackerFigures => ({
   kind: "both",
+  follow_by: "time",
   period: "all",
   years: [2024, 2025],
   first_month: "2024-03",
@@ -95,6 +98,8 @@ export const figures = (o: Partial<TrackerFigures> = {}): TrackerFigures => ({
   ],
   pending_total: "0.0000",
   other_currency: 0,
+  undated: 0,
+  by_category: [],
   ...o,
 });
 

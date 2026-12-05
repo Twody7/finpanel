@@ -436,6 +436,9 @@ class TransactionOut(BaseModel):
     # The merchant part of the description (normalise.search_text): the only text a web search
     # sends anywhere. Empty when there is nothing to search for.
     search_text: str
+    # False for an entry added by hand without a date (a Total-so-far tracker's): its
+    # effective_date is only the day it was added.
+    date_known: bool = True
 
 
 class TransactionPageOut(BaseModel):
@@ -461,7 +464,8 @@ class ManualEntryIn(BaseModel):
     """An entry added by hand: on any account, booked on its date, signed like the bank's."""
 
     account_id: uuid.UUID
-    effective_date: date
+    # None: no date, only for a Total-so-far tracker's entry (sent explicitly, never left out).
+    effective_date: date | None
     amount: EntryAmount
     description: EntryText
     # A person's choice, as when they categorise any entry; without one, rules decide.
@@ -471,15 +475,30 @@ class ManualEntryIn(BaseModel):
 
 
 class ManualEntryPatch(BaseModel):
-    """What changes on an entry added by hand. The account never does."""
+    """What changes on an entry added by hand. The account never does.
+
+    `effective_date` sent as null takes the date away; left out, it stays. `undo`: the edit's
+    Undo putting back what was, so taking the date away needs only that the entry is some
+    tracker's (its tracker may have switched to Over time since), not a Total-so-far one's.
+    """
 
     effective_date: date | None = None
     amount: EntryAmount | None = None
     description: EntryText | None = None
+    undo: bool = False
+
+    @property
+    def removes_date(self) -> bool:
+        return "effective_date" in self.model_fields_set and self.effective_date is None
 
     @model_validator(mode="after")
     def _something(self) -> ManualEntryPatch:
-        if self.effective_date is None and self.amount is None and self.description is None:
+        if (
+            self.effective_date is None
+            and not self.removes_date
+            and self.amount is None
+            and self.description is None
+        ):
             raise ValueError("Nothing to change")
         return self
 
@@ -488,6 +507,9 @@ class ManualFieldsOut(BaseModel):
     effective_date: date
     amount: Decimal
     description: str
+    # False: the entry had no date (effective_date is only its stored day), so an undo sends
+    # `effective_date: null`.
+    date_known: bool = True
 
 
 class DeletedEntry(ManualFieldsOut):

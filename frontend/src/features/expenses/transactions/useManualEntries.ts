@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigateFn } from "@/app/navigate";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import { useTrackers } from "@/features/trackers/api";
 import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -56,6 +57,8 @@ export function useManualEntries(
   const navigate = useNavigateFn();
   const { t, i18n } = useTranslation();
   const words = displayLocale(i18n.language, useLocale());
+  // An entry added in Expenses without a date is only on its tracker's page: the toast names it.
+  const trackers = useTrackers(true).data;
   // An entry that comes or goes moves the counts, the totals and the list: all of it reads
   // again. Returned, so a caller can wait for the list that no longer holds a deleted row.
   const refresh = () => qc.invalidateQueries({ queryKey: ["expenses"] });
@@ -95,6 +98,41 @@ export function useManualEntries(
       unwrap(await api.POST("/transactions", { body })),
     onSuccess: (entry) => {
       void refresh();
+      const undo = {
+        label: t("common.undo"),
+        onClick: () => undone(del(entry.id)),
+      };
+      if (!entry.date_known) {
+        // No date, no month or year to point at: on its tracker's page it is under No date;
+        // from Expenses, Show opens that page (by name, as the month's Show).
+        const tracker = period
+          ? undefined
+          : trackers?.find((tr) => tr.id === entry.tracker_id);
+        toast.push({
+          kind: "success",
+          message: tracker
+            ? t("trackers.manual.addedNoDateTo", {
+                description: entry.description,
+                name: tracker.name,
+              })
+            : t("trackers.manual.addedNoDate", {
+                description: entry.description,
+              }),
+          dedupeKey: `manual-add-${entry.id}`,
+          action: undo,
+          secondaryAction: tracker
+            ? {
+                label: t("expenses.manual.show"),
+                onClick: () =>
+                  navigate({
+                    to: "/trackers/{-$tab}",
+                    params: { tab: tracker.id },
+                  }),
+              }
+            : undefined,
+        });
+        return;
+      }
       if (period) {
         const year = Number(entry.counts_in_month.slice(0, 4));
         const away = period.year !== undefined && year !== period.year;
@@ -107,10 +145,7 @@ export function useManualEntries(
               })
             : t("expenses.manual.added", { description: entry.description }),
           dedupeKey: `manual-add-${entry.id}`,
-          action: {
-            label: t("common.undo"),
-            onClick: () => undone(del(entry.id)),
-          },
+          action: undo,
           secondaryAction: away
             ? {
                 label: t("expenses.manual.show"),
@@ -133,10 +168,7 @@ export function useManualEntries(
             })
           : t("expenses.manual.added", { description: entry.description }),
         dedupeKey: `manual-add-${entry.id}`,
-        action: {
-          label: t("common.undo"),
-          onClick: () => undone(del(entry.id)),
-        },
+        action: undo,
         secondaryAction: elsewhere
           ? {
               label: t("expenses.manual.show"),
@@ -156,21 +188,39 @@ export function useManualEntries(
   });
 
   const edit = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ManualEntryPatch }) =>
-      patch(id, body),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Omit<ManualEntryPatch, "undo">;
+    }) => patch(id, { ...body, undo: false }),
     onSuccess: (out, { id }) => {
       void refresh();
+      const { before } = out;
+      // The old fields as a PATCH: an entry that had no date gets none again (its stored day
+      // is only when it was added). Flagged as an undo, so the server puts back what was even
+      // where a new edit couldn't take the date away (its tracker now followed over time).
+      const back: ManualEntryPatch = {
+        effective_date:
+          before.date_known === false ? null : before.effective_date,
+        amount: before.amount,
+        description: before.description,
+        undo: true,
+      };
+      const dateTaken = before.date_known !== false && !out.entry.date_known;
       toast.push({
         kind: "success",
-        message: t("expenses.manual.saved", {
-          description: out.entry.description,
-        }),
+        message: t(
+          dateTaken ? "trackers.manual.savedNoDate" : "expenses.manual.saved",
+          { description: out.entry.description },
+        ),
         dedupeKey: `manual-edit-${id}-${++saves}`,
         action: {
           label: t("common.undo"),
           // The old fields first, then any outcome the edit cleared, as the server recorded it.
           onClick: () =>
-            undone(patch(id, out.before).then(() => restore(out.previous))),
+            undone(patch(id, back).then(() => restore(out.previous))),
         },
       });
     },

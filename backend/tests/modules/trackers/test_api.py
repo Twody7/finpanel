@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 from fastapi import FastAPI
 
-from finpanel.modules.banking.models import Account
+from finpanel.modules.banking.models import Account, BankTransaction
 from finpanel.modules.household.models import Household
+from finpanel.modules.trackers.models import Tracker
+from tests.modules.expenses.conftest import add_tx, bank_account, committed
+from tests.modules.trackers.conftest import make_page
 
 API = "/api/v1"
 
@@ -330,3 +335,101 @@ async def test_counted_in_category_delete_names_trackers(logged_in: httpx.AsyncC
     r = await logged_in.delete(f"{API}/categories/{inc}/permanent", headers=h)
     assert r.status_code == 409
     assert "utility readings or a tracker's counting" in r.json()["detail"]
+
+
+async def test_follow_by_defaults_to_time_and_switches(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    a = await _tracker(logged_in, h, "Pottery stall", "both")
+    assert a["follow_by"] == "time"
+    r = await logged_in.post(
+        f"{API}/trackers",
+        headers=h,
+        json={"name": "Cabin build", "kind": "out", "follow_by": "total"},
+    )
+    assert r.status_code == 201 and r.json()["follow_by"] == "total"
+    tid = a["id"]
+
+    async with committed(app) as s:
+        acct = await bank_account(household, s, name="Everyday", uid="u-fb")
+        row = await add_tx(s, acct, "-12.00", date(2026, 3, 5))
+        row_id = row.id
+
+    async def _entry() -> tuple[object, ...]:
+        async with committed(app) as s:
+            t = await s.get(BankTransaction, row_id)
+            assert t is not None
+            return (t.effective_date, t.date_known, t.category_id)
+
+    before = await _entry()
+    for want in ("total", "time", "total"):
+        r = await logged_in.patch(f"{API}/trackers/{tid}", headers=h, json={"follow_by": want})
+        assert r.status_code == 200 and r.json()["follow_by"] == want
+        assert await _entry() == before
+    r = await logged_in.patch(f"{API}/trackers/{tid}", headers=h, json={"follow_by": "weekly"})
+    assert r.status_code == 422
+
+    audit = (await logged_in.get("/api/v1/audit", params={"action": "tracker.updated"})).json()[
+        "items"
+    ]
+    assert any(e["target_id"] == tid and e["metadata"]["fields"] == ["follow_by"] for e in audit)
+
+
+async def test_tracker_out_counts_undated(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """`undated`: the entries without a date the tracker's page lists (its categories on any
+    account, everything on its own accounts)."""
+    p = await make_page(app, household)
+    async with committed(app) as s:
+        t = await s.get(Tracker, p.tracker)
+        assert t is not None
+        t.follow_by = "total"
+        own = await s.get(Account, p.own)
+        assert own is not None
+        await add_tx(s, own, "-4.00", date(2026, 3, 5))  # dated: not counted
+    h = await _csrf(logged_in)
+    r = await logged_in.post(
+        f"{API}/trackers",
+        headers=h,
+        json={"name": "Cabin build", "kind": "out", "follow_by": "total"},
+    )
+    cabin = r.json()["id"]
+    r = await logged_in.post(
+        f"{API}/trackers/{cabin}/categories",
+        headers=h,
+        json={"name": "Timber", "emoji": "🧺", "kind": "expense"},
+    )
+    timber = r.json()["id"]
+    bees = (await _tracker(logged_in, h, "Bees", "in"))["id"]
+
+    async def dateless(account: object, category_id: object = None) -> str:
+        body: dict[str, str | None] = {
+            "account_id": str(account),
+            "effective_date": None,
+            "amount": "-9.00",
+            "description": "Kiln repair",
+        }
+        if category_id is not None:
+            body["category_id"] = str(category_id)
+        r = await logged_in.post(f"{API}/transactions", headers=h, json=body)
+        assert r.status_code == 201, r.text
+        return str(r.json()["id"])
+
+    await dateless(p.everyday, p.supplies)
+    await dateless(p.own)
+    await dateless(p.own, p.supplies)
+    excluded = await dateless(p.own)
+    r = await logged_in.put(
+        f"{API}/transactions/{excluded}/triage",
+        headers=h,
+        json={"outcome": {"kind": "excluded"}},
+    )
+    assert r.status_code == 200
+    await dateless(p.everyday, timber)
+
+    listed = {t["id"]: t["undated"] for t in (await logged_in.get(f"{API}/trackers")).json()}
+    assert listed == {str(p.tracker): 4, cabin: 1, bees: 0}
+    r = await logged_in.patch(f"{API}/trackers/{cabin}", headers=h, json={"name": "Cabin"})
+    assert r.json()["undated"] == 1

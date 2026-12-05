@@ -16,6 +16,7 @@ export type TrackerIn = S["TrackerIn"];
 export type TrackerPatch = S["TrackerPatch"];
 export type TrackerCategoryIn = S["TrackerCategoryIn"];
 export type TrackerKind = TrackerIn["kind"];
+export type TrackerFollowBy = NonNullable<TrackerIn["follow_by"]>;
 export type TrackerFigures = S["TrackerFiguresOut"];
 /** What a tracker's page shows: All time, or one counts-in year. */
 export type TrackerPeriod = "all" | number;

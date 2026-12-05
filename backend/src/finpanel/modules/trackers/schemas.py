@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from finpanel.modules.categories.schemas import CategoryIn
 
 Kind = Literal["in", "out", "both"]
+FollowBy = Literal["time", "total"]
 
 
 def _name(v: str) -> str:
@@ -22,6 +23,7 @@ def _name(v: str) -> str:
 class TrackerIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     kind: Kind
+    follow_by: FollowBy = "time"
 
     @field_validator("name")
     @classmethod
@@ -32,6 +34,7 @@ class TrackerIn(BaseModel):
 class TrackerPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     kind: Kind | None = None
+    follow_by: FollowBy | None = None
     # Set-aware: present (even null) writes it, absent leaves it.
     income_counted_in: uuid.UUID | None = None
     spending_counted_in: uuid.UUID | None = None
@@ -46,14 +49,18 @@ class TrackerOut(BaseModel):
     id: uuid.UUID
     name: str
     kind: Kind
+    follow_by: FollowBy
     income_counted_in: uuid.UUID | None
     spending_counted_in: uuid.UUID | None
     sort_order: int
     archived_at: datetime | None
     category_count: int
     account_ids: list[uuid.UUID]
-    # One of its categories is pointed at by something: archive, not delete.
+    # One of its categories is pointed at by something, or its own accounts hold an entry
+    # without a date in none of them: archive, not delete.
     in_use: bool
+    # Its entries without a date (its categories' on any account, every one on its own).
+    undated: int
 
 
 class TrackerCategoryIn(CategoryIn):
@@ -73,10 +80,24 @@ class FigureSlot(BaseModel):
     money_out: Decimal
 
 
+class CategoryFigure(BaseModel):
+    # None: the own accounts' entries with no category ("No category").
+    category_id: uuid.UUID | None
+    # As the totals decide it: the category's kind, else the tracker's side (by sign for
+    # "both").
+    side: Literal["in", "out"]
+    # In the base currency, signed as the side's total ("out" is what was spent, so a
+    # refund lowers it); 0 when every counted entry is in another currency.
+    amount: Decimal
+    # Its booked counted entries left out for being in another currency.
+    other_currency: int
+
+
 class TrackerFiguresOut(BaseModel):
     kind: Kind
+    follow_by: FollowBy
     period: str
-    # Counts-in years of every entry the page lists, ascending.
+    # Counts-in years of every dated entry the page lists, ascending.
     years: list[int]
     first_month: str | None
     granularity: Literal["month", "year"]
@@ -91,6 +112,13 @@ class TrackerFiguresOut(BaseModel):
     # for being in another currency, both within the period.
     pending_total: Decimal
     other_currency: int
+    # Entries without a date the page lists (All time only: a year holds none). They count
+    # in All time's totals and by_category, never in series, years or first_month.
+    undated: int
+    # The totals by category: side "in" then "out"; within a side, positive amounts largest
+    # first, then zero and negative ones, then those only in other currencies, and the
+    # "No category" line last.
+    by_category: list[CategoryFigure]
 
 
 class TrackerAccountIn(BaseModel):

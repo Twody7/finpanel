@@ -3,6 +3,8 @@ import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
+import { tracker } from "@/features/trackers/fixtures";
+import { renderTrackerEntries } from "@/features/trackers/testing";
 
 const BAKERY = txn({
   id: "m1",
@@ -230,4 +232,53 @@ test("Edit transaction opens the edit dialog; Cancel gives the keys back to the 
     ).not.toBeInTheDocument(),
   );
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+test("deleting an entry without a date, its Undo brings it back without one", async () => {
+  // Invented: Cabin build is followed by its total; the entry is on its own account.
+  const roof = txn({
+    id: "m9",
+    description: "Roof tiles",
+    counterparty_name: "Roof tiles",
+    remittance_information: null,
+    amount: "-60.0000",
+    source: "manual",
+    account_id: "a-pottery",
+    account_name: "Pottery account",
+    effective_date: "2026-11-30",
+    date_known: false,
+    tracker_id: "tr-pottery",
+  });
+  const deleted = {
+    entry: {
+      id: "m9",
+      account_id: "a-pottery",
+      effective_date: "2026-11-30",
+      amount: "-60.0000",
+      description: "Roof tiles",
+      date_known: false,
+    },
+    previous: [],
+  };
+  let undeleted: unknown;
+  server.use(
+    http.delete("/api/v1/transactions/m9", () => HttpResponse.json(deleted)),
+    http.post("/api/v1/transactions/undelete", async ({ request }) => {
+      undeleted = await request.json();
+      return HttpResponse.json(roof, { status: 201 });
+    }),
+  );
+  const { user } = renderTrackerEntries([roof], {
+    tracker: tracker({ kind: "out", follow_by: "total" }),
+  });
+  const grid = await screen.findByRole("grid");
+  await user.click(
+    within(grid).getByRole("button", { name: "More actions for Roof tiles" }),
+  );
+  await user.click(
+    screen.getByRole("menuitem", { name: "Delete transaction" }),
+  );
+  expect(await screen.findByText("Deleted “Roof tiles”")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(undeleted).toEqual(deleted));
 });

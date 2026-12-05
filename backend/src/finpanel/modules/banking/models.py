@@ -217,6 +217,9 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="bank_transaction_counts_in_set_ck",
         ),
         CheckConstraint("source IN ('bank', 'manual')", name="bank_transaction_source_ck"),
+        CheckConstraint(
+            "date_known OR source = 'manual'", name="bank_transaction_date_known_manual_ck"
+        ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -254,6 +257,11 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # be edited or deleted (transaction_service.update_manual).
     source: Mapped[str] = mapped_column(
         String(6), nullable=False, default="bank", server_default="bank"
+    )
+    # False: an entry added by hand with no date (effective_date then holds the day it was
+    # added, only to satisfy NOT NULL). Only manual rows can be dateless.
+    date_known: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
 
     # Triage (sub-project 3). These columns live here so the transaction list, its filters and

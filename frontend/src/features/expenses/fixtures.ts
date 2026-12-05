@@ -67,6 +67,7 @@ export const txn = (o: Partial<Txn> = {}): Txn => ({
   source: "bank",
   // Empty: no search control on a row unless a test gives it something to search for.
   search_text: "",
+  date_known: true,
   ...o,
 });
 

@@ -97,9 +97,11 @@ export function TrackerChart(props: Props) {
         className="grid place-items-center px-4 text-center text-sm text-text-muted"
         style={{ height: TOP + plotH + LABELS }}
       >
-        {figures.period === "all"
-          ? t("trackers.chart.emptyAll")
-          : t("trackers.chart.empty", { period: figures.period })}
+        {figures.period !== "all"
+          ? t("trackers.chart.empty", { period: figures.period })
+          : figures.years.length === 0 && figures.undated > 0
+            ? t("trackers.chart.allUndated")
+            : t("trackers.chart.emptyAll")}
       </p>
     );
   return <Plot {...props} sides={sides} plotH={plotH} />;

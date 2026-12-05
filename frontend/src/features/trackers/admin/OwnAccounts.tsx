@@ -7,6 +7,7 @@ import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Select } from "@/shared/ui/Select";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { isApiError } from "@/shared/api/errors";
 import type { Account } from "@/features/accounts/useAccounts";
 import { fetchAccountPreview, useTrackerSetup, type Tracker } from "../api";
 import { AddAccountDialog, RemoveAccountDialog } from "./AccountConfirmDialogs";
@@ -46,6 +47,7 @@ export function OwnAccounts({
   const [removing, setRemoving] = useState<Account | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
 
   const own = tracker.account_ids
     .map((id) => accounts.find((a) => a.id === id))
@@ -112,6 +114,7 @@ export function OwnAccounts({
                 })}
                 onClick={() => {
                   setDialogError(null);
+                  setRefused(false);
                   setRemoving(a);
                 }}
               >
@@ -203,6 +206,7 @@ export function OwnAccounts({
         account={removing}
         loading={removeAccount.isPending}
         error={dialogError}
+        refused={refused}
         onCancel={() => setRemoving(null)}
         onConfirm={(showInExpenses) => {
           if (!removing) return;
@@ -220,7 +224,10 @@ export function OwnAccounts({
                   }),
                 });
               },
-              onError: (e) => setDialogError(errorMessage(e, t)),
+              onError: (e) => {
+                setRefused(isApiError(e) && e.status === 409);
+                setDialogError(errorMessage(e, t));
+              },
             },
           );
         }}

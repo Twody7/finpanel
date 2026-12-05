@@ -73,4 +73,5 @@ async def build(session: AsyncSession, household_id: uuid.UUID) -> TrackerFacts:
         own_counted=own_counted,
         kinds={t.id: t.kind for t in by_id.values()},
         counted_in={k: tuple(v) for k, v in counted_in.items()},
+        totals=frozenset(t.id for t in by_id.values() if t.follow_by == "total"),
     )

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -62,7 +64,13 @@ async def _check_name_free(
 
 
 async def create(
-    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, *, name: str, kind: str
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    *,
+    name: str,
+    kind: str,
+    follow_by: str = "time",
 ) -> Tracker:
     await _check_name_free(session, household_id, name, None)
     top = (
@@ -72,7 +80,13 @@ async def create(
             )
         )
     ).scalar_one()
-    t = Tracker(household_id=household_id, name=name.strip(), kind=kind, sort_order=int(top) + 1)
+    t = Tracker(
+        household_id=household_id,
+        name=name.strip(),
+        kind=kind,
+        follow_by=follow_by,
+        sort_order=int(top) + 1,
+    )
     session.add(t)
     await session.flush()
     await audit(
@@ -81,7 +95,7 @@ async def create(
         actor_user_id=actor_id,
         target_type="tracker",
         target_id=str(t.id),
-        metadata={"name": t.name, "kind": kind},
+        metadata={"name": t.name, "kind": kind, "follow_by": follow_by},
     )
     return t
 
@@ -122,6 +136,7 @@ async def update(
     *,
     name: str | None = None,
     kind: str | None = None,
+    follow_by: str | None = None,
     income_counted_in: uuid.UUID | None | object = _UNSET,
     spending_counted_in: uuid.UUID | None | object = _UNSET,
 ) -> Tracker:
@@ -154,6 +169,8 @@ async def update(
     if name is not None:
         t.name = name.strip()
     t.kind = new_kind
+    if follow_by is not None:
+        t.follow_by = follow_by
     t.income_counted_in = new_income
     t.spending_counted_in = new_spending
     await audit(
@@ -168,6 +185,7 @@ async def update(
                 for f, present in (
                     ("name", name is not None),
                     ("kind", kind is not None),
+                    ("follow_by", follow_by is not None),
                     ("income_counted_in", income_counted_in is not _UNSET),
                     ("spending_counted_in", spending_counted_in is not _UNSET),
                 )
@@ -251,7 +269,22 @@ async def delete(
     used = await categories.used_ids(session)
     if any(c.id in used for c in mine):
         raise Conflict(f"'{t.name}' is used by transactions or rules; archive it instead")
-    for account_id in await _own_account_ids(session, household_id, t.id):
+    own = await _own_account_ids(session, household_id, t.id)
+    ids = {c.id for c in mine}
+    stray = 0
+    for account_id in own:
+        stray += await tx.count_dateless_untracked(session, household_id, account_id, ids)
+    if stray == 1:
+        raise Conflict(
+            f"{t.name}'s accounts hold 1 entry without a date that is in none of its "
+            "categories. Archive it instead, or give it a date first."
+        )
+    if stray:
+        raise Conflict(
+            f"{t.name}'s accounts hold {stray} entries without a date that are in none of its "
+            "categories. Archive it instead, or give them a date first."
+        )
+    for account_id in own:
         await remove_account(
             session, household_id, actor_id, t.id, account_id, show_in_expenses=show_in_expenses
         )
@@ -302,6 +335,35 @@ async def add_category(
         tracker_id=tracker_id,
         **fields,  # type: ignore[arg-type]
     )
+
+
+@dataclass(frozen=True)
+class Undated:
+    """Per tracker: its entries without a date (`count`, what its page lists under No date),
+    and whether its own accounts hold one in none of its categories (`stray`)."""
+
+    count: int = 0
+    stray: bool = False
+
+
+async def undated(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    category_tracker: Mapping[uuid.UUID, uuid.UUID],
+    account_tracker: Mapping[uuid.UUID, uuid.UUID],
+) -> dict[uuid.UUID, Undated]:
+    """Every tracker's entries without a date, in one query: an entry is its own account's
+    tracker's, else its category's (`TrackerFacts.tracker_of`)."""
+    out: dict[uuid.UUID, Undated] = {}
+    for account_id, category_id, n in await tx.dateless_counts(session, household_id):
+        own = account_tracker.get(account_id)
+        mine = None if category_id is None else category_tracker.get(category_id)
+        owner = own if own is not None else mine
+        if owner is None:
+            continue
+        was = out.get(owner, Undated())
+        out[owner] = Undated(was.count + n, was.stray or (own is not None and mine != own))
+    return out
 
 
 async def _own_account_ids(
@@ -379,6 +441,30 @@ async def add_account(
     await session.flush()
 
 
+async def _refuse_freeing_dateless(
+    session: AsyncSession, household_id: uuid.UUID, tracker_id: uuid.UUID, account: banking.Account
+) -> None:
+    """Freed, the account's entries without a date in none of the tracker's categories would
+    belong to no tracker: refused until each has a date or one of its categories."""
+    t = await get(session, household_id, tracker_id)
+    mine = await categories.list_categories(session, include_archived=True, trackers=t.id)
+    stray = await tx.count_dateless_untracked(
+        session, household_id, account.id, {c.id for c in mine}
+    )
+    if stray == 1:
+        raise Conflict(
+            f"{account.display_name} holds 1 entry without a date that is in none of "
+            f"{t.name}'s categories. Removed, it would belong to no tracker: give it a date or "
+            f"one of its categories first. It's under No date on {t.name}'s page."
+        )
+    if stray:
+        raise Conflict(
+            f"{account.display_name} holds {stray} entries without a date that are in none of "
+            f"{t.name}'s categories. Removed, they would belong to no tracker: give each a date "
+            f"or one of its categories first. They're under No date on {t.name}'s page."
+        )
+
+
 async def remove_account(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -393,6 +479,7 @@ async def remove_account(
     account = await banking.get_account(session, account_id, household_id)
     if account.tracker_id != tracker_id:
         raise NotFound("That account doesn't belong to this tracker")
+    await _refuse_freeing_dateless(session, household_id, tracker_id, account)
     await banking.set_tracker(session, account, None)
     await banking.set_in_expenses(session, account, show_in_expenses)
     await audit(

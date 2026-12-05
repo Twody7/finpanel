@@ -108,7 +108,7 @@ async def test_deleting_a_paired_entry_releases_its_peer_and_restore_puts_both_b
     into = await add_tx(db, savings, "50.00", DAY, counterparty=None, remittance="TRANSFER IN")
     await tx.pair_transfer(db, household.id, entry_id, into.id, source="manual")
     record, snaps = await tx.delete_manual(db, household.id, entry_id)
-    assert record == tx.ManualRecord(entry_id, everyday.id, _fields("-50.00", "To savings"))
+    assert record == tx.ManualRecord(entry_id, everyday.id, _fields("-50.00", "To savings"), DAY)
     assert [s.id for s in snaps] == [entry_id, into.id]
     assert await db.get(BankTransaction, entry_id) is None
     assert (into.classification, into.transfer_peer_id) == (None, None)
