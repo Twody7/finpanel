@@ -196,21 +196,8 @@ describe("TrackersPage figures", () => {
     await waitFor(() =>
       expect(document.title).toMatch(/^Pottery stall · Trackers/),
     );
-    expect(
-      screen.getByRole("link", { name: "Edit Pottery stall in Admin" }),
-    ).toHaveAttribute("href", expect.stringContaining("tracker=tr-pottery"));
-  });
-
-  test("the Edit link is an icon-only square, with no side padding to squeeze its icon", async () => {
-    renderTracker("/trackers/tr-pottery");
-    const edit = await screen.findByRole("link", {
-      name: "Edit Pottery stall in Admin",
-    });
-    const classes = edit.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["h-10", "w-10"]));
-    // A button's px-4 beside the square's px-0 wins in the stylesheet's order and leaves
-    // the 16px icon 6px wide.
-    expect(classes.filter((c) => /^px-/.test(c))).toEqual([]);
+    // Editing lives in Admin → Trackers; the page carries no shortcut to it (owner).
+    expect(screen.queryByRole("link", { name: /in Admin$/ })).toBeNull();
   });
 });
 
@@ -700,12 +687,9 @@ describe("TrackersPage states", () => {
     ).toBeInTheDocument();
   });
 
-  test("a failed first load says why and keeps the Edit link", async () => {
+  test("a failed first load says why", async () => {
     renderTracker("/trackers/tr-pottery", { failFigures: true });
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Edit Pottery stall in Admin" }),
-    ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 });

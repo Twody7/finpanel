@@ -3371,8 +3371,6 @@
     "menuHint": "Shows once a tracker exists",
     "title": "Trackers",
     "docTitle": "{{name}} · Trackers",
-    "edit": "Edit {{name}} in Admin",
-    "editTip": "Edit in Admin",
     "period": {
       "label": "Period",
       "all": "All time"

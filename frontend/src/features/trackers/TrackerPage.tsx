@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Layers, Plus, Settings2 } from "lucide-react";
+import { Layers, Plus } from "lucide-react";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
@@ -16,11 +16,9 @@ import { Button, buttonClass } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { iconButtonClass } from "@/shared/ui/IconButton";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import { Tooltip } from "@/shared/ui/Tooltip";
 import {
   readTrackerPeriod,
   useTrackerFigures,
@@ -33,25 +31,6 @@ import { FiguresCard } from "./FiguresCard";
 import { PeriodControl } from "./PeriodControl";
 import type { TrackersSearch } from "./search";
 import { TrackerEntries } from "./TrackerEntries";
-
-/** The ⚙ beside the period: the tracker's settings, in Admin → Trackers. */
-export function EditTrackerLink({ tracker }: { tracker: Tracker }) {
-  const { t } = useTranslation();
-  return (
-    <Tooltip label={t("trackers.editTip")} side="top">
-      <Link
-        to="/admin/{-$tab}"
-        params={{ tab: "trackers" }}
-        search={{ tracker: tracker.id }}
-        aria-label={t("trackers.edit", { name: tracker.name })}
-        // The square's own look: a button's px-4 would squeeze the icon to 6px.
-        className={iconButtonClass("md", "secondary")}
-      >
-        <Settings2 aria-hidden="true" className="h-4 w-4" />
-      </Link>
-    </Tooltip>
-  );
-}
 
 /**
  * One tracker's page (UX §2, owner choices 2 and 5): its name and period, its figures and
@@ -191,15 +170,17 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
       <PageHeader
         title={tracker.name}
         actions={
-          <>
-            {!total && figures.isPending && (
-              <Delayed>
-                <Skeleton className="h-10 w-64 rounded-md" />
-              </Delayed>
-            )}
-            {control}
-            <EditTrackerLink tracker={tracker} />
-          </>
+          // Editing lives in Admin → Trackers (owner): the header holds the period only.
+          !total && (figures.isPending || control) ? (
+            <>
+              {figures.isPending && (
+                <Delayed>
+                  <Skeleton className="h-10 w-64 rounded-md" />
+                </Delayed>
+              )}
+              {control}
+            </>
+          ) : undefined
         }
       />
       {figures.isPending ||
