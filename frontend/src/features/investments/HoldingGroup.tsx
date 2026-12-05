@@ -9,6 +9,7 @@ import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Sensitive } from "@/shared/ui/Sensitive";
+import { useRowOpen } from "@/shared/ui/rowOpen";
 import type { Group, Line } from "./api";
 import { Arrow, toneOf } from "./ChangeFigure";
 import { compareUnits } from "./entryForm";
@@ -69,6 +70,10 @@ export type LineHandlers = {
   onSell: (line: Line) => void;
   onMenu: (line: Line, action: MenuAction) => void;
   onRelist: (line: Line) => void;
+  /** Opens the line's view (a click on the line, or its ticker and name). */
+  onView: (line: Line) => void;
+  /** Where each line's opener button is kept, by instrument id: focus goes back there. */
+  openers: Map<string, HTMLButtonElement>;
   /** Whether an account the line is held in is archived (known once accounts load). */
   isArchived: (accountId: string) => boolean;
   /** Whether it is synced from Kraken: its units change only there. */
@@ -124,66 +129,51 @@ export function HoldingGroup({
   );
 }
 
-function HoldingLine({
-  line,
-  currency,
-  onBuy,
-  onSell,
-  onMenu,
-  onRelist,
-  isArchived,
-  isExchange,
-}: { line: Line; currency: string } & LineHandlers) {
-  const { t, i18n } = useTranslation();
-  const locale = useLocale();
-  const vocab = displayLocale(i18n.language, locale);
-  const [menuOpen, setMenuOpen] = useState(false);
+/**
+ * What a line lets a person do, worked out once for its row and its view: whether it is
+ * Kraken's alone, and whether History, Sell and Edit units are offered.
+ */
+export function useLineRights(
+  line: Line,
+  isArchived: (accountId: string) => boolean,
+  isExchange: (accountId: string) => boolean,
+) {
   const owner = useOwner();
   const children = useActiveChildren();
   const sharing = !owner && children.length > 0;
-  const now = new Date();
-  const { instrument, price } = line;
-  const name = instrument.name;
-  // Held no more: listed, muted, for a month after its last entry, so History can still undo a
-  // mistaken sale. Its figures say nothing of today's worth.
   const soldOut = line.sold_out;
-  const muted = soldOut ? "text-text-muted" : "text-text";
   // Kraken's coins are found by Kraken's code and never moved to another listing (Ruling 97):
   // another market is only offered where some units were entered by hand.
   const fromKraken =
     line.accounts.length > 0 &&
     line.accounts.every((a) => isExchange(a.account_id));
   // A code Kraken reports that no price source knows: a line named after it, never priced.
-  const unknownAsset = fromKraken && instrument.kind === "other";
-  // The ticker leads the line; the market leads the one under it. A coin's "exchange" is its
-  // price source, and an unknown code's is Kraken, which its account already says.
-  const market =
-    instrument.kind === "crypto" || unknownAsset
-      ? null
-      : instrument.exchange_name;
-  // A name that only repeats the ticker (Kraken's unknown codes) is left out.
-  const showName =
-    name.trim().toLowerCase() !== instrument.symbol.trim().toLowerCase();
-  const units = (
-    <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
-  );
-  // A unit count like any other: blurred under "Hide amounts".
-  const upcoming = line.upcoming ? (
-    <Trans
-      i18nKey="investments.line.upcoming"
-      values={{
-        units: lineUnits(
-          line.upcoming.units,
-          instrument.kind,
-          locale,
-          "exceptZero",
-        ),
-        day: shortDay(line.upcoming.day, vocab),
-      }}
-      components={{ units: <Sensitive>{null}</Sensitive> }}
-    />
-  ) : null;
+  const unknownAsset = fromKraken && line.instrument.kind === "other";
+  const byHand = line.accounts.some((a) => a.by_hand);
+  // History reads the entries, so it is there whenever any were recorded by hand: in an open
+  // account, a sold-out line, or an archived account (read-only there). Sell needs units held
+  // by hand in an open account; Edit units an open by-hand account. On the household's page,
+  // while there are children, a line sold out keeps Edit units: units given wholly to a child
+  // can be moved back.
+  const readable =
+    byHand || soldOut || line.accounts.some((a) => isArchived(a.account_id));
+  const canSell =
+    !soldOut &&
+    line.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
+  const canEdit = byHand && (!soldOut || sharing);
+  return { fromKraken, unknownAsset, byHand, readable, canSell, canEdit };
+}
 
+/**
+ * A line's price as its row shows it: the amount, when it is from, its age once stale, and
+ * the day's move (Rulings 45, 48), with what screen readers hear in their place.
+ */
+export function useLinePrice(line: Line, now: Date) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const { price } = line;
+  const soldOut = line.sold_out;
   // When the price is from, said once per line for screen readers and on hover. A close is
   // the day it closed, not the UTC second it was stored under.
   const priceWhen = price ? when(price.as_of, now, vocab, locale) : null;
@@ -247,31 +237,104 @@ function HoldingLine({
   const priceSaid = daySaid
     ? t("investments.line.priceSr", { priceFrom, move: daySaid })
     : priceFrom;
+  return {
+    priceText,
+    priceFrom,
+    staleBadge,
+    dayMove,
+    dayTone,
+    daySaid,
+    priceSaid,
+  };
+}
+
+/** A line's units still to come ("+2 from 25 Oct"), blurred under "Hide amounts". */
+export function Upcoming({ line }: { line: Line }) {
+  const { i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  if (!line.upcoming) return null;
+  return (
+    <Trans
+      i18nKey="investments.line.upcoming"
+      values={{
+        units: lineUnits(
+          line.upcoming.units,
+          line.instrument.kind,
+          locale,
+          "exceptZero",
+        ),
+        day: shortDay(line.upcoming.day, vocab),
+      }}
+      components={{ units: <Sensitive>{null}</Sensitive> }}
+    />
+  );
+}
+
+function HoldingLine({
+  line,
+  currency,
+  onBuy,
+  onSell,
+  onMenu,
+  onRelist,
+  onView,
+  openers,
+  isArchived,
+  isExchange,
+}: { line: Line; currency: string } & LineHandlers) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const now = new Date();
+  const { instrument, price } = line;
+  const name = instrument.name;
+  // Held no more: listed, muted, for a month after its last entry, so History can still undo a
+  // mistaken sale. Its figures say nothing of today's worth.
+  const soldOut = line.sold_out;
+  const muted = soldOut ? "text-text-muted" : "text-text";
+  const { unknownAsset, byHand, readable, canSell } = useLineRights(
+    line,
+    isArchived,
+    isExchange,
+  );
+  // The ticker leads the line; the market leads the one under it. A coin's "exchange" is its
+  // price source, and an unknown code's is Kraken, which its account already says.
+  const market =
+    instrument.kind === "crypto" || unknownAsset
+      ? null
+      : instrument.exchange_name;
+  // A name that only repeats the ticker (Kraken's unknown codes) is left out.
+  const showName =
+    name.trim().toLowerCase() !== instrument.symbol.trim().toLowerCase();
+  const units = (
+    <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
+  );
+  // A unit count like any other: blurred under "Hide amounts".
+  const upcoming = line.upcoming ? <Upcoming line={line} /> : null;
+  const { priceText, priceFrom, staleBadge, dayMove, dayTone, priceSaid } =
+    useLinePrice(line, now);
 
   // Only units still to come: nothing is held yet, so there is no value to show. Units at
   // their own scale: 0.00005 of a coin is something.
   const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
-  const byHand = line.accounts.some((a) => a.by_hand);
   const named = { name, symbol: instrument.symbol };
-  // History reads the entries, so it is there whenever any were recorded by hand: in an open
-  // account, a sold-out line, or an archived account (read-only there). Sell needs units held
-  // by hand in an open account; Edit units an open by-hand account. On the household's page,
-  // while there are children, a line sold out keeps Edit units: units given wholly to a child
-  // can be moved back.
-  const readable =
-    byHand || soldOut || line.accounts.some((a) => isArchived(a.account_id));
-  const canSell =
-    !soldOut &&
-    line.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
-  const canEdit = byHand && (!soldOut || sharing);
-  const actionsOffered = [
-    ...(canEdit ? [["edit", "investments.line.editUnits"] as const] : []),
-    ...(readable ? [["history", "investments.line.history"] as const] : []),
-  ] as readonly (readonly [MenuAction, string])[];
-  const menu = actionsOffered.map(([action, key]) => ({
-    label: t(key),
-    onSelect: () => onMenu(line, action),
-  }));
+  // Edit units is the view's pencil (row view dialog, owner's answer B): the menu keeps History.
+  const menu = readable
+    ? [
+        {
+          label: t("investments.line.history"),
+          onSelect: () => onMenu(line, "history"),
+        },
+      ]
+    : [];
+  const view = () => {
+    setMenuOpen(false);
+    onView(line);
+  };
+  // A click anywhere on the line but its buttons opens its view (spec §4.1).
+  const rowOpen = useRowOpen(view);
   // Priced, but not in the base currency: no rate to count it with.
   const noRate = line.value === null && price !== null && !soldOut;
 
@@ -279,7 +342,7 @@ function HoldingLine({
 
   return (
     <>
-      <div role="row" className={ROW}>
+      <div role="row" className={`${ROW} cursor-pointer`} {...rowOpen}>
         {/* The holding: its logo, its ticker and name, then (stacked only, shown to the eye)
           units × price, then its market and the accounts it is held in. */}
         <div
@@ -289,24 +352,38 @@ function HoldingLine({
           <InstrumentLogo instrument={instrument} size="md" />
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-w-0 items-baseline gap-2">
-              {/* Never cut: only a code longer than the column wraps, and the name gives way. */}
-              <span
-                translate="no"
-                className={`max-w-full shrink-0 break-all text-sm font-semibold ${muted}`}
+              {/* The line's one opener (its ticker and name), styled as the text it
+                  replaces. Never cut: only a code longer than the column wraps, and the
+                  name gives way. */}
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                ref={(el) => {
+                  if (el) openers.set(instrument.id, el);
+                  else openers.delete(instrument.id);
+                }}
+                onClick={view}
+                className="flex min-w-0 max-w-full items-baseline gap-2 rounded-sm text-left"
               >
-                {instrument.symbol}
-              </span>
-              {showName && (
-                <>
-                  <span className="sr-only">, </span>
-                  <span
-                    title={name}
-                    className="min-w-0 truncate text-sm text-text-muted"
-                  >
-                    {name}
-                  </span>
-                </>
-              )}
+                <span
+                  translate="no"
+                  className={`max-w-full shrink-0 break-all text-sm font-semibold ${muted}`}
+                >
+                  {instrument.symbol}
+                </span>
+                {showName && (
+                  <>
+                    {/* The space outside the hidden comma: kept in the button's name. */}
+                    <span className="sr-only">,</span>{" "}
+                    <span
+                      title={name}
+                      className="min-w-0 truncate text-sm text-text-muted"
+                    >
+                      {name}
+                    </span>
+                  </>
+                )}
+              </button>
               {soldOut && (
                 <span
                   title={t("investments.line.soldOutHint")}
@@ -445,7 +522,12 @@ function HoldingLine({
           )}
         </div>
 
-        <div role="cell" className={`[grid-area:actions] ${AT_WIDE}`}>
+        {/* The buttons' cell, its phone line included: a near miss opens nothing. */}
+        <div
+          role="cell"
+          data-row-control=""
+          className={`cursor-auto [grid-area:actions] ${AT_WIDE}`}
+        >
           {actions && (
             <div className={ACTIONS}>
               {line.can_buy_more ? (
@@ -492,7 +574,11 @@ function HoldingLine({
       {/* A never-priced line's notice: a row of its own, one cell across the columns, so it
         is never announced as another column. It reads as part of the line above. */}
       {price === null && !soldOut && (
-        <div role="row" className={`px-4 pb-2.5 sm:px-5 ${SUBGRID}`}>
+        <div
+          role="row"
+          className={`cursor-pointer px-4 pb-2.5 sm:px-5 ${SUBGRID}`}
+          {...rowOpen}
+        >
           <div
             role="cell"
             aria-colspan={COLUMNS}
@@ -530,7 +616,7 @@ function HoldingLine({
 }
 
 /** "No price yet. Next try at 12:10.", with the server's time. */
-function NextTry({
+export function NextTry({
   line,
   now,
   vocab,

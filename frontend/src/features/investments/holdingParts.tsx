@@ -40,10 +40,13 @@ export const exactUnits = (units: string, locale: string) =>
 export function LineSubtitle({
   line,
   show = "holding",
+  flush = false,
 }: {
   line: Line;
   /** "holding": units and price; "units": units only (Edit units); "name": neither. */
   show?: "holding" | "units" | "name";
+  /** In a holder that already sits it close under the title (a holding's view). */
+  flush?: boolean;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -51,7 +54,9 @@ export function LineSubtitle({
   const owner = useOwner();
   const crypto = instrument.kind === "crypto";
   return (
-    <p className="-mt-3 flex items-start gap-2 text-sm text-text-muted">
+    <p
+      className={`${flush ? "" : "-mt-3 "}flex items-start gap-2 text-sm text-text-muted`}
+    >
       <InstrumentLogo instrument={instrument} size="xs" />
       <span className="min-w-0">
         {crypto || show === "units"

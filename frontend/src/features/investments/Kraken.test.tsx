@@ -84,7 +84,12 @@ test("a line held only at Kraken has no Buy, Sell or menu, and says it is synced
       "sr-only",
     ),
   );
-  expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  // Only its opener (ticker and name): no Buy, Sell or menu.
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["EXC, Example Coin"]);
 });
 
 test("a coin held at Kraken alone can be bought into another account, never Kraken", async () => {

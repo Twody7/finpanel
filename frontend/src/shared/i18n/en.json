@@ -2854,6 +2854,15 @@
       "syncedFrom": "Synced from Kraken",
       "noPriceSource": "No price source for {{symbol}} · not counted"
     },
+    "view": {
+      "units": "Units",
+      "price": "Price",
+      "kind": "Kind",
+      "isin": "ISIN",
+      "copyIsin": "Copy ISIN",
+      "heldIn": "Held in",
+      "krakenOnly": "Synced from Kraken: its units change only there."
+    },
     "empty": {
       "title": "No investments yet",
       "body": "Add what you hold. Prices update on their own."

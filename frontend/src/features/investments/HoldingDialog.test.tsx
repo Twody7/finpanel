@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import type { Account } from "@/features/accounts/useAccounts";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
-import type { Entry, EntryIn, Listing, Overview } from "./api";
+import type { Entry, EntryIn, Line, Listing, Overview } from "./api";
+import { EditUnitsDialog } from "./EditUnitsDialog";
 import { addUnits } from "./entryForm";
 import {
   accountFixture,
@@ -219,19 +220,31 @@ function deletedFixture(id: string) {
   };
 }
 
+/** What a test opens: one of the page's requests, or Edit units on its own (the page opens it
+ *  in a holding's view, `HoldingView`, in place). */
+type Opened = HoldingRequest | { mode: "edit"; line: Line };
+
+function Shown({ request, onClose }: { request: Opened; onClose: () => void }) {
+  return request.mode === "edit" ? (
+    <EditUnitsDialog line={request.line} onClose={onClose} />
+  ) : (
+    <HoldingDialog request={request} onClose={onClose} />
+  );
+}
+
 /** The page's part: the dialog is mounted while a request is open, and closing unmounts it.
  *  A child's page sets the owner every dialog acts for. */
-function Host({ request, owner }: { request: HoldingRequest; owner?: Owner }) {
+function Host({ request, owner }: { request: Opened; owner?: Owner }) {
   const [open, setOpen] = useState(true);
   return open ? (
     <OwnerContext.Provider value={owner}>
-      <HoldingDialog request={request} onClose={() => setOpen(false)} />
+      <Shown request={request} onClose={() => setOpen(false)} />
     </OwnerContext.Provider>
   ) : null;
 }
 
 function open(
-  request: HoldingRequest,
+  request: Opened,
   opts: Parameters<typeof serve>[0] & { owner?: Owner } = {},
 ) {
   const calls = serve(opts);
@@ -2540,10 +2553,10 @@ function owners(
 }
 
 /** The page's part, with a way to open the dialog again in the same session (cache). */
-function Reopenable({ request }: { request: HoldingRequest }) {
+function Reopenable({ request }: { request: Opened }) {
   const [open, setOpen] = useState(true);
   return open ? (
-    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+    <Shown request={request} onClose={() => setOpen(false)} />
   ) : (
     <button type="button" onClick={() => setOpen(true)}>
       Open again
