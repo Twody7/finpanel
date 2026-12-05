@@ -176,9 +176,8 @@ function show() {
   );
 }
 
-const band = () =>
-  screen.findByRole("region", { name: /this month at a glance/i });
-/** The band's cell whose <dt> reads `label`. */
+const band = () => screen.findByRole("region", { name: "Money now" });
+/** The money card's group whose <dt> reads `label`. */
 async function cellOf(label: string) {
   const b = await band();
   const term = await waitFor(() => {
@@ -201,16 +200,16 @@ test("the freshness row sits in the Everyday money cell: the oldest sync, and a 
   show();
   const cell = await cellOf("Everyday money");
   const button = await syncButton(cell);
-  // A real secondary button with a short visible label; the name says what it syncs.
+  // Home's one large primary action, with a short visible label; the name says what it syncs.
   expect(button).toHaveTextContent(/^Sync$/);
-  expect(button).not.toHaveClass("bg-primary");
+  expect(button).toHaveClass("bg-primary", "min-h-12");
   expect(within(cell).getByText(/^Synced/)).toHaveTextContent(
     "Synced 23 minutes ago",
   );
   const time = cell.querySelector("time")!;
   expect(time).toHaveAttribute("dateTime", joint.last_synced_at);
   expect(time).toHaveAttribute("title");
-  // Valid inside the band's <dl>: the row is a <dd> of the figure's own group.
+  // Valid inside the card's <dl>: the row is a <dd> of the figure's own group.
   expect(button.closest("dd")).not.toBeNull();
   expect(within(cell).getAllByRole("status")[0]!.closest("dd")).not.toBeNull();
   // Only one Sync on the page, and not in Cash available.
@@ -222,7 +221,7 @@ test("the freshness row sits in the Everyday money cell: the oldest sync, and a 
 test("with no everyday account, the row sits in Cash available, as fresh as the oldest bank account", async () => {
   serve([joint, { ...daily, last_synced_at: ago(50 * MIN) }], []);
   show();
-  const cash = await screen.findByTestId("currency-totals");
+  const cash = await cellOf("Cash available");
   await syncButton(cash);
   expect(cash).toHaveTextContent("Synced 50 minutes ago");
 });
@@ -237,13 +236,14 @@ test("no row and no button with only manual accounts", async () => {
   ).not.toBeInTheDocument();
 });
 
-test("no row when every everyday account is manual: syncing can't change that figure", async () => {
+test("when every everyday account is manual, the row speaks for the bank accounts Sync refreshes", async () => {
   serve([wallet, joint], ["m1"]);
   show();
-  await cellOf("Everyday money");
-  expect(
-    screen.queryByRole("button", { name: "Sync all bank accounts" }),
-  ).not.toBeInTheDocument();
+  const cell = await cellOf("Everyday money");
+  await syncButton(cell);
+  expect(within(cell).getByText(/^Synced/)).toHaveTextContent(
+    "Synced 23 minutes ago",
+  );
 });
 
 test("Sync: one POST, Syncing while busy, then Synced just now with the count, one toast, and a fresh figure", async () => {
@@ -361,7 +361,9 @@ test("disabled, saying why, when every everyday account is rate-limited; enabled
   );
   const { unmount } = show();
   let button = await syncButton(await cellOf("Everyday money"));
-  expect(button).toBeDisabled();
+  // aria-disabled, not disabled: it stays in the tab order, so its reason is heard.
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).toBeEnabled();
   // One short line on Home; the reason in full for the disabled button.
   expect(
     within(await cellOf("Everyday money")).getByText(/^Rate-limited/),
@@ -374,7 +376,7 @@ test("disabled, saying why, when every everyday account is rate-limited; enabled
   serve([{ ...joint, ...limited }, daily], ["a1", "a2"]);
   show();
   button = await syncButton(await cellOf("Everyday money"));
-  expect(button).toBeEnabled();
+  expect(button).not.toHaveAttribute("aria-disabled");
 });
 
 test("reconnect: disabled when every everyday account waits for it, with the link to Accounts", async () => {
@@ -382,7 +384,7 @@ test("reconnect: disabled when every everyday account waits for it, with the lin
   show();
   const cell = await cellOf("Everyday money");
   const button = await syncButton(cell);
-  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("aria-disabled", "true");
   expect(button).toHaveAccessibleDescription(
     "Bank access ended for Joint everyday: reconnect it in Accounts.",
   );
@@ -397,7 +399,7 @@ test("failed: one short line linking to Accounts; the button stays on to retry",
   serve([{ ...joint, last_sync_status: "error" }, daily], ["a1", "a2"]);
   show();
   const cell = await cellOf("Everyday money");
-  expect(await syncButton(cell)).toBeEnabled();
+  expect(await syncButton(cell)).not.toHaveAttribute("aria-disabled");
   expect(within(cell).getByText("Couldn't sync")).toBeInTheDocument();
   expect(
     within(cell).getByRole("link", { name: "Open Accounts" }),
@@ -465,8 +467,8 @@ test("the time ticks each minute without touching the live region", () => {
     "Synced 24 minutes ago",
   );
   expect(live).toBeEmptyDOMElement();
-  // The row's height is reserved, so it never pops in.
-  expect(live.parentElement).toHaveClass("min-h-8");
+  // The status line's height is reserved, so the button never moves when it changes.
+  expect(screen.getByText(/^Synced/).closest("p")).toHaveClass("min-h-5");
 });
 
 test("a scheduled sync seen in the accounts poll refreshes the everyday figure, with no click", async () => {
@@ -537,9 +539,7 @@ test("a scheduled sync seen in the accounts poll refreshes the net worth figure 
       <HomePage />
     </TestProviders>,
   );
-  const band = await screen.findByRole("region", {
-    name: /this month at a glance/i,
-  });
+  const band = await screen.findByRole("region", { name: "Money now" });
   await within(band).findByText("€412,345.67");
 
   // The worker synced on its own; the accounts list's next poll carries it.

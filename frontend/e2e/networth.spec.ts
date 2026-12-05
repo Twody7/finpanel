@@ -162,18 +162,29 @@ test("Delete takes the flat and its value out of the figures", async ({
   expect(units(after.liquid)).toBe(units(before.liquid));
 });
 
-test("Home's first figure is Net worth, linking to the page", async ({
+test("Home shows Liquid then Net worth, each linking to the page", async ({
   page,
 }) => {
   await page.goto("/");
-  const band = page.getByRole("region", { name: /this month at a glance/i });
-  const first = band.getByRole("term").first();
-  await expect(first).toHaveText(/^Net worth/);
-  await expect(
-    first.getByRole("link", { name: "Net worth", exact: true }),
-  ).toHaveAttribute("href", "/net-worth");
-  // Cash available is still there, beside it.
-  await expect(
-    band.getByRole("term").filter({ hasText: /^Cash available/ }),
-  ).toBeVisible();
+  const money = page.getByRole("region", { name: "Money now" });
+  const terms = money.getByRole("term");
+  const liquid = terms.filter({ hasText: /^Liquid/ });
+  const total = terms.filter({ hasText: /^Net worth/ });
+  await expect(liquid).toBeVisible();
+  await expect(total).toBeVisible();
+  // Liquid comes first: the owner reads it before Net worth.
+  const order = await terms.allTextContents();
+  expect(order.findIndex((t) => t.startsWith("Liquid"))).toBeLessThan(
+    order.findIndex((t) => t.startsWith("Net worth")),
+  );
+  for (const [term, name] of [
+    [liquid, "Liquid"],
+    [total, "Net worth"],
+  ] as const)
+    await expect(term.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "href",
+      "/net-worth",
+    );
+  // Cash available is still there.
+  await expect(terms.filter({ hasText: /^Cash available/ })).toBeVisible();
 });

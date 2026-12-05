@@ -37,7 +37,7 @@ const TEXT: Record<Exclude<Tone, null>, string> = {
 };
 
 /**
- * How fresh a Home figure is, and the household's Sync all beside it: "Synced 23 minutes ago"
+ * How fresh Home's headline figure is, and the household's Sync all as a large button beneath: "Synced 23 minutes ago"
  * with a Sync button, "Syncing" while runs are followed, then "Synced just now · N new
  * transactions", or, in a few words, what keeps it from being current with where to fix it. The
  * figure's accounts (`accounts`) decide the status; Sync still syncs every bank account, as
@@ -148,15 +148,14 @@ export function SyncFreshness({
       : t("home.sync.rateLimitedReason");
 
   return (
-    // A <dd> of the figure's own group, so the band's <dl> stays valid. It decides by its
-    // own width: from 21rem the status and the button share one line; narrower (a phone, two
-    // columns, the one-row band on a wide screen) the button always has its own line, on the
-    // right. Either way the height is reserved from the band's first paint, whatever the
-    // status says, so the band never moves when it changes.
-    <dd className="mt-2 [container-type:inline-size]">
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 [@container(max-width:21rem)]:min-h-[3.75rem]">
+    // A <dd> of the hero's own group, so its <dl> stays valid, at the hero's foot. It decides
+    // by its own width: from 40rem the status sits left of the button; narrower, the status
+    // has its line and the button takes the full width beneath. Its height is the same
+    // whatever the status says, so the hero never moves when it changes.
+    <dd className="mt-auto pt-5 [container-type:inline-size]">
+      <div className="flex flex-col gap-3 [@container(min-width:40rem)]:flex-row [@container(min-width:40rem)]:items-center">
         <p
-          className={`flex min-w-0 items-center gap-2 text-sm [@container(max-width:21rem)]:basis-full ${
+          className={`flex min-h-5 min-w-0 items-center gap-2 text-sm ${
             tone ? TEXT[tone] : "text-text-muted"
           }`}
         >
@@ -174,15 +173,18 @@ export function SyncFreshness({
           </span>
         )}
         <Button
-          variant="secondary"
-          size="sm"
-          className="ml-auto"
-          icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+          // Home's one headline action: syncing destroys nothing and is what Home is opened
+          // for. Blue, never green.
+          size="lg"
+          className="w-full [@container(min-width:40rem)]:ml-auto [@container(min-width:40rem)]:w-auto [@container(min-width:40rem)]:min-w-40"
+          icon={<RefreshCw aria-hidden="true" className="h-5 w-5" />}
           loading={busy}
-          disabled={status.blocked}
+          // aria-disabled, not disabled: the button stays in the tab order, so its reason
+          // (aria-describedby) is heard.
+          aria-disabled={status.blocked || undefined}
           aria-label={t("home.sync.buttonLabel")}
           aria-describedby={reason ? reasonId : undefined}
-          onClick={run}
+          onClick={status.blocked ? undefined : run}
         >
           {t("home.sync.button")}
         </Button>

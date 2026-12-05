@@ -11,6 +11,7 @@ export function Stat({
   emphasis = false,
   fit = false,
   nowrap = false,
+  compact = false,
   extra,
 }: {
   label: ReactNode;
@@ -25,6 +26,8 @@ export function Stat({
   fit?: boolean;
   /** The figure never breaks inside a number, at its usual size (a cell as wide as the band). */
   nowrap?: boolean;
+  /** A secondary figure under a larger one: one step smaller, never breaking inside a number. */
+  compact?: boolean;
   /** More of the figure's description under the note, rendered as given: it must be a
    *  `<dd>` (or nothing) to keep the band's `<dl>` valid. */
   extra?: ReactNode;
@@ -36,11 +39,13 @@ export function Stat({
         className={`font-semibold tabular-nums tracking-tight text-text ${
           emphasis
             ? "text-3xl"
-            : fit
-              ? "whitespace-nowrap text-xl sm:text-2xl"
-              : nowrap
-                ? "whitespace-nowrap text-2xl"
-                : "text-2xl"
+            : compact
+              ? "whitespace-nowrap text-xl"
+              : fit
+                ? "whitespace-nowrap text-xl sm:text-2xl"
+                : nowrap
+                  ? "whitespace-nowrap text-2xl"
+                  : "text-2xl"
         }`}
       >
         {value}

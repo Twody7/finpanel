@@ -78,7 +78,7 @@ export function InvestmentsFigure({
   return (
     <div className={`${CELL} ${className}`}>
       <Stat
-        nowrap
+        compact
         label={
           <AppLink to="/investments" className="link">
             {t("home.kpi.investments")}

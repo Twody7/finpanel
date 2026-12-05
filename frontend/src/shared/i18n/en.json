@@ -109,6 +109,16 @@
       "netWorth": "Net worth",
       "netWorthLiquid": "Liquid"
     },
+    "money": {
+      "title": "Money now",
+      "markEveryday": "Mark an everyday account in Monthly plan"
+    },
+    "trackers": {
+      "title": "Trackers",
+      "allTime": "All time",
+      "viewAll_one": "View all {{count}} trackers",
+      "viewAll_other": "View all {{count}} trackers"
+    },
     "sync": {
       "button": "Sync",
       "buttonLabel": "Sync all bank accounts",
@@ -145,55 +155,24 @@
       "byCategory": "By category",
       "categoryChart": "Monthly spending by category"
     },
-    "categories": {
-      "title": "Biggest spending categories",
-      "overview": "See overview",
-      "empty": "Nothing categorised as spending yet.",
-      "toSort": "To categorise",
-      "share": "· {{share}}",
-      "more_one": "+{{count}} more",
-      "more_other": "+{{count}} more"
-    },
     "balances": {
-      "title": "Accounts",
-      "manage": "Manage",
       "noConversion": "Each currency is totalled on its own.",
       "currencyTotal": "{{currency}} total",
       "empty": {
         "title": "No accounts yet",
         "body": "Connect a bank or add a manual account to see your balances here.",
         "action": "Go to Accounts"
-      },
-      "viewAll": "View all {{count}} accounts"
+      }
     },
     "critical": {
       "fix": "Fix",
       "fixLabel": "Fix: {{title}}"
-    },
-    "toSort": {
-      "title": "To categorise",
-      "count_one": "{{count}} entry",
-      "count_other": "{{count}} entries",
-      "sortAll": "Categorise in Expenses",
-      "more_one": "+{{count}} more to categorise",
-      "more_other": "+{{count}} more to categorise",
-      "done": "Everything in {{month}} is categorised"
     },
     "categoryTable": {
       "title": "Spending by category",
       "previous": "Previous year",
       "next": "Next year",
       "empty": "Nothing categorised as spending in {{year}}."
-    },
-    "plan": {
-      "label": "{{month}} plan",
-      "waiting": "Waiting for income · estimated",
-      "ready": "Ready to split",
-      "short": "Nothing to split — short by <amount>{{amount}}</amount>",
-      "progress": "{{done}} of {{total}}",
-      "transfersDone": "transfers done",
-      "allDone": "All transfers done",
-      "previousOpen": "{{month}} not closed"
     }
   },
   "setup": {
