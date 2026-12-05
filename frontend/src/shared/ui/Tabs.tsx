@@ -73,10 +73,11 @@ export function Tabs({ tabs, value, onChange, label }: Props) {
             aria-controls={tabPanelId(t.key)}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.key)}
-            // The selected tab is marked by weight and a 2px bar as well as colour.
+            // The selected tab is marked by weight and a 2px bar as well as colour: blue, as the
+            // menu's selected item.
             className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px] ${
               selected
-                ? "border-primary font-semibold text-text"
+                ? "border-primary font-semibold text-primary-subtle-text"
                 : "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text"
             }`}
           >
