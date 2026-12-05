@@ -23,7 +23,7 @@ TX = f"{API}/transactions"
 def one(description: str) -> str:
     return (
         f"“{description}” has no date, so it can only be in a tracker's category. "
-        "Give it a date first, with Edit transaction in its ⋯ menu."
+        "Open it and give it a date with Edit transaction."
     )
 
 
@@ -43,7 +43,7 @@ def bulk(n: int) -> str:
 def no_month(description: str) -> str:
     return (
         f"“{description}” has no date, so it has no month to move. "
-        "Give it a date first, with Edit transaction in its ⋯ menu."
+        "Open it and give it a date with Edit transaction."
     )
 
 
@@ -394,7 +394,7 @@ async def test_dateless_cannot_settle_a_bill(
     assert r.status_code == 409
     assert r.json()["detail"] == (
         "“Kiln repair” has no date, so it can't pay a month's bill. "
-        "Give it a date first, with Edit transaction in its ⋯ menu."
+        "Open it and give it a date with Edit transaction."
     )
     assert await _row(app, kiln) == ("categorised", p.supplies)
 

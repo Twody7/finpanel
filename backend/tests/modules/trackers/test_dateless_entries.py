@@ -477,7 +477,7 @@ async def test_a_dateless_entry_left_in_no_tracker_category_is_refused_by_name(
     assert r.status_code == 409
     assert r.json()["detail"] == (
         "“Kiln repair” has no date, so it can only be in a tracker's category. "
-        "Give it a date first, with Edit transaction in its ⋯ menu."
+        "Open it and give it a date with Edit transaction."
     )
     async with committed(app) as s:
         row = await s.get(BankTransaction, uuid.UUID(added["id"]))

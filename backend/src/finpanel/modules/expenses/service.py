@@ -273,7 +273,7 @@ def no_date_kept(description: str) -> str:
     """A write that would leave an entry without a date in no tracker's category."""
     return (
         f"\u201c{description}\u201d has no date, so it can only be in a tracker's category. "
-        "Give it a date first, with Edit transaction in its \u22ef menu."
+        "Open it and give it a date with Edit transaction."
     )
 
 
@@ -469,7 +469,7 @@ async def set_month(
     if not rows[0].date_known:
         raise Conflict(
             f"\u201c{_description(rows[0])}\u201d has no date, so it has no month to move. "
-            "Give it a date first, with Edit transaction in its \u22ef menu."
+            "Open it and give it a date with Edit transaction."
         )
     booked = rows[0].effective_date.replace(day=1)
     target = month_bounds(body.month)[0] if body.month else None
