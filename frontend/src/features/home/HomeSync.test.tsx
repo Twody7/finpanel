@@ -200,9 +200,10 @@ test("the freshness row sits in the Everyday money cell: the oldest sync, and a 
   show();
   const cell = await cellOf("Everyday money");
   const button = await syncButton(cell);
-  // Home's one large primary action, with a short visible label; the name says what it syncs.
+  // Home's one primary action, at the usual size, with a short visible label; the name says
+  // what it syncs.
   expect(button).toHaveTextContent(/^Sync$/);
-  expect(button).toHaveClass("bg-primary", "min-h-12");
+  expect(button).toHaveClass("bg-primary", "min-h-10");
   expect(within(cell).getByText(/^Synced/)).toHaveTextContent(
     "Synced 23 minutes ago",
   );
@@ -467,8 +468,10 @@ test("the time ticks each minute without touching the live region", () => {
     "Synced 24 minutes ago",
   );
   expect(live).toBeEmptyDOMElement();
-  // The status line's height is reserved, so the button never moves when it changes.
-  expect(screen.getByText(/^Synced/).closest("p")).toHaveClass("min-h-5");
+  // The row's height is reserved, so the hero never moves when the status changes.
+  expect(screen.getByText(/^Synced/).closest("p")!.parentElement).toHaveClass(
+    "min-h-10",
+  );
 });
 
 test("a scheduled sync seen in the accounts poll refreshes the everyday figure, with no click", async () => {

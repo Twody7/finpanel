@@ -37,7 +37,7 @@ const TEXT: Record<Exclude<Tone, null>, string> = {
 };
 
 /**
- * How fresh Home's headline figure is, and the household's Sync all as a large button beneath: "Synced 23 minutes ago"
+ * How fresh Home's headline figure is, and the household's Sync all as a button beside it: "Synced 23 minutes ago"
  * with a Sync button, "Syncing" while runs are followed, then "Synced just now · N new
  * transactions", or, in a few words, what keeps it from being current with where to fix it. The
  * figure's accounts (`accounts`) decide the status; Sync still syncs every bank account, as
@@ -148,14 +148,13 @@ export function SyncFreshness({
       : t("home.sync.rateLimitedReason");
 
   return (
-    // A <dd> of the hero's own group, so its <dl> stays valid, at the hero's foot. It decides
-    // by its own width: from 40rem the status sits left of the button; narrower, the status
-    // has its line and the button takes the full width beneath. Its height is the same
-    // whatever the status says, so the hero never moves when it changes.
-    <dd className="mt-auto pt-5 [container-type:inline-size]">
-      <div className="flex flex-col gap-3 [@container(min-width:40rem)]:flex-row [@container(min-width:40rem)]:items-center">
+    // A <dd> of the hero's own group, so its <dl> stays valid, at the hero's foot: the status on
+    // the left (wrapping inside its own column when long), Sync on the right. Its height is
+    // the same whatever the status says, so the hero never moves when it changes.
+    <dd className="mt-auto pt-4">
+      <div className="flex min-h-10 items-center gap-3">
         <p
-          className={`flex min-h-5 min-w-0 items-center gap-2 text-sm ${
+          className={`flex min-w-0 flex-1 items-center gap-2 text-sm ${
             tone ? TEXT[tone] : "text-text-muted"
           }`}
         >
@@ -173,11 +172,10 @@ export function SyncFreshness({
           </span>
         )}
         <Button
-          // Home's one headline action: syncing destroys nothing and is what Home is opened
+          // Home's one primary action: syncing destroys nothing and is what Home is opened
           // for. Blue, never green.
-          size="lg"
-          className="w-full [@container(min-width:40rem)]:ml-auto [@container(min-width:40rem)]:w-auto [@container(min-width:40rem)]:min-w-40"
-          icon={<RefreshCw aria-hidden="true" className="h-5 w-5" />}
+          className="shrink-0"
+          icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
           loading={busy}
           // aria-disabled, not disabled: the button stays in the tab order, so its reason
           // (aria-describedby) is heard.

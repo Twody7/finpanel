@@ -1,4 +1,6 @@
 import type { ElementType, ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import { IconTile } from "./IconTile";
 
 /**
  * The one card look: white surface, 1px border, 14px radius, no shadow (Brand Kit v2 is
@@ -80,6 +82,7 @@ export function CardRow({
 export function SectionHeader({
   title,
   titleId,
+  icon,
   description,
   actions,
   as: Heading = "h2",
@@ -88,6 +91,8 @@ export function SectionHeader({
 }: {
   title: ReactNode;
   titleId?: string;
+  /** The icon of the page the section's data comes from, in a tile before the title. */
+  icon?: LucideIcon;
   /** -1 when something moves focus to the heading after an action (it stays out of the tab order). */
   headingTabIndex?: -1;
   description?: ReactNode;
@@ -99,17 +104,20 @@ export function SectionHeader({
     <div
       className={`flex flex-wrap items-start justify-between gap-x-4 gap-y-2 ${className}`}
     >
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <Heading
-          id={titleId}
-          tabIndex={headingTabIndex}
-          className="text-base font-semibold text-text"
-        >
-          {title}
-        </Heading>
-        {description && (
-          <p className="text-sm text-text-muted">{description}</p>
-        )}
+      <div className="flex min-w-0 items-start gap-2.5">
+        {icon && <IconTile icon={icon} />}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Heading
+            id={titleId}
+            tabIndex={headingTabIndex}
+            className="text-base font-semibold text-text"
+          >
+            {title}
+          </Heading>
+          {description && (
+            <p className="text-sm text-text-muted">{description}</p>
+          )}
+        </div>
       </div>
       {/* Never wider than the row: on a line of their own (a phone), the buttons wrap
           rather than push the page sideways. Beside the title they never need to shrink:

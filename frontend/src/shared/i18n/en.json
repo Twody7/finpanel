@@ -89,16 +89,12 @@
       "title": "This month at a glance",
       "cash": "Cash available",
       "everydayLabel": "Everyday money",
-      "everydayAccounts_one": "In {{count}} everyday account",
-      "everydayAccounts_other": "Across {{count}} everyday accounts",
-      "accounts_one": "Across {{count}} account",
-      "accounts_other": "Across {{count}} accounts",
-      "spent": "Spent in {{month}}",
-      "income": "Income in {{month}}",
-      "net": "Net in {{month}}",
+      "spent": "Spent",
+      "income": "Income",
+      "net": "Net",
       "nothingYet": "Nothing this month yet",
-      "toSort_one": "{{count}} entry to categorise · figures may change",
-      "toSort_other": "{{count}} entries to categorise · figures may change",
+      "toSort_one": "{{count}} entry to categorise",
+      "toSort_other": "{{count}} entries to categorise",
       "previous": "{{month}}: <amount>{{amount}}</amount>",
       "investments": "Investments",
       "investmentsLast30": "<amount>{{amount}}</amount> <pct/> · last 30 days",
@@ -107,7 +103,8 @@
       "investmentsHoldings_other": "In {{count}} holdings",
       "investmentsWaiting": "Waiting for prices",
       "netWorth": "Net worth",
-      "netWorthLiquid": "Liquid"
+      "netWorthLiquid": "Liquid",
+      "inMonth": "in {{month}}"
     },
     "money": {
       "title": "Money now",
@@ -141,7 +138,7 @@
       "none": "Waiting for first sync"
     },
     "trend": {
-      "title": "Spending and income: last 12 months",
+      "title": "Last 12 months",
       "overview": "See overview",
       "empty": "Monthly spending appears here once transactions sync or you import past months.",
       "noData": "No data",

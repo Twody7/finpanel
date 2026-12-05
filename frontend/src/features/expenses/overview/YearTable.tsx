@@ -5,6 +5,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { negate, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
+import type { LucideIcon } from "lucide-react";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { TD, TH, TR } from "@/shared/ui/Table";
@@ -33,6 +34,7 @@ export function YearTable({
   categories,
   series,
   title,
+  icon,
   actions,
   emptyText,
   className = "",
@@ -42,6 +44,8 @@ export function YearTable({
   categories: Category[];
   series: YearSeries;
   title: string;
+  /** The tile before the title: the icon of the page the figures come from. */
+  icon?: LucideIcon;
   /** The header's right side: the Dashboard's year switcher. */
   actions?: ReactNode;
   /** Said in place of the table when nothing was spent in the months. */
@@ -81,6 +85,7 @@ export function YearTable({
       <SectionHeader
         titleId={headingId}
         title={title}
+        icon={icon}
         actions={actions}
         className="px-4 pb-3 pt-4 sm:px-5 sm:pt-5"
       />

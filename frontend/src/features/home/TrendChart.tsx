@@ -10,6 +10,7 @@ import { LEGEND, YearColumns } from "@/features/expenses/overview/YearColumns";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { netTone } from "@/shared/tone";
+import { PAGE_ICONS } from "@/app/navigation";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import {
@@ -100,6 +101,7 @@ export function TrendChart({
       <SectionHeader
         titleId={headingId}
         title={t("home.trend.title")}
+        icon={PAGE_ICONS.expenses}
         actions={
           <>
             {!chart.empty && (

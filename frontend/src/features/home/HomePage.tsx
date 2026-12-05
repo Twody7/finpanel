@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, Landmark } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
-import { DEFAULT_PAGES } from "@/app/navigation";
+import { DEFAULT_PAGES, PAGE_ICONS } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
 import { useSummary, useYear } from "@/features/expenses/api";
 import { yearOf } from "@/features/expenses/month";
@@ -156,21 +156,30 @@ export function HomePage() {
         ))}
       {/* The twelve months' trend beside the trackers' totals: cards in a row stretch to
           the taller one. Phone: one column in this order. */}
-      {(chart || showTrackers) && (
+      {(expenses || showTrackers) && (
         <CardRow cols={3}>
-          {chart && (
+          {/* The chart's place is held while its months load, so the trackers beside it
+              never take the whole row first. */}
+          {expenses && (
             <div className={showTrackers ? "xl:col-span-2" : "xl:col-span-3"}>
-              <TrendChart
-                months={trend}
-                series={twelve.series}
-                categories={categories}
-                currency={currency}
-                current={month}
-              />
+              {chart ? (
+                <TrendChart
+                  months={trend}
+                  series={twelve.series}
+                  categories={categories}
+                  currency={currency}
+                  current={month}
+                />
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="h-full min-h-96 animate-pulse rounded-lg bg-surface-subtle"
+                />
+              )}
             </div>
           )}
           {showTrackers && (
-            <div className={chart ? "" : "xl:col-span-3"}>
+            <div className={expenses ? "" : "xl:col-span-3"}>
               <TrackersCard trackers={trackers} />
             </div>
           )}
@@ -183,6 +192,7 @@ export function HomePage() {
           categories={categories}
           series={twelve.series}
           title={t("home.categoryTable.title")}
+          icon={PAGE_ICONS.expenses}
           emptyText={t("home.categoryTable.empty", { year })}
           actions={
             <div className="flex items-center gap-1">

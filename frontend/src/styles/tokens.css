@@ -35,8 +35,9 @@
   --brand-cyan: 27 187 242; /* #1BBBF2 */
   --brand-teal: 29 191 166; /* #1DBFA6 */
   --brand-green: 35 188 136; /* #23BC88 */
-  /* The logo's bars, cyan to teal to green: used once per screen, on the selected nav
-     item's icon tile. Brand values, so the same in both themes. */
+  /* The logo's bars, cyan to teal to green: the selected nav item's icon tile, and (owner's
+     choice) the small icon tiles before Home's figures and cards (shared/ui/IconTile).
+     Brand values, so the same in both themes. */
   --brand-bars: linear-gradient(
     45deg,
     rgb(var(--brand-cyan)),

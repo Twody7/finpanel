@@ -1,6 +1,8 @@
 import { useId, type ReactNode } from "react";
+import { CreditCard, HandCoins, Wallet, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
+import { PAGE_ICONS } from "@/app/navigation";
 import { syncableBanks } from "@/features/accounts/syncSummary";
 import type { Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
@@ -12,13 +14,16 @@ import type { EverydayCash } from "@/features/plan/api";
 import { sign } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { CARD, CardRow } from "@/shared/ui/Card";
+import { IconTile } from "@/shared/ui/IconTile";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
-import { householdAccounts, totalsByCurrency } from "./balances";
+import { totalsByCurrency } from "./balances";
 import { InvestmentsFigure } from "./InvestmentsFigure";
 import { SyncFreshness } from "./SyncFreshness";
 
 const CELL = "bg-surface p-4 sm:p-5 [container-type:inline-size]";
+/** A part of Liquid, under it: one line, label left and figure right. */
+const PART = "bg-surface px-4 py-3 sm:px-5";
 const HERO_VALUE =
   "whitespace-nowrap text-4xl font-semibold tabular-nums tracking-tight text-text sm:text-5xl";
 /** Liquid, the figure the owner reads first after the everyday money; one step smaller in a
@@ -31,9 +36,10 @@ const NETWORTH_VALUE =
 const ALONE = "[@container(min-width:36rem)]:col-span-2";
 
 /**
- * Home's money now, most used first: the everyday money as one large figure with a large
- * Sync (or Cash available, when no account is everyday), then the wealth card: Liquid and
- * Net worth, with Cash available and the investments, Liquid's two parts, beneath them.
+ * Home's money now, most used first: the everyday money as one large figure with Sync (or
+ * Cash available, when no account is everyday), then the wealth card: Liquid and Net worth,
+ * with Cash available and the investments, Liquid's two parts, beneath them as one-line rows.
+ * Each figure carries the icon of the page it comes from.
  * Wide, the two cards sit side by side at equal height; narrow, they stack.
  */
 export function MoneyNow({
@@ -126,8 +132,9 @@ export function MoneyNow({
   );
 }
 
-/** The hero card: one figure, large, over the freshness status and a large Sync. */
+/** The hero card: one figure, large, with the freshness status and Sync at its foot. */
 function Hero({
+  icon,
   label,
   value,
   note,
@@ -136,18 +143,22 @@ function Hero({
   testId,
 }: {
   testId?: string;
+  icon: LucideIcon;
   label: ReactNode;
   value: ReactNode;
-  note: ReactNode;
+  note?: ReactNode;
   hint?: ReactNode;
   freshness: ReactNode;
 }) {
   return (
-    <dl className={`${CARD} flex h-full flex-col p-5 sm:p-6`}>
+    <dl className={`${CARD} flex h-full flex-col p-4 sm:p-5`}>
       <div data-testid={testId} className="flex flex-1 flex-col gap-1">
-        <dt className="text-sm text-text-muted">{label}</dt>
+        <dt className="flex min-h-6 items-center gap-2 text-sm text-text-muted">
+          <IconTile icon={icon} />
+          {label}
+        </dt>
         <dd className={HERO_VALUE}>{value}</dd>
-        <dd className="text-xs text-text-muted">{note}</dd>
+        {note && <dd className="text-xs text-text-muted">{note}</dd>}
         {hint && <dd className="text-xs text-text-muted">{hint}</dd>}
         {freshness}
       </div>
@@ -174,6 +185,7 @@ function EverydayHero({
   const own = accounts.filter((a) => everyday.account_ids.includes(a.id));
   return (
     <Hero
+      icon={Wallet}
       label={
         link ? (
           <AppLink to="/plan" className="link">
@@ -194,7 +206,6 @@ function EverydayHero({
           </Sensitive>
         </span>
       }
-      note={t("home.kpi.everydayAccounts", { count: everyday.accounts })}
       // As fresh as the everyday accounts; when those are all manual, Sync still refreshes
       // the bank accounts, so the row speaks for those.
       freshness={
@@ -213,6 +224,7 @@ function CashHero({ accounts, hint }: { accounts: Account[]; hint: boolean }) {
   return (
     <Hero
       testId="currency-totals"
+      icon={CreditCard}
       label={t("home.kpi.cash")}
       value={<CashTotals accounts={accounts} />}
       note={<CashNote accounts={accounts} />}
@@ -255,22 +267,21 @@ function CashTotals({ accounts }: { accounts: Account[] }) {
   );
 }
 
-/** A note about currencies not adding up only once there is more than one. */
+/** Only once there is more than one currency, that they are totalled apart. */
 function CashNote({ accounts }: { accounts: Account[] }) {
   const { t } = useTranslation();
-  const totals = totalsByCurrency(accounts);
-  const counted = householdAccounts(accounts).filter((a) => a.balance);
-  return totals.length > 1
+  return totalsByCurrency(accounts).length > 1
     ? t("home.balances.noConversion")
-    : t("home.kpi.accounts", { count: counted.length });
+    : null;
 }
 
 function CashCell({ accounts, span }: { accounts: Account[]; span: string }) {
   const { t } = useTranslation();
   return (
-    <div data-testid="currency-totals" className={`${CELL} ${span}`}>
+    <div data-testid="currency-totals" className={`${PART} ${span}`}>
       <Stat
-        compact
+        layout="row"
+        icon={CreditCard}
         label={t("home.kpi.cash")}
         value={<CashTotals accounts={accounts} />}
         note={<CashNote accounts={accounts} />}
@@ -280,7 +291,7 @@ function CashCell({ accounts, span }: { accounts: Account[]; span: string }) {
 }
 
 /** Liquid: cash, investments and what is marked liquid, with its change since the last
- *  month end. Its label opens the Net worth page and carries the ⓘ when something had no
+ *  month end; Cash available and the investments sit under it as its parts. Its label opens the Net worth page and carries the ⓘ when something had no
  *  exchange rate (it covers Net worth beside it too). */
 function LiquidCell({ networth, span }: { networth: NetWorth; span: string }) {
   const { t } = useTranslation();
@@ -289,6 +300,7 @@ function LiquidCell({ networth, span }: { networth: NetWorth; span: string }) {
       span={span}
       networth={networth}
       pick="liquid"
+      icon={HandCoins}
       label={
         <>
           <AppLink to="/net-worth" className="link">
@@ -298,11 +310,6 @@ function LiquidCell({ networth, span }: { networth: NetWorth; span: string }) {
         </>
       }
       valueClass={LIQUID_VALUE}
-      note={
-        sign(networth.owned_liquid) > 0
-          ? t("networth.kpi.liquidNoteItems")
-          : t("networth.kpi.liquidNote")
-      }
     />
   );
 }
@@ -320,33 +327,33 @@ function NetWorthCell({
       span={span}
       networth={networth}
       pick="total"
+      icon={PAGE_ICONS.networth}
       label={
         <AppLink to="/net-worth" className="link">
           {t("home.kpi.netWorth")}
         </AppLink>
       }
       valueClass={NETWORTH_VALUE}
-      note={t("networth.kpi.totalNote")}
     />
   );
 }
 
-/** A net worth figure: its value (red below zero, one highlight when it changes), its change
- *  since the last month end, and what it counts. */
+/** A net worth figure: its value (red below zero, one highlight when it changes) and its
+ *  change since the last month end. What it counts is said on the Net worth page. */
 function WealthFigure({
   span,
   networth,
   pick,
+  icon,
   label,
   valueClass,
-  note,
 }: {
   span: string;
   networth: NetWorth;
   pick: "total" | "liquid";
+  icon: LucideIcon;
   label: ReactNode;
   valueClass: string;
-  note: string;
 }) {
   const locale = useLocale();
   const amount = networth[pick];
@@ -355,7 +362,10 @@ function WealthFigure({
   return (
     <div className={`${CELL} ${span}`}>
       <div className="flex min-w-0 flex-col gap-1">
-        <dt className="flex items-center gap-1 text-sm text-text-muted">
+        <dt className="flex min-h-6 items-center gap-1 text-sm text-text-muted">
+          <span className="mr-1 flex">
+            <IconTile icon={icon} />
+          </span>
           {label}
         </dt>
         <dd className={valueClass}>
@@ -378,7 +388,6 @@ function WealthFigure({
             />
           </dd>
         )}
-        <dd className="text-xs text-text-muted">{note}</dd>
       </div>
     </div>
   );

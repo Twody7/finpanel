@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { CircleMinus, CirclePlus, Scale } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Summary } from "@/features/expenses/api";
@@ -12,11 +13,12 @@ import { Stat } from "@/shared/ui/Stat";
 import { netTone } from "@/shared/tone";
 
 const CELL = "bg-surface p-4 sm:p-5";
+/** Money out, money in, and the balance of the two. */
+const ICONS = { spent: CircleMinus, income: CirclePlus, net: Scale };
 
 /**
  * This month's spending, income and net, each with last month's figure beneath, as one card
- * divided into cells. While entries are still to categorise, a footer line says the figures
- * may change and links to them.
+ * divided into cells. While entries are still to categorise, a footer line links to them.
  */
 export function MonthBand({
   month,
@@ -33,7 +35,7 @@ export function MonthBand({
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
   const name = monthName(month, vocab);
-  const previousName = monthName(addMonths(month, -1), vocab);
+  const previousName = monthName(addMonths(month, -1), vocab, "short");
   const money = (v: string, signDisplay?: "exceptZero") =>
     formatMoney(v, summary.currency, locale, { signDisplay });
   const hasMonth = summary.booked > 0 || summary.source === "imported";
@@ -72,7 +74,17 @@ export function MonthBand({
             className={`${CELL} ${key === "spent" ? "col-span-2 sm:col-span-1" : ""}`}
           >
             <Stat
-              label={t(`home.kpi.${key}`, { month: name })}
+              icon={ICONS[key]}
+              // The month is the page header's: said to a screen reader, not shown again.
+              label={
+                <>
+                  {t(`home.kpi.${key}`)}
+                  <span className="sr-only">
+                    {" "}
+                    {t("home.kpi.inMonth", { month: name })}
+                  </span>
+                </>
+              }
               value={
                 hasMonth ? (
                   // Net takes its tone (green in, red out); spent and income stay neutral.

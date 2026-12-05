@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
+import { PAGE_ICONS } from "@/app/navigation";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useTrackerFigures, type Tracker } from "@/features/trackers/api";
@@ -29,7 +30,12 @@ export function TrackersCard({ trackers }: { trackers: Tracker[] }) {
       <SectionHeader
         titleId={headingId}
         title={t("home.trackers.title")}
-        description={t("home.trackers.allTime")}
+        icon={PAGE_ICONS.trackers}
+        actions={
+          <span className="text-sm text-text-muted">
+            {t("home.trackers.allTime")}
+          </span>
+        }
         className="px-4 pt-4 sm:px-5"
       />
       <ul className="mt-2 divide-y divide-border border-t border-border [@container(min-width:56rem)]:grid [@container(min-width:56rem)]:grid-cols-2 [@container(min-width:56rem)]:gap-x-6 [@container(min-width:56rem)]:divide-y-0 [@container(min-width:56rem)]:px-1 [@container(min-width:80rem)]:grid-cols-3">

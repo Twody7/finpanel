@@ -100,26 +100,18 @@ describe("the wealth card", () => {
       ).toHaveAttribute("href", "/net-worth");
   });
 
-  test("each figure says its change since the last month end, and what it counts", () => {
+  test("each figure says its change since the last month end; what it counts is on its page", () => {
     money();
     expect(
       within(cell("Liquid"))
         .getAllByRole("definition")
         .map((d) => d.textContent),
-    ).toEqual([
-      "€98,765.43",
-      "−€350.50 Down 0.4% since 31 Oct",
-      "Cash and investments",
-    ]);
+    ).toEqual(["€98,765.43", "−€350.50 Down 0.4% since 31 Oct"]);
     expect(
       within(cell("Net worth"))
         .getAllByRole("definition")
         .map((d) => d.textContent),
-    ).toEqual([
-      "€412,345.67",
-      "+€2,100.00 Up 0.5% since 31 Oct",
-      "Everything you own, minus debts",
-    ]);
+    ).toEqual(["€412,345.67", "+€2,100.00 Up 0.5% since 31 Oct"]);
     // A fall is red, a rise green, the % alike (Ruling 44, extended to net worth).
     expect(
       within(cell("Liquid")).getByText("−€350.50").closest(".text-danger"),
@@ -131,20 +123,13 @@ describe("the wealth card", () => {
     ).not.toBeNull();
   });
 
-  test("Liquid says when it counts things marked liquid", () => {
-    money({ netWorth: netWorthFixture({ owned_liquid: "5000.0000" }) });
-    expect(cell("Liquid")).toHaveTextContent(
-      "Cash, investments and liquid assets",
-    );
-  });
-
   test("with no month end to compare with, there is no change line", () => {
     money({ netWorth: netWorthFixture({ since_month_end: null }) });
     expect(
       within(cell("Liquid"))
         .getAllByRole("definition")
         .map((d) => d.textContent),
-    ).toEqual(["€98,765.43", "Cash and investments"]);
+    ).toEqual(["€98,765.43"]);
   });
 
   test("a figure below zero keeps its minus sign and is red", () => {
@@ -193,6 +178,24 @@ describe("the wealth card", () => {
     expect(value()).not.toHaveClass("motion-safe:animate-value-flash");
     again(netWorthFixture({ liquid: "98800.0000" }));
     expect(value()).toHaveClass("motion-safe:animate-value-flash");
+  });
+
+  test("each figure carries its page's icon, decorative, before its label", () => {
+    money();
+    for (const label of [
+      "Everyday money",
+      "Liquid",
+      "Net worth",
+      "Cash available",
+      "Investments",
+    ]) {
+      const term = screen
+        .getAllByRole("term")
+        .find((t) => t.textContent?.startsWith(label))!;
+      const tile = term.querySelector("svg")!.closest("span")!;
+      expect(tile).toHaveAttribute("aria-hidden", "true");
+      expect(tile).toHaveClass("bg-brand-bars");
+    }
   });
 
   test("two cells share a row; a cell alone on its row takes all of it", () => {

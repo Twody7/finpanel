@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 type Variant =
   "primary" | "secondary" | "danger" | "danger-outline" | "buy" | "sell";
-type Size = "sm" | "md" | "lg";
+type Size = "sm" | "md";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
@@ -38,8 +38,6 @@ const sizes: Record<Size, string> = {
   // 40px is the kit's default control height; 32px is for dense rows and toolbars.
   md: "min-h-10 px-4 text-sm",
   sm: "min-h-8 px-3 text-sm",
-  // 48px: a page's one headline action (Home's Sync).
-  lg: "min-h-12 px-6 text-base",
 };
 
 /** The same look on something that is not a <button> (a router link styled as an action). */

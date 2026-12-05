@@ -220,7 +220,7 @@ test("uncategorised entries link to the month with a plain note", async () => {
   show();
   expect(
     await screen.findByRole("link", {
-      name: "3 entries to categorise · figures may change",
+      name: "3 entries to categorise",
     }),
   ).toBeInTheDocument();
 });
@@ -246,7 +246,7 @@ test("the chart's table gives spent, income and net per month", async () => {
   );
   show();
   const table = await screen.findByRole("table", {
-    name: "Spending and income: last 12 months",
+    name: "Last 12 months",
   });
   expect(
     within(table)
@@ -364,7 +364,7 @@ describe("spending over the last 12 months", () => {
   const trendCard = async () =>
     (
       await screen.findByRole("heading", {
-        name: "Spending and income: last 12 months",
+        name: "Last 12 months",
       })
     ).closest("section")!;
 
@@ -390,7 +390,8 @@ describe("spending over the last 12 months", () => {
     );
     expect(within(band).getByText(/€2,950\.00/)).toBeInTheDocument();
     expect(within(band).getByText(/\+€2,650\.00/)).toBeInTheDocument();
-    expect(within(band).getAllByText(/^August:/)).toHaveLength(3);
+    // Short month names: the month itself is in the page header.
+    expect(within(band).getAllByText(/^Aug:/)).toHaveLength(3);
   });
 
   test("See overview opens the current month", async () => {
@@ -442,7 +443,7 @@ describe("spending over the last 12 months", () => {
     // The same figures stay readable for screen readers in either view.
     expect(
       within(again).getByRole("table", {
-        name: "Spending and income: last 12 months",
+        name: "Last 12 months",
       }),
     ).toBeInTheDocument();
   });
@@ -548,8 +549,6 @@ describe("the everyday money figure", () => {
   };
   const value = (figure: HTMLElement) =>
     within(figure).getAllByRole("definition")[0];
-  const note = (figure: HTMLElement) =>
-    within(figure).getAllByRole("definition")[1];
 
   test("is its own figure: the plain everyday total, no buffer taken off", async () => {
     // An invented buffer above zero: Home must not subtract it.
@@ -563,14 +562,12 @@ describe("the everyday money figure", () => {
     expect(value(figure)).toHaveTextContent(/^€1,000\.00$/);
     // Home's first and largest figure.
     expect(value(figure)).toHaveClass("text-4xl", "sm:text-5xl");
-    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
     const page = document.body;
     expect(page).not.toHaveTextContent(/after buffers/i);
     expect(page).not.toHaveTextContent("€750.00");
-    // Cash available's note is back to its account count alone.
+    // Cash available is one line under Liquid: its label and its figure, nothing else.
     const cash = screen.getByTestId("currency-totals");
-    expect(cash).toHaveTextContent(/across 1 account/i);
-    expect(cash).not.toHaveTextContent(/everyday/i);
+    expect(cash).toHaveTextContent(/^Cash available€2,480\.15$/);
   });
 
   test("its label links to the plan when the plan page is on", async () => {
@@ -595,12 +592,11 @@ describe("the everyday money figure", () => {
     expect(terms(b)).toHaveLength(1);
   });
 
-  test("sums several everyday accounts into one figure, with the count in its note", async () => {
+  test("sums several everyday accounts into one figure", async () => {
     everyday({ accounts: 2, total: "1500.0000" });
     show();
     const figure = await cell();
     expect(value(figure)).toHaveTextContent(/^€1,500\.00$/);
-    expect(note(figure)).toHaveTextContent(/^Across 2 everyday accounts$/);
     expect(terms(await band())).toHaveLength(1);
   });
 
@@ -679,7 +675,6 @@ describe("the everyday money figure", () => {
       "true",
     );
     expect(value(figure)).toHaveTextContent(/hidden/i);
-    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
   });
 
   test("reads Everyday money, Liquid, Net worth, Cash available, Investments, then the month", async () => {
@@ -856,7 +851,6 @@ describe("the investments figure", () => {
     expect(within(cash).getAllByRole("definition")[0]).toHaveTextContent(
       /^€2,480\.15$/,
     );
-    expect(cash).toHaveTextContent(/across 1 account/i);
   });
 
   test("says the change over the last 30 days, then the market's part with an arrow", async () => {
@@ -1084,7 +1078,7 @@ describe("the investments figure", () => {
       </TestProviders>,
     );
     const b = await band();
-    await screen.findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
     expect(asked).toBe(false);
   });
@@ -1158,7 +1152,7 @@ describe("the net worth figure", () => {
   test("is absent while nothing is counted", async () => {
     show();
     const b = await band();
-    await screen.findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
     expect(cashValue()).toHaveClass("text-4xl");
   });
@@ -1197,7 +1191,7 @@ describe("the net worth figure", () => {
       </TestProviders>,
     );
     const b = await band();
-    await screen.findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
     expect(asked).toBe(false);
     expect(cashValue()).toHaveClass("text-4xl");
@@ -1425,7 +1419,7 @@ test("no plan figure, biggest categories, to-categorise list or accounts list on
   // The month's figures still say they may change, with the way to the entries.
   expect(
     screen.getByRole("link", {
-      name: "2 entries to categorise · figures may change",
+      name: "2 entries to categorise",
     }),
   ).toBeInTheDocument();
 });
