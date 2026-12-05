@@ -56,6 +56,7 @@ import { ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
+import { TransactionView } from "./TransactionView";
 import { AddEntryButton } from "./AddEntryButton";
 import { useManualEntries } from "./useManualEntries";
 import { remPx, useElementWidth } from "@/shared/useElementWidth";
@@ -273,12 +274,21 @@ export function TriageTable({
   // and can only stay in one (UX §3.1): no household category, transfer, exclusion or No
   // category.
   const trackerName = tracker?.name;
-  const trackerOnly = useCallback(
-    (row: Txn) =>
+  // The phone's sheet is already the entry's view: its note points at the pencil above it.
+  const datelessNote = useCallback(
+    (row: Txn, key: "datelessPicker" | "datelessPickerSheet") =>
       trackerId && !row.date_known && !ownAccountIds?.includes(row.account_id)
-        ? t("trackers.entries.datelessPicker", { name: trackerName })
+        ? t(`trackers.entries.${key}`, { name: trackerName })
         : undefined,
     [trackerId, trackerName, ownAccountIds, t],
+  );
+  const trackerOnly = useCallback(
+    (row: Txn) => datelessNote(row, "datelessPicker"),
+    [datelessNote],
+  );
+  const trackerOnlySheet = useCallback(
+    (row: Txn) => datelessNote(row, "datelessPickerSheet"),
+    [datelessNote],
   );
   // An entry on a tracker's own account takes that tracker's categories and nothing of the
   // household's (the API refuses anything else); any other entry, the household's and every
@@ -461,7 +471,6 @@ export function TriageTable({
     });
   }, [rows, trackerId]);
   const manual = useManualEntries(month);
-  const [editingEntry, setEditingEntry] = useState<Txn>();
   // Set while a deleted entry is still in the list: once it leaves, the keys go to the row
   // that took its place, or to the table when none did.
   const leaving = useRef<string>();
@@ -490,6 +499,43 @@ export function TriageTable({
   // Set when a month change took the row out of the list: the dialog's focus return has
   // nowhere to go, so the row now at its index (or the table) takes it.
   const focusAfterMonth = useRef(false);
+
+  // The row whose view is open. It follows the list by id while the list holds it, and keeps
+  // its last copy once it doesn't. After an edit's Save it is the saved entry (`savedAt`)
+  // until the list has read again: the list's copy from before the save is never shown.
+  const [viewing, setViewing] = useState<{ row: Txn; savedAt?: number }>();
+  const listedView =
+    viewing &&
+    (!viewing.savedAt || list.dataUpdatedAt > viewing.savedAt) &&
+    !list.isPlaceholderData
+      ? rows.find((r) => r.id === viewing.row.id)
+      : undefined;
+  const viewRow = listedView ?? viewing?.row;
+  useEffect(() => {
+    if (listedView && viewing && listedView !== viewing.row)
+      setViewing({ row: listedView });
+  }, [listedView, viewing]);
+  const openView = (row: Txn) => {
+    setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+    setMenuRow(undefined);
+    setViewing({ row });
+  };
+  // Read when the view has closed: the list and the active row as they are then.
+  const viewReturn = useRef({ rows, row: grid.row });
+  viewReturn.current = { rows, row: grid.row };
+  // The keys go back to the row the view came from; if an edit took it out of the list, to
+  // the row now at its place, or to the table when none is.
+  const returnFocusTo = (id: string) => () => {
+    const { rows: now, row } = viewReturn.current;
+    const at = now.findIndex((r) => r.id === id);
+    const target = at !== -1 ? at : Math.min(row, now.length - 1);
+    if (target < 0) {
+      tableRef.current?.focus();
+      return;
+    }
+    setGrid((g) => (g.row === target ? g : { ...g, row: target }));
+    (focusRefs.current[target] ?? tableRef.current)?.focus();
+  };
 
   const active: Txn | undefined = rows[grid.row];
   const options = useMemo(
@@ -713,6 +759,9 @@ export function TriageTable({
       }
       case "undo":
         actions.undo();
+        return;
+      case "open":
+        if (active) openView(active);
         return;
       case "page":
         if (list.data?.next_cursor) goPage(list.data.next_cursor);
@@ -1221,13 +1270,31 @@ export function TriageTable({
           onClose={() => setAdding(false)}
         />
       )}
-      {editingEntry && (
-        <ManualEntryDialog
-          key={editingEntry.id}
-          entry={editingEntry}
-          month={month}
-          tracker={entryScope}
-          onClose={() => setEditingEntry(undefined)}
+      {viewing && viewRow && (
+        <TransactionView
+          key={viewing.row.id}
+          row={viewRow}
+          categories={categories}
+          trackers={rowTrackers}
+          allTrackers={trackerList}
+          noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
+          onClose={() => setViewing(undefined)}
+          returnFocus={returnFocusTo(viewing.row.id)}
+          renderEditor={
+            viewRow.source === "manual"
+              ? (back) => (
+                  <ManualEntryDialog
+                    entry={viewRow}
+                    month={month}
+                    tracker={entryScope}
+                    onSaved={(entry) =>
+                      setViewing({ row: entry, savedAt: Date.now() })
+                    }
+                    onClose={back}
+                  />
+                )
+              : undefined
+          }
         />
       )}
     </>
@@ -1320,7 +1387,7 @@ export function TriageTable({
             markDone={view === "triage"}
             recede={tracker ? "excluded-only" : "sorted"}
             noneLabel={tracker ? t("trackers.entries.noCategory") : undefined}
-            trackerOnly={tracker ? trackerOnly : undefined}
+            trackerOnly={tracker ? trackerOnlySheet : undefined}
             hasPreviousPage={!!data?.prev_cursor}
             categories={categories}
             categoriesFor={pickFrom}
@@ -1336,7 +1403,15 @@ export function TriageTable({
             onSearch={setSearchRow}
             focusRow={listed ? focusTarget : undefined}
             onRowFocused={() => entryFocused.current?.()}
-            onEditEntry={setEditingEntry}
+            renderEditor={(row, ends) => (
+              <ManualEntryDialog
+                key={row.id}
+                entry={row}
+                month={month}
+                tracker={entryScope}
+                {...ends}
+              />
+            )}
             onDeleteEntry={removeEntry}
             selectMode={selectMode}
             selected={grid.selected}
@@ -1402,6 +1477,7 @@ export function TriageTable({
       activeOption={Math.min(grid.option, Math.max(filtered.length - 1, 0))}
       onActivate={() => setGrid((g) => (g.row === i ? g : { ...g, row: i }))}
       onRowClick={() => focusRefs.current[i]?.focus()}
+      onOpen={() => openView(r)}
       onToggleSelect={() =>
         setGrid((g) => {
           const selected = new Set(g.selected);
@@ -1428,7 +1504,6 @@ export function TriageTable({
       onLinkBill={linkable(r) ? () => setLinkRow(r) : undefined}
       onCountIn={() => setMonthRow(r)}
       onSearch={setSearchRow}
-      onEditEntry={() => setEditingEntry(r)}
       onDeleteEntry={() => removeEntry(r)}
       onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
     />

@@ -1,11 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Zap } from "lucide-react";
+import { Check, Pencil, Zap } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
+import { IconButton } from "@/shared/ui/IconButton";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import type { Tracker } from "@/features/trackers/api";
@@ -15,13 +22,30 @@ import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { rawText } from "./rawText";
 import { NO_FACTS, trackerFacts } from "./trackerRows";
-import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
+import {
+  amountGreen,
+  amountTone,
+  OutcomeLabel,
+  RuleBadge,
+  setByWords,
+} from "./OutcomeTag";
 import {
   filterOptions,
   optionsForRow,
   type PickerOption,
 } from "./pickerOptions";
+import { useTransactionFacts } from "./transactionFacts";
 import { WebSearchControl } from "./WebSearchControl";
+
+/** How an entry's editor, handed over from its sheet, ends. */
+export type EditorEnds = {
+  /** The entry as saved: the sheet that comes back shows it. */
+  onSaved: (entry: Txn) => void;
+  /** Cancel, Escape, and after Save: back to the sheet, on the pencil. */
+  onClose: () => void;
+  /** Its × and backdrop: everything closes, and the keys go back to the row. */
+  onDismiss: () => void;
+};
 
 type Props = {
   rows: Txn[];
@@ -48,8 +72,11 @@ type Props = {
    *  when it isn't on this page. */
   focusRow?: string;
   onRowFocused?: () => void;
-  /** Entries added by hand only: they are the household's to edit or delete. */
-  onEditEntry?: (row: Txn) => void;
+  /**
+   * Entries added by hand only: they are the household's to edit or delete. Their editor
+   * (`ManualEntryDialog`), opened from the sheet's pencil in its place.
+   */
+  renderEditor?: (row: Txn, ends: EditorEnds) => ReactNode;
   onDeleteEntry?: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
@@ -103,7 +130,7 @@ export function MobileList({
   onSearch,
   focusRow,
   onRowFocused,
-  onEditEntry,
+  renderEditor,
   onDeleteEntry,
   selectMode,
   selected,
@@ -116,13 +143,24 @@ export function MobileList({
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
-  const [sheetId, setSheetId] = useState<string>();
+  // The entry whose sheet is open. It follows the list by id while the list holds it, and keeps
+  // its last copy once it doesn't. After an edit's Save it is the saved entry (`savedIn`: the
+  // list as it was then) until the list has read again: the copy from before is never shown.
+  const [sheet, setSheet] = useState<{ row: Txn; savedIn?: Txn[] }>();
+  // While the pencil's editor is open the sheet is closed, its entry kept to come back to.
+  const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
   const [learn, setLearn] = useState(false);
-  const sheetRow = rows.find((r) => r.id === sheetId);
+  const listedSheet =
+    sheet && sheet.savedIn !== rows
+      ? rows.find((r) => r.id === sheet.row.id)
+      : undefined;
+  const sheetRow = listedSheet ?? sheet?.row;
+  useEffect(() => {
+    if (listedSheet && sheet && listedSheet !== sheet.row)
+      setSheet({ row: listedSheet });
+  }, [listedSheet, sheet]);
   const sheetPending = sheetRow?.status === "pending";
-  const sheetBankText = sheetRow && rawText(sheetRow);
-  const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
   const offered = (row: Txn) => categoriesFor?.(row) ?? categories;
   const optionsOf = (row: Txn) =>
     optionsForRow({
@@ -147,12 +185,59 @@ export function MobileList({
     const first = rows[0] && rowButtons.current.get(rows[0].id);
     (rowButtons.current.get(focusRow) ?? first)?.focus();
   }, [focusRow, rows]);
-  const close = () => setSheetId(undefined);
+  // Back from the editor, focus lands on the pencil (as in a view dialog), not on Close.
+  const pencilRef = useRef<HTMLButtonElement>(null);
+  const [backFromEdit, setBackFromEdit] = useState(false);
+  const close = () => {
+    setEditing(false);
+    setSheet(undefined);
+  };
+  // Closed by the person (× or Escape, here or in the editor): the keys go back to the row,
+  // once nothing modal is left open over it. If an edit took it out of the list, to the row
+  // now at its place, else the first (as `focusRow`).
+  const openedAt = useRef(-1);
+  const returnTo = useRef<string>();
+  const closeAll = () => {
+    returnTo.current = sheetRow?.id;
+    close();
+  };
+  useLayoutEffect(() => {
+    if (sheet || !returnTo.current) return;
+    const button = (id?: string) =>
+      id ? rowButtons.current.get(id) : undefined;
+    (
+      button(returnTo.current) ??
+      button(rows[openedAt.current]?.id) ??
+      button(rows[0]?.id)
+    )?.focus();
+    returnTo.current = undefined;
+    // Only when the sheet has just closed: the rows as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet]);
   const open = (row: Txn) => {
+    openedAt.current = rows.findIndex((r) => r.id === row.id);
     setQuery("");
     setLearn(false);
-    setSheetId(row.id);
+    setBackFromEdit(false);
+    setEditing(false);
+    setSheet({ row });
   };
+  // Read when the editor saves: the list as it is then.
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
+  const editorEnds: EditorEnds = {
+    onSaved: (entry) => setSheet({ row: entry, savedIn: latestRows.current }),
+    onClose: () => {
+      setBackFromEdit(true);
+      setEditing(false);
+    },
+    onDismiss: closeAll,
+  };
+  const canEdit =
+    !!sheetRow &&
+    !sheetPending &&
+    sheetRow.source === "manual" &&
+    renderEditor !== undefined;
   const choose = (row: Txn, option: PickerOption) => {
     close();
     // No category only takes the outcome away: there is nothing for a rule to learn.
@@ -232,7 +317,7 @@ export function MobileList({
               </span>
             )}
             <span
-              className={`font-medium ${tone.income && r.status !== "pending" && !elsewhere && !facts.notCounted ? "text-success" : ""}`}
+              className={`font-medium ${amountGreen(r, categories, facts) ? "text-success" : ""}`}
             >
               {amount}
             </span>
@@ -381,9 +466,23 @@ export function MobileList({
         <ul className={`mt-3 ${LIST}`}>{rows.map(item)}</ul>
       )}
       <BottomSheet
-        open={!!sheetRow}
-        onClose={close}
+        open={!!sheetRow && !editing}
+        onClose={closeAll}
         title={sheetRow?.description ?? ""}
+        initialFocus={backFromEdit ? pencilRef : undefined}
+        // Left of Close, which keeps the outer corner: an entry added by hand is edited here.
+        actions={
+          canEdit && (
+            <IconButton
+              ref={pencilRef}
+              variant="secondary"
+              label={t("expenses.manual.edit")}
+              onClick={() => setEditing(true)}
+              className="h-11 w-11"
+              icon={<Pencil aria-hidden="true" className="h-5 w-5" />}
+            />
+          )
+        }
         // Left of the description, as in the table, never among the actions. The results
         // open over the sheet, which stays: closing them comes back here to pick the
         // category just looked up. A pending entry offers this alone.
@@ -400,25 +499,16 @@ export function MobileList({
           )
         }
       >
-        {/* The bank's own words, which the row leaves out: what the description was
-            cleaned from. */}
-        {sheetBankText && (
-          <p className="line-clamp-3 break-words text-xs text-text-muted">
-            {t("expenses.mobile.bankText", { text: sheetBankText })}
-          </p>
-        )}
-        {sheetRow && sheetPending && (
-          <p className="text-sm text-text">
-            {t("expenses.outcome.pendingHelp")}
-          </p>
+        {sheetRow && (
+          <SheetFacts
+            row={sheetRow}
+            categories={categories}
+            trackers={trackers}
+            allTrackers={pickerTrackers ?? trackers ?? []}
+          />
         )}
         {sheetRow && !sheetPending && (
           <>
-            {sheetSetBy && (
-              <p className="text-sm text-text-muted">
-                {sheetSetBy.description}
-              </p>
-            )}
             {/* 16px text: anything smaller makes iOS zoom the page on focus. */}
             <Input
               type="search"
@@ -544,18 +634,6 @@ export function MobileList({
                   {t("expenses.menu.countInMonth")}
                 </Button>
               )}
-            {!sheetPending && sheetRow.source === "manual" && onEditEntry && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  close();
-                  onEditEntry(sheetRow);
-                }}
-                className={SHEET_ACTION}
-              >
-                {t("expenses.manual.edit")}
-              </Button>
-            )}
             {!sheetPending && sheetRow.source === "manual" && onDeleteEntry && (
               <Button
                 variant="secondary"
@@ -571,6 +649,89 @@ export function MobileList({
           </div>
         )}
       </BottomSheet>
+      {editing && sheetRow && renderEditor?.(sheetRow, editorEnds)}
     </>
+  );
+}
+
+/**
+ * The phone's view of an entry (row view dialog, spec §1.2), under the sheet's title and
+ * before its search: the signed amount, its date and account, then only the facts there are.
+ * The pencil, or why there is none, says what can be changed.
+ */
+function SheetFacts({
+  row: r,
+  categories,
+  trackers,
+  allTrackers,
+}: {
+  row: Txn;
+  categories: Category[];
+  trackers?: Tracker[];
+  allTrackers: Tracker[];
+}) {
+  const { t } = useTranslation();
+  const {
+    words,
+    pending,
+    amount,
+    against,
+    green,
+    date,
+    shortDate,
+    facts,
+    notCounted,
+    ownTracker,
+    transfer,
+    note,
+  } = useTransactionFacts(r, { categories, trackers, allTrackers });
+  const bankText = rawText(r);
+  const setBy = setByWords(r, t);
+  // "Booked 27 Sept · counts in October · set by hand": the row's note, in full.
+  const countsIn = r.date_known
+    ? countsInNote(r, shortDate(r.effective_date), words, t)?.title
+    : undefined;
+  return (
+    <div data-testid="sheet-facts" className="flex flex-col gap-1 text-sm">
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="tabular-nums">
+          {/* The bank's sign stays; against the category's kind, a word says what it means. */}
+          {against && (
+            <span className="mr-1.5 text-xs text-text-muted">
+              {t(`expenses.outcome.${against}`)}
+            </span>
+          )}
+          <span className={`font-medium ${green ? "text-success" : ""}`}>
+            {amount}
+          </span>
+        </span>
+        <span className="text-text-muted">
+          {[date, r.account_name, ownTracker?.name].filter(Boolean).join(" · ")}
+        </span>
+      </p>
+      {/* The bank's own words, which the row leaves out: what the description was
+          cleaned from. */}
+      {bankText && (
+        <p className="line-clamp-3 break-words text-xs text-text-muted">
+          {t("expenses.mobile.bankText", { text: bankText })}
+        </p>
+      )}
+      {countsIn && <p className="text-text-muted">{countsIn}</p>}
+      {transfer && <p className="text-text-muted">{transfer}</p>}
+      {!pending && setBy && (
+        <p className="text-text-muted">{setBy.description}</p>
+      )}
+      {facts.notCounted && (
+        <p className="text-text-muted">
+          <Badge>{t("expenses.outcome.notCounted")}</Badge> {notCounted}
+        </p>
+      )}
+      {/* Why there is no pencil. A pending entry's reason is what the sheet is for: body text. */}
+      {note && (
+        <p className={pending ? "text-text" : "text-xs text-text-muted"}>
+          {note}
+        </p>
+      )}
+    </div>
   );
 }

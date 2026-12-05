@@ -1,4 +1,5 @@
 import { render } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -51,6 +52,8 @@ export function renderExpenses(
     accounts?: unknown[];
     /** Catches the navigation that toasts and dialogs do through `useNavigateFn`. */
     navigate?: NavigateFn;
+    /** A client the test holds, to make the page read again as another tab's change would. */
+    queryClient?: QueryClient;
   } = {},
 ) {
   // Registered here, so a test that needs other accounts passes them in `opts`: a
@@ -62,7 +65,7 @@ export function renderExpenses(
   );
   const rootRoute = createRootRoute({
     component: () => (
-      <TestProviders navigate={opts.navigate}>
+      <TestProviders navigate={opts.navigate} queryClient={opts.queryClient}>
         <Outlet />
       </TestProviders>
     ),

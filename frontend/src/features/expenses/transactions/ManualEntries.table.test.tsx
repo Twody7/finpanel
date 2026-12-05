@@ -59,10 +59,9 @@ test("only an entry added by hand can be edited or deleted, and it says so", asy
       name: "More actions for Corner Bakery",
     }),
   );
-  expect(menuItems().slice(-2)).toEqual([
-    "Edit transaction",
-    "Delete transaction",
-  ]);
+  // Edited from its view's pencil, never from the menu.
+  expect(menuItems()).not.toContain("Edit transaction");
+  expect(menuItems().at(-1)).toBe("Delete transaction");
 });
 
 test("deleting asks nothing, offers Undo that puts the entry back, and the next row takes the keys", async () => {
@@ -210,28 +209,35 @@ test("a second Delete on an entry whose delete is still on its way sends nothing
   expect(deletes).toBe(1);
 });
 
-test("Edit transaction opens the edit dialog; Cancel gives the keys back to the row's menu", async () => {
+test("its view's pencil opens the edit dialog; Cancel goes back to the view, × gives the keys back to the row", async () => {
   serve({ current: [BAKERY, BUTCHER] });
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  const trigger = within(grid).getByRole("button", {
-    name: "More actions for Corner Bakery",
-  });
-  await user.click(trigger);
-  await user.click(screen.getByRole("menuitem", { name: "Edit transaction" }));
-  const dialog = await screen.findByRole("dialog", {
-    name: "Edit transaction",
-  });
+  const row = within(grid).getByRole("row", { name: /Corner Bakery/ });
+  await user.click(within(row).getByText("Corner Bakery"));
+  const dialog = await screen.findByRole("dialog", { name: "Corner Bakery" });
+  await user.click(
+    within(dialog).getByRole("button", { name: "Edit transaction" }),
+  );
+  expect(
+    within(dialog).getByRole("heading", { name: "Edit transaction" }),
+  ).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Description")).toHaveValue(
     "Corner Bakery",
   );
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(
+    within(dialog).getByRole("heading", { name: "Corner Bakery" }),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
   await waitFor(() =>
     expect(
-      screen.queryByRole("dialog", { name: "Edit transaction" }),
-    ).not.toBeInTheDocument(),
+      within(row).getByRole("combobox", { name: /Category for Corner Bakery/ }),
+    ).toHaveFocus(),
   );
-  await waitFor(() => expect(trigger).toHaveFocus());
 });
 
 test("deleting an entry without a date, its Undo brings it back without one", async () => {

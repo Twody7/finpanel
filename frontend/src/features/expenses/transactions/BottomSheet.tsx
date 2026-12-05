@@ -1,4 +1,10 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -11,6 +17,10 @@ type Props = {
   title: string;
   /** Before the title, on its line: the entry's web search. */
   leading?: ReactNode;
+  /** Just before Close, which keeps the outer corner: the entry's pencil. */
+  actions?: ReactNode;
+  /** Focused on opening instead of Close (the pencil, back from its editor). */
+  initialFocus?: RefObject<HTMLElement>;
   children: ReactNode;
 };
 
@@ -20,6 +30,8 @@ export function BottomSheet({
   onClose,
   title,
   leading,
+  actions,
+  initialFocus,
   children,
 }: Props) {
   const { t } = useTranslation();
@@ -34,9 +46,11 @@ export function BottomSheet({
       el.showModal();
       // showModal focuses the first control, which may be the web search before the title:
       // Enter straight away must not search. Close is the safe place to start.
-      closeRef.current?.focus();
+      (initialFocus?.current ?? closeRef.current)?.focus();
     }
     if (!open && el.open) el.close();
+    // initialFocus is read only at the moment of opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   // Outside the sheet the page is inert: the toasts render in its slot while it is open.
   const { slot, release } = useModalSlot(open);
@@ -47,7 +61,11 @@ export function BottomSheet({
       ref={ref}
       aria-labelledby={titleId}
       onClose={(e) => {
-        if (e.target === e.currentTarget) release();
+        const own = e.target === e.currentTarget;
+        if (own) release();
+        // Closed by its caller (`open` turned false, e.g. handing over to an editor): there
+        // is nothing to tell it.
+        if (own && !open) return;
         onClose();
       }}
       {...backdrop}
@@ -59,24 +77,32 @@ export function BottomSheet({
           aria-hidden="true"
           className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-strong"
         />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
+        {/* The sheet is the entry's view: its title wraps, never truncated. Its first line
+            sits level with the 44px buttons beside it. */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2">
             {leading}
-            <h2 id={titleId} className="truncate text-base font-semibold">
+            <h2
+              id={titleId}
+              className="min-w-0 break-words py-2.5 text-base font-semibold"
+            >
               {title}
             </h2>
           </div>
-          <IconButton
-            ref={closeRef}
-            label={t("common.close")}
-            onClick={onClose}
-            className="-mr-2 h-11 w-11"
-            icon={<X aria-hidden="true" className="h-5 w-5" />}
-          />
+          <div className="-mr-2 flex shrink-0 items-center gap-1">
+            {actions}
+            <IconButton
+              ref={closeRef}
+              label={t("common.close")}
+              onClick={onClose}
+              className="h-11 w-11"
+              icon={<X aria-hidden="true" className="h-5 w-5" />}
+            />
+          </div>
         </div>
         {children}
       </div>
-      {/* Filled by ToastProvider while this is the innermost open modal. */}
+      {/* Holds the toasts and the floating bubbles (LayerPortal) while this is the innermost open modal. */}
       <div ref={slot} />
     </dialog>
   );

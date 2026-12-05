@@ -52,6 +52,8 @@ type Props = {
    * so a sorted list reads as chips and the rows still to do stand out as outlined fields.
    */
   quiet?: boolean;
+  /** The row's own keys besides the picker's (O opens the row's view), as `aria-keyshortcuts`. */
+  keyShortcuts?: string;
 };
 
 const MARK = "flex w-5 shrink-0 items-center justify-center text-text-muted";
@@ -246,6 +248,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
             p.open && p.options.length ? optionId(p.activeOption) : undefined
           }
           aria-describedby={describedBy}
+          aria-keyshortcuts={p.keyShortcuts}
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
           className={p.quiet ? CHIP : FIELD}

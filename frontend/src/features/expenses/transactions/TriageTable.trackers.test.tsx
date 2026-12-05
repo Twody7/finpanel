@@ -285,7 +285,9 @@ describe("a tracker's page: entries without a date", () => {
     const shared = await items("Glaze tins");
     expect(shared).not.toContain("Count in another month");
     expect(shared).not.toContain("Clear");
-    expect(shared).toContain("Edit transaction");
+    // Edited from its view's pencil, never from the menu.
+    expect(shared).not.toContain("Edit transaction");
+    expect(shared).toContain("Delete transaction");
   });
 
   test("Delete clears a dateless row on its own account, never one from a shared account", async () => {
@@ -325,7 +327,7 @@ describe("a tracker's page: entries without a date", () => {
     // It must keep one of the tracker's categories: no taking it away.
     expect(names).not.toContain("No category");
     const note =
-      "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.";
+      "It has no date, so it stays in one of Pottery stall's categories. Open it and give it a date with Edit transaction.";
     expect(screen.getAllByText(note).length).toBeGreaterThan(0);
     // Heard with the picker, not only seen under it.
     expect(

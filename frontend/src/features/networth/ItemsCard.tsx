@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { History, Pencil, Plus, Trash2 } from "lucide-react";
+import { History, Plus, Trash2 } from "lucide-react";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { negate } from "@/shared/decimal";
@@ -15,9 +15,11 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { InfoTip } from "@/shared/ui/InfoTip";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
+import { useRowOpen } from "@/shared/ui/rowOpen";
 import { useToast } from "@/shared/ui/Toast";
 import { useDeleteItem, useItems, type Item, type LeftOut } from "./api";
 import { ItemDialog } from "./ItemDialog";
+import { ItemView } from "./ItemView";
 import {
   isLeftOut,
   SIDES,
@@ -52,15 +54,13 @@ const ACTIONS =
   "mt-1.5 grid grid-cols-[minmax(7.5rem,auto)_2rem] justify-end gap-2 [@container(min-width:36rem)]:self-end [@container(min-width:44rem)]:mt-0 [@container(min-width:44rem)]:self-auto";
 
 type Open =
-  | { kind: "add" }
-  | { kind: "edit" | "value" | "values" | "delete"; item: Item }
-  | null;
+  { kind: "add" } | { kind: "value" | "values" | "delete"; item: Item } | null;
 
 /**
  * Assets and debts that no bank or broker tracks, in two groups, Assets then Debts, each by
  * kind then name. A line shows its value in its own currency (a debt's negative) and when it
- * was last valued, with Update value (or amount) and a menu for Edit, Value history and
- * Delete.
+ * was last valued, with Update value (or amount) and a menu for Value history and Delete. A
+ * click on the line opens its view, whose pencil edits it.
  */
 export function ItemsCard({
   leftOut,
@@ -109,6 +109,28 @@ export function ItemsCard({
   // The newest copy of the item a dialog is about, once the list has refreshed.
   const current = (item: Item) =>
     items.data?.find((i) => i.id === item.id) ?? item;
+
+  // The item whose view is open. It follows the list by id while the list holds it, and keeps
+  // its last copy once it doesn't. After an edit's Save it is the saved item (`savedAt`) until
+  // the list has read again: the list's copy from before the save is never shown.
+  const [viewing, setViewing] = useState<{ item: Item; savedAt?: number }>();
+  const listedView =
+    viewing && (!viewing.savedAt || items.dataUpdatedAt > viewing.savedAt)
+      ? items.data?.find((i) => i.id === viewing.item.id)
+      : undefined;
+  const viewItem = listedView ?? viewing?.item;
+  useEffect(() => {
+    if (listedView && viewing && listedView !== viewing.item)
+      setViewing({ item: listedView });
+  }, [listedView, viewing]);
+  // Each line's name button, by item id: where focus goes back once its view has closed. An
+  // item no longer listed (deleted elsewhere) gives it to the card's heading.
+  const names = useRef(new Map<string, HTMLButtonElement>());
+  const returnFocusTo = (id: string) => () => {
+    const name = names.current.get(id);
+    if (name?.isConnected) name.focus();
+    else document.getElementById(HEADING_ID)?.focus();
+  };
 
   return (
     <section
@@ -160,14 +182,26 @@ export function ItemsCard({
           <ItemsList
             items={items.data}
             leftOut={leftOut}
-            onOpen={(kind, item) => show({ kind, item })}
+            onOpen={(kind, item) =>
+              kind === "view" ? setViewing({ item }) : show({ kind, item })
+            }
+            names={names.current}
           />
         )}
       </div>
 
       {open?.kind === "add" && <ItemDialog onClose={close} />}
-      {open?.kind === "edit" && (
-        <ItemDialog item={current(open.item)} onClose={close} />
+      {viewing && viewItem && (
+        <ItemView
+          key={viewing.item.id}
+          item={viewItem}
+          leftOut={isLeftOut(viewItem, leftOut)}
+          onClose={() => setViewing(undefined)}
+          returnFocus={returnFocusTo(viewing.item.id)}
+          // A list read landing before this stamp (the save's own refetch, which its
+          // mutation awaits) keeps the saved copy until the next read: the same data.
+          onSaved={(item) => setViewing({ item, savedAt: Date.now() })}
+        />
       )}
       {open?.kind === "value" && (
         <ValueDialog item={current(open.item)} onClose={close} />
@@ -191,16 +225,19 @@ export function ItemsCard({
   );
 }
 
-type LineAction = "edit" | "value" | "values" | "delete";
+type LineAction = "view" | "value" | "values" | "delete";
 
 function ItemsList({
   items,
   leftOut,
   onOpen,
+  names,
 }: {
   items: Item[];
   leftOut: LeftOut[];
   onOpen: (action: LineAction, item: Item) => void;
+  /** Where each line's name button is kept, by item id. */
+  names: Map<string, HTMLButtonElement>;
 }) {
   const { t, i18n } = useTranslation();
   const vocab = displayLocale(i18n.language, useLocale());
@@ -239,6 +276,7 @@ function ItemsList({
                   item={item}
                   leftOut={isLeftOut(item, leftOut)}
                   onOpen={onOpen}
+                  names={names}
                 />
               ))}
             </ul>
@@ -253,10 +291,12 @@ function ItemLine({
   item,
   leftOut,
   onOpen,
+  names,
 }: {
   item: Item;
   leftOut: boolean;
   onOpen: (action: LineAction, item: Item) => void;
+  names: Map<string, HTMLButtonElement>;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -269,18 +309,32 @@ function ItemLine({
   const amount = owned ? item.value : negate(item.value);
   const flash = useFlash(item.value);
   const name = item.name;
+  const view = () => {
+    setMenuOpen(false);
+    onOpen("view", item);
+  };
+  // A click anywhere on the line but its controls opens its view (spec §3.1).
+  const rowOpen = useRowOpen(view);
   return (
-    <li className={ROW}>
+    <li className={`${ROW} cursor-pointer`} {...rowOpen}>
       <div
         className={`flex min-w-0 flex-col gap-0.5 [grid-area:id] ${AT_WIDE}`}
       >
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span
+          {/* The line's one opener (its name), styled as the text it replaces. */}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            ref={(el) => {
+              if (el) names.set(item.id, el);
+              else names.delete(item.id);
+            }}
+            onClick={view}
             data-name=""
-            className="min-w-0 break-words text-sm font-medium text-text"
+            className="min-w-0 break-words rounded-sm text-left text-sm font-medium text-text"
           >
             {name}
-          </span>
+          </button>
           {item.liquid && <Badge>{t("networth.items.liquid")}</Badge>}
         </span>
         <span className="text-xs text-text-muted [@container(min-width:44rem)]:hidden">
@@ -310,7 +364,11 @@ function ItemLine({
           />
         )}
       </span>
-      <div className={`[grid-area:actions] ${AT_WIDE}`}>
+      {/* The buttons' cell, its phone line included: a near miss opens nothing. */}
+      <div
+        data-row-control=""
+        className={`cursor-auto [grid-area:actions] ${AT_WIDE}`}
+      >
         <div className={ACTIONS}>
           <Button
             variant="secondary"
@@ -335,11 +393,6 @@ function ItemLine({
             open={menuOpen}
             onOpenChange={setMenuOpen}
             items={[
-              {
-                label: t("networth.items.edit"),
-                icon: <Pencil aria-hidden="true" className="h-4 w-4" />,
-                onSelect: () => onOpen("edit", item),
-              },
               {
                 label: t("networth.items.history"),
                 icon: <History aria-hidden="true" className="h-4 w-4" />,

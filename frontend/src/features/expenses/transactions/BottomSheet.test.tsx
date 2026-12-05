@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { createRef, StrictMode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
@@ -55,5 +55,63 @@ test("selecting a field's text by dragging and releasing above the sheet keeps i
   fireEvent.pointerDown(screen.getByRole("textbox", { name: "Note" }));
   fireEvent.pointerUp(sheet);
   fireEvent.click(sheet);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("actions sit just before Close, which keeps the outer corner; a long title wraps", () => {
+  render(
+    <TestProviders>
+      <BottomSheet
+        open
+        onClose={() => {}}
+        title="Corner Bakery and Patisserie of the Old Town"
+        actions={<button type="button">Edit</button>}
+      >
+        <p>Details</p>
+      </BottomSheet>
+    </TestProviders>,
+  );
+  const edit = screen.getByRole("button", { name: "Edit" });
+  expect(edit.nextElementSibling).toBe(
+    screen.getByRole("button", { name: "Close" }),
+  );
+  const title = screen.getByRole("heading");
+  expect(title).not.toHaveClass("truncate");
+  expect(title).toHaveClass("min-w-0", "break-words");
+});
+
+test("initialFocus is focused on opening instead of Close", () => {
+  const ref = createRef<HTMLButtonElement>();
+  render(
+    <TestProviders>
+      <BottomSheet
+        open
+        onClose={() => {}}
+        title="Corner Bakery"
+        initialFocus={ref}
+        actions={
+          <button ref={ref} type="button">
+            Edit
+          </button>
+        }
+      >
+        <p>Details</p>
+      </BottomSheet>
+    </TestProviders>,
+  );
+  expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
+});
+
+test("closed by its caller (open turned false), it doesn't call onClose back", () => {
+  const onClose = vi.fn();
+  const el = (open: boolean) => (
+    <TestProviders>
+      <BottomSheet open={open} onClose={onClose} title="Corner Bakery">
+        <p>Details</p>
+      </BottomSheet>
+    </TestProviders>
+  );
+  const { rerender } = render(el(true));
+  rerender(el(false));
   expect(onClose).not.toHaveBeenCalled();
 });

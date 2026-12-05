@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type Ref,
 } from "react";
-import { createPortal } from "react-dom";
+import { LayerPortal } from "./LayerPortal";
 
 const SHOW_DELAY_MS = 400;
 const GAP = 8;
@@ -43,9 +43,9 @@ function setRef<T>(ref: Ref<T> | undefined, value: T) {
  * A short label beside an icon-only control, for sighted mouse and keyboard users alike:
  * after a moment's hover, or at once on keyboard focus; it stays while hovered and Esc
  * dismisses it (WCAG 1.4.13). It is decoration for assistive tech - the control's own
- * aria-label (or an aria-describedby) already carries the same words - and renders into
- * <body>, so a clipping or transformed parent (the rail, a table cell) can neither cut it
- * off nor move it.
+ * aria-label (or an aria-describedby) already carries the same words - and renders into the
+ * innermost open modal's slot, else the end of the page, so a clipping or transformed parent
+ * (the rail, a table cell) can neither cut it off nor move it.
  *
  * `side` puts it to the right of the element (the rail's controls) or centred above it (an
  * element inside a row). `hoverOnly` is for a non-focusable element, such as a badge inside a
@@ -173,8 +173,8 @@ export function Tooltip({
   return (
     <>
       {trigger}
-      {at &&
-        createPortal(
+      {at && (
+        <LayerPortal>
           <span
             ref={tip}
             aria-hidden="true"
@@ -187,9 +187,9 @@ export function Tooltip({
             }`}
           >
             {label}
-          </span>,
-          document.body,
-        )}
+          </span>
+        </LayerPortal>
+      )}
     </>
   );
 }

@@ -91,3 +91,21 @@ test("Space inside an open picker is swallowed: it neither closes it nor selects
   expect(r.command).toBeNull();
   expect(r.state).toBe(open);
 });
+
+test("O opens the active row, booked or pending; inside an open picker it filters", () => {
+  expect(reduce(initialGrid, k("o"), ctx).command).toEqual({ type: "open" });
+  expect(reduce(initialGrid, k("O", { shift: true }), ctx).command).toEqual({
+    type: "open",
+  });
+  expect(
+    reduce(initialGrid, k("o"), { ...ctx, sortable: false }).command,
+  ).toEqual({ type: "open" });
+  expect(reduce(initialGrid, k("o", { mod: true }), ctx).handled).toBe(false);
+  expect(
+    reduce(initialGrid, k("o"), { ...ctx, rowIds: [] }).command,
+  ).toBeNull();
+  const open = reduce(initialGrid, k("Enter"), ctx).state;
+  const typed = reduce(open, k("o"), ctx);
+  expect(typed.command).toBeNull();
+  expect(typed.state).toMatchObject({ open: true, query: "o" });
+});

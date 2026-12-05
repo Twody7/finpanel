@@ -22,6 +22,18 @@ export type TrackerFacts = {
   uncategorisedIn?: Tracker;
 };
 
+/** The tracker whose category the row is in, if any (named where it counts nowhere). */
+export function categoryTracker(
+  row: Txn,
+  categories: Category[],
+  trackers: Tracker[],
+): Tracker | undefined {
+  const trackerId = categories.find(
+    (c) => c.id === row.category_id,
+  )?.tracker_id;
+  return trackerId ? trackers.find((tr) => tr.id === trackerId) : undefined;
+}
+
 /** A row with nothing to say about trackers. */
 export const NO_FACTS: TrackerFacts = { notCounted: false };
 

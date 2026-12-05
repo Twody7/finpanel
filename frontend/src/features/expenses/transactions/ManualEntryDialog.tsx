@@ -57,8 +57,12 @@ type Props = {
   /** The month being viewed: where a new entry's date starts, and what its toast compares. */
   month: string;
   onClose: () => void;
+  /** Its × and backdrop, when they do more than Cancel (close the phone's sheet too). */
+  onDismiss?: () => void;
   /** Add mode: the entry just added, before the dialog closes. */
   onAdded?: (entry: Txn) => void;
+  /** Edit mode: the entry as saved, before the dialog closes (a view shows it). */
+  onSaved?: (entry: Txn) => void;
   tracker?: TrackerEntryScope;
 };
 
@@ -103,7 +107,9 @@ function EntryForm({
   entry,
   month,
   onClose,
+  onDismiss,
   onAdded,
+  onSaved,
   accounts,
   ownIds,
   tracker,
@@ -283,8 +289,8 @@ function EntryForm({
     };
     setFailure(undefined);
     try {
-      if (entry)
-        await edit.mutateAsync({
+      if (entry) {
+        const saved = await edit.mutateAsync({
           id: entry.id,
           // An entry with no date that stays so: the date is left out, never sent as null.
           body:
@@ -292,7 +298,8 @@ function EntryForm({
               ? { amount: fields.amount, description: fields.description }
               : fields,
         });
-      else if (account) {
+        onSaved?.(saved.entry);
+      } else if (account) {
         // Awaited first: inside `onAdded?.(…)` the save would be skipped without a callback.
         const added = await add.mutateAsync({
           account_id: account.id,
@@ -458,6 +465,7 @@ function EntryForm({
       open
       size="md"
       onClose={onClose}
+      onDismiss={onDismiss}
       closeDisabled={pending}
       initialFocus={!entry && accounts.length > 1 ? accountRef : descriptionRef}
       title={t(

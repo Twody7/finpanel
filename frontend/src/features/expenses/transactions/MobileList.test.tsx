@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import {
   BILL,
@@ -148,10 +148,10 @@ test("the sheet shows the bank's text when it says more than the description, an
     "Bank’s text: CARD 0042 CORNER BAKERY LISBOA",
   );
   expect(text).toHaveClass("text-xs", "text-text-muted", "line-clamp-3");
-  // First in the sheet, under its title; focus still starts on Close.
-  expect(text.previousElementSibling).toContainElement(
-    within(sheet).getByRole("heading", { name: "Corner Bakery" }),
-  );
+  // Among the facts, under the amount line, before the search; focus still starts on Close.
+  const facts = within(sheet).getByTestId("sheet-facts");
+  expect(facts).toContainElement(text);
+  expect(text.previousElementSibling).toHaveTextContent(/€42\.10/);
   expect(within(sheet).getByRole("button", { name: "Close" })).toHaveFocus();
   await user.click(within(sheet).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(sheet).not.toBeVisible());
@@ -630,7 +630,7 @@ test("a moved-in row has its note on its own line; a counted-elsewhere row is mu
   expect(within(salary).getByText("Salary")).not.toHaveClass("font-medium");
 });
 
-test("an entry added by hand says so on its own line, and its sheet ends with Edit and Delete", async () => {
+test("an entry added by hand says so on its own line; its sheet edits from the pencil and ends with Delete", async () => {
   server.use(
     http.get("/api/v1/transactions", () =>
       HttpResponse.json(
@@ -657,7 +657,8 @@ test("an entry added by hand says so on its own line, and its sheet ends with Ed
   const names = within(sheet)
     .getAllByRole("button")
     .map((b) => b.textContent);
-  expect(names.slice(-2)).toEqual(["Edit transaction", "Delete transaction"]);
+  expect(names.slice(-1)).toEqual(["Delete transaction"]);
+  expect(names).not.toContain("Edit transaction");
   await user.click(
     within(sheet).getByRole("button", { name: "Edit transaction" }),
   );
@@ -669,12 +670,17 @@ test("an entry added by hand says so on its own line, and its sheet ends with Ed
   ).not.toBeInTheDocument();
 });
 
-test("a synced entry's sheet offers neither Edit nor Delete", async () => {
+test("a synced entry's sheet offers neither Edit nor Delete, and says why", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   await user.click(
     await screen.findByRole("button", { name: /Corner Grocer/ }),
   );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  const why = within(sheet).getByText(
+    "From the bank: its date, description and amount can't be changed.",
+  );
+  expect(why).toHaveClass("text-xs", "text-text-muted");
+  expect(within(sheet).getByTestId("sheet-facts")).toContainElement(why);
   expect(
     within(sheet).queryByRole("button", { name: "Edit transaction" }),
   ).not.toBeInTheDocument();
@@ -760,9 +766,9 @@ describe("searching an entry on the web", () => {
     }).parentElement;
     expect(grid).toHaveClass("grid", "grid-cols-2");
     const actions = Array.from(grid?.children ?? []);
+    // Edit is the pencil in the header now, not one of the actions.
     expect(actions.map((a) => a.textContent?.trim())).toEqual([
       "Count in another month",
-      "Edit transaction",
       "Delete transaction",
     ]);
     // The rest pair up; the odd last one keeps its own column, not stretched across.
@@ -1033,11 +1039,376 @@ describe("a tracker's page on a phone: entries without a date", () => {
       ).not.toBeInTheDocument();
     expect(
       within(sheet).getByText(
-        "It has no date, so it stays in one of Pottery stall's categories. Give it a date first with Edit transaction.",
+        "It has no date, so it stays in one of Pottery stall's categories. Give it a date with the pencil above.",
       ),
     ).toBeInTheDocument();
     expect(
       within(sheet).getByRole("button", { name: "Edit transaction" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the sheet is the entry's view", () => {
+  const BAKERY = txn({
+    id: "m1",
+    description: "Corner Bakery",
+    counterparty_name: "Corner Bakery",
+    remittance_information: null,
+    amount: "-3.5000",
+    source: "manual",
+    account_name: "Wallet",
+  });
+  const GROCER = txn({ id: "t1", description: "Corner Grocer" });
+  const serve = (rows: { current: ReturnType<typeof txn>[] }) =>
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page(rows.current)),
+      ),
+    );
+  /** Escape on an open dialog: jsdom has no `cancel` of its own. */
+  const escape = (dialog: HTMLElement) =>
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+
+  test("under its title and before the search: the signed amount, the full date and the account", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Grocer/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+    const facts = within(sheet).getByTestId("sheet-facts");
+    expect(facts).toHaveClass("text-sm");
+    const first = facts.firstElementChild as HTMLElement;
+    expect(first).toHaveTextContent(/€42\.10/);
+    expect(first).toHaveTextContent(/27 Sept 2026 · CGD/);
+    const amount = within(first).getByText(/€42\.10/);
+    expect(amount).toHaveClass("font-medium");
+    // Money out stays in the body colour.
+    expect(amount).not.toHaveClass("text-success");
+    expect(
+      facts.compareDocumentPosition(within(sheet).getByRole("searchbox")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // A synced entry has no pencil.
+    expect(
+      within(sheet).queryByRole("button", { name: "Edit transaction" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("an entry moved to another month, and one paired as a transfer, say so", async () => {
+    serve({
+      current: [
+        txn({
+          id: "t5",
+          description: "Rent",
+          counts_in_month: "2026-10",
+          counts_in_source: "manual",
+          counted_elsewhere: true,
+        }),
+        txn({
+          id: "t6",
+          description: "To savings",
+          amount: "-100.0000",
+          classification: "transfer",
+          triage_source: "transfer_match",
+          transfer_peer: {
+            id: "p1",
+            account_name: "Savings",
+            amount: "100.0000",
+            currency: "EUR",
+            effective_date: "2026-09-28",
+          },
+        }),
+      ],
+    });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(await screen.findByRole("button", { name: /Rent/ }));
+    let sheet = await screen.findByRole("dialog", { name: "Rent" });
+    expect(
+      within(within(sheet).getByTestId("sheet-facts")).getByText(
+        "Booked 27 Sept · counts in October · set by hand",
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /To savings/ }));
+    sheet = await screen.findByRole("dialog", { name: "To savings" });
+    const facts = within(sheet).getByTestId("sheet-facts");
+    expect(
+      within(facts).getByText("Paired with Savings · +€100.00 · 28 Sept"),
+    ).toBeInTheDocument();
+    expect(
+      within(facts).getByText("Matched automatically"),
+    ).toBeInTheDocument();
+  });
+
+  test("a tracker's entry says when it counts nowhere, and names the tracker whose account it is on", async () => {
+    server.use(
+      http.get("/api/v1/trackers", () =>
+        HttpResponse.json([
+          tracker({ id: "tr-pottery", name: "Pottery stall" }),
+        ]),
+      ),
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json([...CATEGORIES, ...TRACKER_CATEGORIES]),
+      ),
+    );
+    serve({
+      current: [
+        txn({
+          id: "m1",
+          description: "Market day",
+          amount: "120.0000",
+          classification: "categorised",
+          category_id: "c-sales",
+          tracker_id: "tr-pottery",
+        }),
+        txn({
+          id: "m2",
+          description: "Kiln hire",
+          amount: "-35.0000",
+          account_id: "a-pottery",
+          account_name: "Pottery account",
+          tracker_id: "tr-pottery",
+        }),
+      ],
+    });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(await screen.findByRole("button", { name: /Market day/ }));
+    let sheet = await screen.findByRole("dialog", { name: "Market day" });
+    let facts = within(sheet).getByTestId("sheet-facts");
+    expect(
+      within(facts).getByText(
+        "+€120.00 · in Pottery stall only, not in Expenses’ totals",
+      ),
+    ).toBeInTheDocument();
+    expect(within(facts).getByText("Not counted")).toBeInTheDocument();
+    // Not counted: never green.
+    expect(within(facts).getByText("+€120.00")).not.toHaveClass("text-success");
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /Kiln hire/ }));
+    sheet = await screen.findByRole("dialog", { name: "Kiln hire" });
+    facts = within(sheet).getByTestId("sheet-facts");
+    expect(facts.firstElementChild).toHaveTextContent(
+      /27 Sept 2026 · Pottery account · Pottery stall/,
+    );
+  });
+
+  test("a pending entry says why it waits, not that the bank's entries can't change", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    await user.click(
+      await screen.findByRole("button", { name: /Café Central/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Café Central" });
+    expect(
+      within(sheet).getByText(/The bank is still processing this/),
+    ).toBeInTheDocument();
+    expect(within(sheet).queryByText(/From the bank/)).not.toBeInTheDocument();
+  });
+
+  test("an entry added by hand has a pencil left of Close, a 44px target", async () => {
+    serve({ current: [BAKERY, GROCER] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const pencil = within(sheet).getByRole("button", {
+      name: "Edit transaction",
+    });
+    const close = within(sheet).getByRole("button", { name: "Close" });
+    expect(pencil).toHaveClass("h-11", "w-11", "border");
+    expect(pencil.nextElementSibling).toBe(close);
+    // Focus still starts on Close: a stray Enter edits nothing.
+    expect(close).toHaveFocus();
+    expect(within(sheet).queryByText(/From the bank/)).not.toBeInTheDocument();
+    expect(
+      within(within(sheet).getByTestId("sheet-facts")).getByText(
+        /27 Sept 2026 · Wallet/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("the pencil hands over to the editor; Cancel and Escape come back to the sheet, on the pencil", async () => {
+    serve({ current: [BAKERY, GROCER] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    let sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    );
+    let editor = await screen.findByRole("dialog", {
+      name: "Edit transaction",
+    });
+    expect(
+      screen.queryByRole("dialog", { name: "Corner Bakery" }),
+    ).not.toBeInTheDocument();
+    expect(within(editor).getByLabelText("Description")).toHaveValue(
+      "Corner Bakery",
+    );
+    await user.click(within(editor).getByRole("button", { name: "Cancel" }));
+    sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    expect(
+      screen.queryByRole("dialog", { name: "Edit transaction" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "Edit transaction" }),
+      ).toHaveFocus(),
+    );
+
+    await user.click(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    );
+    editor = await screen.findByRole("dialog", { name: "Edit transaction" });
+    escape(editor);
+    sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "Edit transaction" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  test("the editor's Close closes everything, and the keys go back to the row", async () => {
+    serve({ current: [BAKERY, GROCER] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", { name: /Corner Bakery/ });
+    await user.click(row);
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit transaction",
+    });
+    await user.click(within(editor).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: /Corner Bakery/ })).toHaveFocus();
+  });
+
+  test("Save comes back to the sheet showing what was saved", async () => {
+    const rows = { current: [BAKERY, GROCER] };
+    serve(rows);
+    const saved = { ...BAKERY, description: "Corner Bakery & Café" };
+    server.use(
+      // The list reads again slowly: the sheet must not wait for it, nor show the old copy.
+      http.get("/api/v1/transactions", async () => {
+        if (rows.current[0] === saved) await delay(300);
+        return HttpResponse.json(page(rows.current));
+      }),
+      http.patch("/api/v1/transactions/m1", () => {
+        rows.current = [saved, GROCER];
+        return HttpResponse.json({
+          entry: saved,
+          before: {
+            effective_date: "2026-09-27",
+            amount: "-3.5000",
+            description: "Corner Bakery",
+            date_known: true,
+          },
+          previous: [],
+        });
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit transaction",
+    });
+    const description = within(editor).getByLabelText("Description");
+    await user.clear(description);
+    await user.type(description, "Corner Bakery & Café");
+    await user.click(within(editor).getByRole("button", { name: "Save" }));
+    const back = await screen.findByRole("dialog", {
+      name: "Corner Bakery & Café",
+    });
+    await waitFor(() =>
+      expect(
+        within(back).getByRole("button", { name: "Edit transaction" }),
+      ).toHaveFocus(),
+    );
+    // Once the list has it too, the sheet still reads the saved values.
+    await screen.findByRole("button", { name: /^Corner Bakery & Café/ });
+    expect(
+      screen.getByRole("dialog", { name: "Corner Bakery & Café" }),
+    ).toBeInTheDocument();
+  });
+
+  test("an edit that moves it to another month keeps the saved copy in the sheet", async () => {
+    const rows = { current: [BAKERY, GROCER] };
+    serve(rows);
+    const saved = {
+      ...BAKERY,
+      effective_date: "2026-10-03",
+      booking_date: "2026-10-03",
+      counts_in_month: "2026-10",
+    };
+    server.use(
+      http.patch("/api/v1/transactions/m1", () => {
+        rows.current = [GROCER];
+        return HttpResponse.json({
+          entry: saved,
+          before: {
+            effective_date: "2026-09-27",
+            amount: "-3.5000",
+            description: "Corner Bakery",
+            date_known: true,
+          },
+          previous: [],
+        });
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      within(sheet).getByRole("button", { name: "Edit transaction" }),
+    );
+    const editor = await screen.findByRole("dialog", {
+      name: "Edit transaction",
+    });
+    await user.click(within(editor).getByRole("button", { name: "Save" }));
+    const back = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await waitFor(() =>
+      expect(within(back).getByTestId("sheet-facts")).toHaveTextContent(
+        /3 Oct 2026/,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Corner Bakery/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(within(back).getByTestId("sheet-facts")).toHaveTextContent(
+      /3 Oct 2026/,
+    );
+    // Closed, the keys go to the row now at its place.
+    await user.click(within(back).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /Corner Grocer/ }),
+      ).toHaveFocus(),
+    );
+  });
+
+  test("in select mode a tap on an entry added by hand still only ticks it", async () => {
+    serve({ current: [BAKERY, GROCER] });
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(await screen.findByRole("button", { name: "Select" }));
+    const box = screen.getByRole("checkbox", { name: /Corner Bakery/ });
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

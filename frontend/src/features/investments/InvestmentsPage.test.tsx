@@ -705,7 +705,7 @@ test("Hide amounts blurs the legend's amounts, never its percentages", async () 
   expect(within(etfs!).getByText("hidden")).toBeInTheDocument();
 });
 
-test("each line offers Buy and Sell, and a menu with Edit units and History", async () => {
+test("each line offers Buy and Sell, and a menu with History (Edit units is its view's pencil)", async () => {
   const { user } = renderPage();
   const index = await rowOf("Global Index Fund");
   for (const [button, title] of [
@@ -731,23 +731,17 @@ test("each line offers Buy and Sell, and a menu with Edit units and History", as
     );
   }
 
-  for (const [item, title] of [
-    ["Edit units", "Edit units of GIX"],
-    ["History", "History of GIX"],
-  ] as const) {
-    await user.click(
-      index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
-    );
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Edit units",
-      "History",
-    ]);
-    await user.click(screen.getByRole("menuitem", { name: item }));
-    const opened = await screen.findByRole("dialog", { name: title });
-    await user.click(
-      within(opened).getAllByRole("button", { name: "Close" })[0]!,
-    );
-  }
+  await user.click(
+    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+  );
+  expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+    "History",
+  ]);
+  await user.click(screen.getByRole("menuitem", { name: "History" }));
+  const opened = await screen.findByRole("dialog", { name: "History of GIX" });
+  await user.click(
+    within(opened).getAllByRole("button", { name: "Close" })[0]!,
+  );
 
   // Trade is the Holdings card's one primary action.
   await user.click(screen.getByRole("button", { name: "Trade" }));
@@ -886,7 +880,7 @@ test("a line sold out stays listed, muted, with History to correct a mistaken sa
   ).toBeInTheDocument();
 });
 
-test("with children, a line sold out keeps Edit units, to move units back from a child", async () => {
+test("with children, a line sold out keeps Edit units (its view's pencil), to move units back from a child", async () => {
   server.use(
     http.get("/api/v1/settings/schema", () =>
       HttpResponse.json([
@@ -916,14 +910,12 @@ test("with children, a line sold out keeps Edit units, to move units back from a
   );
   const index = await rowOf("Global Index Fund");
   await user.click(
-    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+    index.getByRole("button", { name: "GIX, Global Index Fund" }),
   );
-  await waitFor(() =>
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Edit units",
-      "History",
-    ]),
-  );
+  const view = await screen.findByRole("dialog", { name: "GIX" });
+  expect(
+    await within(view).findByRole("button", { name: "Edit units of GIX" }),
+  ).toBeInTheDocument();
 });
 
 test("a priced line with no exchange rate says so, not that it has no price", async () => {

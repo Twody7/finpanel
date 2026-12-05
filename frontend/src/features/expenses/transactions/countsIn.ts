@@ -60,6 +60,20 @@ export function withRuleMonth(
 }
 
 /**
+ * The month an entry counts in when it isn't the one it was booked in, null for the rest:
+ * whether it lies in another year, and who moved it there (`counts_in_source`).
+ */
+export function countsInMonth(row: Txn) {
+  const month = row.counts_in_month;
+  if (month === bookedMonth(row)) return null;
+  return {
+    month,
+    crossYear: month.slice(0, 4) !== row.effective_date.slice(0, 4),
+    byRule: row.counts_in_source === "rule",
+  };
+}
+
+/**
  * The note under a date: "Counts in Aug", for an entry that counts in a month other than
  * the one it was booked in, whichever side of the move the list is on. Null for the rest.
  * `date` is the booked date as the row shows it, for the tooltip.
@@ -70,10 +84,9 @@ export function countsInNote(
   words: string,
   t: TFunction,
 ) {
-  const booked = bookedMonth(row);
-  const month = row.counts_in_month;
-  if (month === booked) return null;
-  const crossYear = month.slice(0, 4) !== booked.slice(0, 4);
+  const moved = countsInMonth(row);
+  if (!moved) return null;
+  const { month, crossYear, byRule } = moved;
   const short = new Intl.DateTimeFormat(words, {
     month: "short",
     timeZone: "UTC",
@@ -85,7 +98,7 @@ export function countsInNote(
       })
     : t("expenses.table.countsIn", { month: short });
   const title = t(
-    row.counts_in_source === "rule"
+    byRule
       ? "expenses.table.countsInTitleRule"
       : "expenses.table.countsInTitle",
     {

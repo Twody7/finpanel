@@ -1930,6 +1930,20 @@
       "edit": "Edit transaction",
       "delete": "Delete transaction"
     },
+    "view": {
+      "date": "Date",
+      "category": "Category",
+      "setBy": "Set by",
+      "rule": "Rule “{{name}}”",
+      "ruleNoName": "Rule",
+      "countsIn": "Counts in",
+      "countsInHand": "{{month}} · set by hand",
+      "countsInRule": "{{month}} · set by rule",
+      "transfer": "Transfer",
+      "pairedWith": "Paired with {{account}} · {{amount}} · {{date}}",
+      "bankText": "Bank’s text",
+      "fromBank": "From the bank: its date, description and amount can't be changed."
+    },
     "bulk": {
       "selected": "{{count}} selected",
       "assign": "Assign",
@@ -1973,7 +1987,6 @@
       "deleteTitle": "Delete this rule?",
       "deleteBody": "Entries this rule categorised keep their category.",
       "deleteConfirm": "Delete rule",
-      "edit": "Edit",
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "atAmount": "{{name}} at {{amount}}",
@@ -1982,7 +1995,13 @@
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”.",
       "trackerOnlyLabel": "Where are its entries?",
-      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page."
+      "trackerOnly": "Its entries aren’t listed in Expenses: see them on {{name}}’s page.",
+      "view": {
+        "matches": "Matches",
+        "anyAmount": "Any amount",
+        "noneIn": "None in {{year}}",
+        "off": "Off"
+      }
     },
     "ruleMode": {
       "title_one": "1 entry matched by “{{name}}” in {{year}}",
@@ -2103,8 +2122,8 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hintIdle": "Click or Tab to a row to use the keyboard",
-      "hintFocused": "↑↓ move · ↵ categorise · ⌫ no category · ⌘Z undo",
+      "hintIdle": "Click a row for its details · Tab to the rows to use the keyboard",
+      "hintFocused": "↑↓ move · ↵ categorise · O open · ⌫ no category · ⌘Z undo",
       "countsIn": "Counts in {{month}}",
       "countsInYear": "Counts in {{month}} ’{{year}}",
       "countsInTitle": "Booked {{date}} · counts in {{month}} · set by hand",
@@ -2830,10 +2849,18 @@
       "sell": "Sell",
       "sellNamed": "Sell {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",
-      "editUnits": "Edit units",
       "history": "History",
       "syncedFrom": "Synced from Kraken",
       "noPriceSource": "No price source for {{symbol}} · not counted"
+    },
+    "view": {
+      "units": "Units",
+      "price": "Price",
+      "kind": "Kind",
+      "isin": "ISIN",
+      "copyIsin": "Copy ISIN",
+      "heldIn": "Held in",
+      "krakenOnly": "Synced from Kraken: its units change only there."
     },
     "empty": {
       "title": "No investments yet",
@@ -3428,7 +3455,8 @@
       "noCategory": "No category",
       "noDate": "No date",
       "noDateLower": "no date",
-      "datelessPicker": "It has no date, so it stays in one of {{name}}'s categories. Give it a date first with Edit transaction.",
+      "datelessPicker": "It has no date, so it stays in one of {{name}}'s categories. Open it and give it a date with Edit transaction.",
+      "datelessPickerSheet": "It has no date, so it stays in one of {{name}}'s categories. Give it a date with the pencil above.",
       "filtersEmpty": "No entries match",
       "clearFilters": "Clear filters",
       "showing": "Showing the entries in {{name}}",
@@ -3802,7 +3830,6 @@
       "updateValueOf": "Update value of {{name}}",
       "updateAmountOf": "Update amount of {{name}}",
       "more": "More for {{name}}",
-      "edit": "Edit",
       "history": "Value history",
       "delete": "Delete",
       "emptyTitle": "No assets or debts yet",
@@ -3850,6 +3877,15 @@
       "last": "Last: {{amount}} · {{day}}",
       "replaces": "Replaces {{amount}} of {{day}}",
       "submit": "Update"
+    },
+    "view": {
+      "lastValued": "Last valued",
+      "since": "Tracked since",
+      "currency": "Currency",
+      "yes": "Yes",
+      "no": "No",
+      "values": "Values",
+      "valuesError": "Couldn't load the values. {{error}}"
     },
     "values": {
       "title": "{{name}}: values",

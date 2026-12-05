@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
@@ -15,10 +15,11 @@ import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { Select } from "@/shared/ui/Select";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import type { Overview } from "./api";
+import type { Line, Overview } from "./api";
 import type { HoldingActions } from "./HoldingDialog";
 import { useOwner } from "./owner";
 import { HoldingGroup, SUBGRID, WIDE_GRID } from "./HoldingGroup";
+import { HoldingView } from "./HoldingView";
 import {
   firstDirection,
   ORDER_OPTIONS,
@@ -74,6 +75,27 @@ export function HoldingsCard({
   const groups = KINDS.flatMap((kind) =>
     overview.groups.filter((g) => g.kind === kind),
   ).map((g) => ({ ...g, lines: orderLines(g.lines, order, i18n.language) }));
+  // The line whose view is open, by its instrument. It follows the overview while the line is
+  // listed (a unit edit's save waits for the overview's refetch, so the view shows what was
+  // saved), and keeps its last copy once it isn't.
+  const [viewing, setViewing] = useState<Line>();
+  const listedView =
+    viewing &&
+    overview.groups
+      .flatMap((g) => g.lines)
+      .find((l) => l.instrument.id === viewing.instrument.id);
+  const viewLine = listedView ?? viewing;
+  useEffect(() => {
+    if (listedView && listedView !== viewing) setViewing(listedView);
+  }, [listedView, viewing]);
+  // Each line's opener, by instrument id: where focus goes back once its view has closed. A
+  // line no longer listed gives it to the Holdings heading.
+  const openers = useRef(new Map<string, HTMLButtonElement>());
+  const returnFocusTo = (id: string) => () => {
+    const opener = openers.current.get(id);
+    if (opener?.isConnected) opener.focus();
+    else document.getElementById(HOLDINGS_HEADING_ID)?.focus();
+  };
   const optionLabel = (o: HoldingOrder) =>
     t(`investments.holdings.order.${orderValue(o)}`);
   const orderBy = (key: OrderKey) => {
@@ -143,6 +165,8 @@ export function HoldingsCard({
                 onSell={actions.sell}
                 onMenu={actions.menu}
                 onRelist={actions.relist}
+                onView={setViewing}
+                openers={openers.current}
                 isArchived={isArchived}
                 isExchange={isExchange}
               />
@@ -153,6 +177,17 @@ export function HoldingsCard({
           {announced}
         </div>
       </div>
+      {viewLine && (
+        <HoldingView
+          key={viewLine.instrument.id}
+          line={viewLine}
+          currency={overview.currency}
+          isArchived={isArchived}
+          isExchange={isExchange}
+          onClose={() => setViewing(undefined)}
+          returnFocus={returnFocusTo(viewLine.instrument.id)}
+        />
+      )}
     </HoldingsFrame>
   );
 }

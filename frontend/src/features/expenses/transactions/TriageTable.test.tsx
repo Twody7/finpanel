@@ -1729,8 +1729,9 @@ describe("the keyboard, found", () => {
       name: /Category for Corner Grocer/,
     });
     const row = box.closest("tr")!;
-    const keys = "↑↓ move · ↵ categorise · ⌫ no category · ⌘Z undo";
-    const start = "Click or Tab to a row to use the keyboard";
+    const keys = "↑↓ move · ↵ categorise · O open · ⌫ no category · ⌘Z undo";
+    const start =
+      "Click a row for its details · Tab to the rows to use the keyboard";
     // The first row takes focus on arrival, so the keys work straight away.
     await waitFor(() => expect(box).toHaveFocus());
     expect(screen.getByText(keys)).toBeInTheDocument();
@@ -1745,7 +1746,7 @@ describe("the keyboard, found", () => {
     expect(row.className).toMatch(/inset_3px/);
   });
 
-  test("clicking anywhere on a row puts the keyboard on it, as the footer promises", async () => {
+  test("a click in a row's checkbox cell puts the keyboard on it; one on its text opens its view", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     const first = await screen.findByRole("combobox", {
       name: /Category for Corner Grocer/,
@@ -1753,20 +1754,23 @@ describe("the keyboard, found", () => {
     await waitFor(() => expect(first).toHaveFocus());
     first.blur();
     expect(
-      await screen.findByText("Click or Tab to a row to use the keyboard"),
+      await screen.findByText(
+        "Click a row for its details · Tab to the rows to use the keyboard",
+      ),
     ).toBeInTheDocument();
-    // A click on the row's text - not on any control in it - used to do nothing visible:
-    // the row became "active" but focus stayed outside the table, so no key reached it.
-    const row = first.closest("tr")!;
-    await user.click(within(row).getByText("Corner Grocer"));
-    expect(first).toHaveFocus();
-    // And the same for a different row.
+    // A near miss beside a control - not on it - gives the row the keyboard.
     const rows = screen.getAllByRole("combobox", { name: /Category for/ });
     const second = rows[1]!;
     await user.click(
-      within(second.closest("tr")!).getAllByRole("gridcell")[3]!,
+      within(second.closest("tr")!).getAllByRole("gridcell")[0]!,
     );
     expect(second).toHaveFocus();
+    // The row's text opens its view; closing it gives the keyboard to that row.
+    const row = first.closest("tr")!;
+    await user.click(within(row).getByText("Corner Grocer"));
+    const view = await screen.findByRole("dialog", { name: "Corner Grocer" });
+    await user.click(within(view).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(first).toHaveFocus());
   });
 
   test("Space in an open picker keeps it open", async () => {

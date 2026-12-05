@@ -1,7 +1,10 @@
 import {
+  createContext,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
+  useState,
   type RefObject,
   type ReactNode,
 } from "react";
@@ -14,6 +17,14 @@ import { useModalSlot } from "./modalLayer";
 type Props = {
   open: boolean;
   onClose: () => void;
+  /**
+   * Opt-in: what the close button and the backdrop do, where Cancel and Escape call
+   * `onClose`. For an editor handed over from a row's view on a phone (`MobileList`):
+   * Cancel and Escape go back to the view, × closes everything. Only for a dialog mounted
+   * while open: one kept mounted and closed by `open` turning false would get `onDismiss`
+   * and then `onClose` (from the `<dialog>`'s close event).
+   */
+  onDismiss?: () => void;
   title: string;
   children: ReactNode;
   /** Opt-in: focus this element on open instead of the browser default (the close button). */
@@ -45,7 +56,40 @@ type Props = {
   /** The heading, focusable (tabIndex -1), for a caller that moves focus to it as its
    *  content changes (a dialog of several screens). */
   titleRef?: RefObject<HTMLHeadingElement>;
+  /** Shown in the header just before the close button, which keeps the outer corner (a
+   *  view's pencil). */
+  headerActions?: ReactNode;
+  /**
+   * Set (not null): shown in this dialog's body in place of `children`, hosting the `<Dialog>`
+   * it renders (a row's editor opened from its view, `RowViewDialog`). That one opens no
+   * second `<dialog>`: its content shows in this one's body; its title, `initialFocus`,
+   * `titleRef` and `closeDisabled` stand in for this one's; and Escape calls its `onClose`
+   * (back to `children`) instead of this one's. This one's close button and backdrop still
+   * call this one's `onClose` (close everything). The hosted one's `size`, `onDismiss`,
+   * `dismissOnBackdrop`, `guardClose` and `headerActions` are ignored: this one's apply. A
+   * `<Dialog>` nested inside the hosted one (a confirmation), or among `children`, is an
+   * ordinary dialog.
+   */
+  hosted?: ReactNode;
 };
+
+/** What a hosted `<Dialog>` hands to its host. */
+type Guest = {
+  title: string;
+  closeDisabled: boolean;
+  titleRef?: RefObject<HTMLHeadingElement>;
+  /** Back to the host's own content: the hosted dialog's `onClose`. */
+  back: () => void;
+};
+
+type HostApi = {
+  set: (guest: Guest | null) => void;
+  /** The host's close button: focus lands there when the hosted dialog names no
+   *  `initialFocus`, as `showModal()` would put it. */
+  closeButton: RefObject<HTMLButtonElement>;
+};
+
+const HostContext = createContext<HostApi | null>(null);
 
 // Written out whole: Tailwind only generates classes it finds as literal text.
 const SIZES: Record<NonNullable<Props["size"]>, string> = {
@@ -55,21 +99,81 @@ const SIZES: Record<NonNullable<Props["size"]>, string> = {
   image: "max-h-[85vh] w-[min(72rem,96vw)] max-w-[min(72rem,96vw)]",
 };
 
-export function Dialog({
-  open,
-  onClose,
+export function Dialog(props: Props) {
+  const host = useContext(HostContext);
+  if (host) return props.open ? <HostedDialog {...props} host={host} /> : null;
+  return <ModalDialog {...props} />;
+}
+
+/**
+ * A `<Dialog>` inside a host's `hosted`: it hands its title, `titleRef` and `closeDisabled`
+ * to the host, takes Escape as its `onClose`, focuses its `initialFocus`, and renders its
+ * content. Its `size`, `onDismiss`, `dismissOnBackdrop`, `guardClose` and `headerActions`
+ * are ignored.
+ */
+function HostedDialog({
   title,
   children,
   initialFocus,
-  size = "auto",
   closeDisabled = false,
-  dismissOnBackdrop = true,
-  guardClose = false,
   titleRef,
+  onClose,
+  host,
+}: Omit<Props, "host" | "hosted"> & { host: HostApi }) {
+  const latestClose = useRef(onClose);
+  useLayoutEffect(() => {
+    latestClose.current = onClose;
+  });
+  useLayoutEffect(() => {
+    host.set({
+      title,
+      closeDisabled,
+      titleRef,
+      back: () => latestClose.current(),
+    });
+  }, [host, title, closeDisabled, titleRef]);
+  useLayoutEffect(() => () => host.set(null), [host]);
+  // Shown in a dialog already open: focus moves as `showModal()` would have moved it.
+  useLayoutEffect(() => {
+    (initialFocus?.current ?? host.closeButton.current)?.focus();
+    // initialFocus is read only at the moment of showing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Its own dialogs (a confirmation) are ordinary ones again.
+  return <HostContext.Provider value={null}>{children}</HostContext.Provider>;
+}
+
+function ModalDialog({
+  open,
+  onClose,
+  onDismiss,
+  title: ownTitle,
+  children,
+  initialFocus,
+  size = "auto",
+  closeDisabled: ownCloseDisabled = false,
+  dismissOnBackdrop = true,
+  guardClose: ownGuardClose = false,
+  titleRef: ownTitleRef,
+  headerActions,
+  hosted,
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const hosting = hosted != null;
+  const [guest, setGuest] = useState<Guest | null>(null);
+  const [hostApi] = useState<HostApi>(() => ({
+    set: setGuest,
+    closeButton: closeRef,
+  }));
+  const title = guest?.title ?? ownTitle;
+  const titleRef = guest ? guest.titleRef : ownTitleRef;
+  const closeDisabled = ownCloseDisabled || !!guest?.closeDisabled;
+  // While a dialog is hosted, Escape steps back to `children` rather than closing.
+  const guardClose = ownGuardClose || !!guest;
+  const escape = () => (guest ? guest.back() : onClose());
 
   // A layout effect, so the dialog is open before the toasts move into it (below).
   useLayoutEffect(() => {
@@ -93,7 +197,7 @@ export function Dialog({
   // its box close it.
   const backdrop = useBackdropDismiss(
     () => {
-      if (!closeDisabled && dismissOnBackdrop) onClose();
+      if (!closeDisabled && dismissOnBackdrop) (onDismiss ?? onClose)();
     },
     { outsideBox: true },
   );
@@ -103,13 +207,15 @@ export function Dialog({
       ref={ref}
       onClose={(e) => {
         const own = e.target === e.currentTarget;
+        // A host leaves a nested dialog's close (React passes it up) to that dialog.
+        if (hosting && !own) return;
         // The browser closed it on its own while the caller still holds it open: a repeated
         // Escape can make `cancel` uncancelable (Chrome's close-watcher rule), so a guarded
         // or saving dialog would vanish while mounted. It comes back; a guarded one still
         // tells the caller, which may ask first.
         if (own && open && (guardClose || closeDisabled)) {
           if (!ref.current?.open) ref.current?.showModal();
-          if (!closeDisabled) onClose();
+          if (!closeDisabled) escape();
           return;
         }
         // React passes a nested dialog's close up to this one too: only our own frees the slot.
@@ -117,8 +223,9 @@ export function Dialog({
         onClose();
       }}
       onCancel={(e) => {
+        if (hosting && e.target !== e.currentTarget) return;
         if (closeDisabled || guardClose) e.preventDefault();
-        if (!closeDisabled) onClose();
+        if (!closeDisabled) escape();
       }}
       {...backdrop}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
@@ -133,23 +240,30 @@ export function Dialog({
             id={titleId}
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
-            className="pt-1.5 text-lg font-semibold"
+            className="min-w-0 break-words pt-1.5 text-lg font-semibold"
           >
             {title}
           </h2>
-          <IconButton
-            label={t("common.close")}
-            onClick={onClose}
-            disabled={closeDisabled}
-            size="sm"
-            className="-mr-2"
-            icon={<X aria-hidden="true" className="h-4 w-4" />}
-          />
+          <div className="-mr-2 flex shrink-0 items-center gap-1">
+            {headerActions}
+            <IconButton
+              ref={closeRef}
+              label={t("common.close")}
+              onClick={onDismiss ?? onClose}
+              disabled={closeDisabled}
+              size="sm"
+              icon={<X aria-hidden="true" className="h-4 w-4" />}
+            />
+          </div>
         </div>
-        {children}
+        {hosting ? (
+          <HostContext.Provider value={hostApi}>{hosted}</HostContext.Provider>
+        ) : (
+          children
+        )}
       </div>
-      {/* Filled by ToastProvider while this is the innermost open dialog; React never
-          renders into it. */}
+      {/* Holds the toasts and the floating bubbles (LayerPortal) while this is the
+          innermost open dialog. */}
       <div ref={slot} />
     </dialog>
   );

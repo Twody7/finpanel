@@ -14,6 +14,7 @@ import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { useRecordEntry, type EntryIn, type Line } from "./api";
 import { EditSummary, useEntryPreview } from "./EntrySummary";
 import {
@@ -74,8 +75,21 @@ export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
         onClose={props.onClose}
       />
     );
+  // Titled at once, shaped like its form: hosted in a holding's view, its title and Escape
+  // stand in for the view's from the first moment.
   if (!accounts.data || (childrenPage && !owner && childrenRead.isPending))
-    return null;
+    return (
+      <Dialog open size="md" onClose={props.onClose} title={title}>
+        <div aria-busy="true" className="flex flex-col gap-4">
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-10 w-full" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        </div>
+      </Dialog>
+    );
   // The household's page with children to share with: a figure per owner (children's UX
   // review §2). A child's page, or no children, keeps the one figure.
   if (!owner && children.length > 0)

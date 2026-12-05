@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import type { Account } from "@/features/accounts/useAccounts";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
-import type { Entry, EntryIn, Listing, Overview } from "./api";
+import type { Entry, EntryIn, Line, Listing, Overview } from "./api";
+import { EditUnitsDialog } from "./EditUnitsDialog";
 import { addUnits } from "./entryForm";
 import {
   accountFixture,
@@ -219,19 +220,31 @@ function deletedFixture(id: string) {
   };
 }
 
+/** What a test opens: one of the page's requests, or Edit units on its own (the page opens it
+ *  in a holding's view, `HoldingView`, in place). */
+type Opened = HoldingRequest | { mode: "edit"; line: Line };
+
+function Shown({ request, onClose }: { request: Opened; onClose: () => void }) {
+  return request.mode === "edit" ? (
+    <EditUnitsDialog line={request.line} onClose={onClose} />
+  ) : (
+    <HoldingDialog request={request} onClose={onClose} />
+  );
+}
+
 /** The page's part: the dialog is mounted while a request is open, and closing unmounts it.
  *  A child's page sets the owner every dialog acts for. */
-function Host({ request, owner }: { request: HoldingRequest; owner?: Owner }) {
+function Host({ request, owner }: { request: Opened; owner?: Owner }) {
   const [open, setOpen] = useState(true);
   return open ? (
     <OwnerContext.Provider value={owner}>
-      <HoldingDialog request={request} onClose={() => setOpen(false)} />
+      <Shown request={request} onClose={() => setOpen(false)} />
     </OwnerContext.Provider>
   ) : null;
 }
 
 function open(
-  request: HoldingRequest,
+  request: Opened,
   opts: Parameters<typeof serve>[0] & { owner?: Owner } = {},
 ) {
   const calls = serve(opts);
@@ -243,6 +256,18 @@ function open(
 
 const dialogNamed = async (name: string) =>
   within(await screen.findByRole("dialog", { name }));
+
+/** An Edit units dialog once its form is there: while it reads the accounts it shows a
+ *  skeleton, in a dialog of its own. */
+const editUnitsNamed = async (name: string) =>
+  within(
+    await waitFor(() => {
+      const dialog = screen.getByRole("dialog", { name });
+      if (!dialog.querySelector("form"))
+        throw new Error(`${name} is still loading`);
+      return dialog;
+    }),
+  );
 
 /** The summary line Save is described by: screen readers hear it on reaching Save. */
 const summaryOf = (save: HTMLElement) =>
@@ -1022,7 +1047,7 @@ test("Edit units sets a total, adds or takes off, and sends the change", async (
       }),
     },
   );
-  const dialog = await dialogNamed("Edit units of EXC");
+  const dialog = await editUnitsNamed("Edit units of EXC");
   expect(dialog.getByText(/Example Coin/)).toHaveTextContent(
     "Example Coin · You hold 1.204",
   );
@@ -1100,7 +1125,7 @@ test("Edit units can move units into an account that doesn't hold them yet", asy
     { mode: "edit", line: coinLine() },
     { accounts: [wallet, coinExchange, accountFixture()] },
   );
-  const dialog = await dialogNamed("Edit units of EXC");
+  const dialog = await editUnitsNamed("Edit units of EXC");
   const account = await dialog.findByLabelText("Account");
   await user.selectOptions(account, "a-broker");
   // Nothing held there: the total starts at 0.
@@ -1552,7 +1577,7 @@ describe("the server's refusals show in the form's own words", () => {
         record: () => problem(409, "conflict", "You hold 0.5 there"),
       },
     );
-    const dialog = await dialogNamed("Edit units of EXC");
+    const dialog = await editUnitsNamed("Edit units of EXC");
     await user.click(await dialog.findByRole("button", { name: "Take off" }));
     await user.type(dialog.getByLabelText("Units to take off"), "0.9");
     await user.click(dialog.getByRole("button", { name: "Save" }));
@@ -1890,7 +1915,7 @@ test("Edit units: leaving the total it opens with says nothing, and the first pr
     { mode: "edit", line: coinLine() },
     { accounts: [wallet, coinExchange] },
   );
-  const dialog = await dialogNamed("Edit units of EXC");
+  const dialog = await editUnitsNamed("Edit units of EXC");
   const total = dialog.getByLabelText("Units you hold now");
   await waitFor(() => expect(total).toHaveFocus());
   await user.tab();
@@ -2445,7 +2470,7 @@ describe("on a child's page", () => {
     await sale.user.click(dialog.getByRole("button", { name: "Cancel" }));
 
     const { user } = open({ mode: "edit", line: lineFixture() }, { owner });
-    const edit = await dialogNamed("Edit units of GIX · Mira");
+    const edit = await editUnitsNamed("Edit units of GIX · Mira");
     expect(edit.getByText(/Global Index Fund/)).toHaveTextContent(
       "Global Index Fund · Mira holds 12",
     );
@@ -2540,10 +2565,10 @@ function owners(
 }
 
 /** The page's part, with a way to open the dialog again in the same session (cache). */
-function Reopenable({ request }: { request: HoldingRequest }) {
+function Reopenable({ request }: { request: Opened }) {
   const [open, setOpen] = useState(true);
   return open ? (
-    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+    <Shown request={request} onClose={() => setOpen(false)} />
   ) : (
     <button type="button" onClick={() => setOpen(true)}>
       Open again
@@ -2570,7 +2595,7 @@ describe("Edit units with children, on the household's page", () => {
     childrenOn([MIRA], false);
     const asked = owners();
     const off = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     expect(await dialog.findByLabelText("Units you hold now")).toHaveValue(
       "12",
     );
@@ -2578,7 +2603,7 @@ describe("Edit units with children, on the household's page", () => {
 
     childrenOn([]);
     open({ mode: "edit", line: lineFixture() });
-    const none = await dialogNamed("Edit units of GIX");
+    const none = await editUnitsNamed("Edit units of GIX");
     expect(await none.findByLabelText("Units you hold now")).toHaveValue("12");
     expect(asked).toEqual([]);
   });
@@ -2590,7 +2615,7 @@ describe("Edit units with children, on the household's page", () => {
       { mode: "edit", line: lineFixture() },
       { owner: { id: "c-1", name: "Mira" } },
     );
-    const dialog = await dialogNamed("Edit units of GIX · Mira");
+    const dialog = await editUnitsNamed("Edit units of GIX · Mira");
     const total = await dialog.findByLabelText("Units you hold now");
     await user.clear(total);
     await user.type(total, "13");
@@ -2619,7 +2644,7 @@ describe("Edit units with children, on the household's page", () => {
         record: moved,
       },
     );
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const rows = within(
       await dialog.findByRole("group", { name: "Units now" }),
     );
@@ -2685,7 +2710,7 @@ describe("Edit units with children, on the household's page", () => {
         }),
       },
     );
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     await dialog.findByLabelText("You");
     await user.click(dialog.getByRole("button", { name: "Add" }));
     const rows = within(dialog.getByRole("group", { name: "Units to add" }));
@@ -2717,7 +2742,7 @@ describe("Edit units with children, on the household's page", () => {
     childrenOn([MIRA]);
     owners();
     const { calls, user } = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     await dialog.findByLabelText("You");
     await user.click(dialog.getByRole("button", { name: "Take off" }));
     const rows = within(
@@ -2751,7 +2776,7 @@ describe("Edit units with children, on the household's page", () => {
     childrenOn([MIRA, LEO]);
     owners();
     const { calls, user } = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const rows = within(
       await dialog.findByRole("group", { name: "Units now" }),
     );
@@ -2793,7 +2818,7 @@ describe("Edit units with children, on the household's page", () => {
     childrenOn([MIRA, LEO]);
     owners();
     const { calls, user } = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     await dialog.findByLabelText("You");
     const save = dialog.getByRole("button", { name: "Save" });
     await user.click(save);
@@ -2862,7 +2887,7 @@ describe("Edit units with children, on the household's page", () => {
       { mode: "edit", line: lineFixture() },
       { record: () => refusals.shift() },
     );
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const mira = await dialog.findByLabelText("Mira");
     await user.clear(mira);
     await user.type(mira, "0");
@@ -2894,7 +2919,7 @@ describe("Edit units with children, on the household's page", () => {
     childrenOn([MIRA]);
     owners();
     const { user } = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const mira = await dialog.findByLabelText("Mira");
     await user.click(dialog.getByRole("button", { name: "Save" }));
     expect(
@@ -2924,7 +2949,7 @@ describe("Edit units with children, on the household's page", () => {
       });
     });
     open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const group = await dialog.findByRole("group", { name: "Units now" });
     expect(group.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -2942,7 +2967,7 @@ describe("Edit units with children, on the household's page", () => {
         : { household: "12.0000000000", children: [] },
     );
     const { user } = open({ mode: "edit", line: lineFixture() });
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     expect(
       await dialog.findByText("Couldn't read who holds what here."),
     ).toBeInTheDocument();
@@ -2969,7 +2994,7 @@ describe("Edit units with children, on the household's page", () => {
       { mode: "edit", line: lineFixture() },
       { accounts: [accountFixture(), wallet] },
     );
-    const dialog = await dialogNamed("Edit units of GIX");
+    const dialog = await editUnitsNamed("Edit units of GIX");
     const mira = await dialog.findByLabelText("Mira");
     await user.clear(mira);
     await user.type(mira, "5");
@@ -3001,7 +3026,7 @@ describe("Edit units with children: the rows start from what is held now", () =>
       wrapper: TestProviders,
     });
     const user = userEvent.setup();
-    let dialog = await dialogNamed("Edit units of GIX");
+    let dialog = await editUnitsNamed("Edit units of GIX");
     expect(await dialog.findByLabelText("You")).toHaveValue("12");
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
 
@@ -3009,7 +3034,7 @@ describe("Edit units with children: the rows start from what is held now", () =>
     held.you = "10.0000000000";
     held.mira = "2.0000000000";
     await user.click(screen.getByRole("button", { name: "Open again" }));
-    dialog = await dialogNamed("Edit units of GIX");
+    dialog = await editUnitsNamed("Edit units of GIX");
     await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("10"));
     expect(dialog.getByLabelText("Mira")).toHaveValue("2");
     expect(dialog.getByLabelText("You")).toHaveAccessibleDescription("now 10");
@@ -3046,7 +3071,7 @@ describe("Edit units with children: the rows start from what is held now", () =>
       wrapper: TestProviders,
     });
     const user = userEvent.setup();
-    let dialog = await dialogNamed("Edit units of GIX");
+    let dialog = await editUnitsNamed("Edit units of GIX");
     const you = await dialog.findByLabelText("You");
     await user.clear(you);
     await user.type(you, "10");
@@ -3058,7 +3083,7 @@ describe("Edit units with children: the rows start from what is held now", () =>
 
     // Reopened at once: well inside any cache's life.
     await user.click(screen.getByRole("button", { name: "Open again" }));
-    dialog = await dialogNamed("Edit units of GIX");
+    dialog = await editUnitsNamed("Edit units of GIX");
     await waitFor(() => expect(dialog.getByLabelText("You")).toHaveValue("12"));
     expect(dialog.getByLabelText("Mira")).toHaveValue("0");
     const save = dialog.getByRole("button", { name: "Save" });
@@ -3079,7 +3104,7 @@ test("a newer read while some rows are typed in: the others follow it, the typed
     children: [{ child_id: "c-1", units: held.mira }],
   }));
   const { calls, user } = open({ mode: "edit", line: lineFixture() });
-  const dialog = await dialogNamed("Edit units of GIX");
+  const dialog = await editUnitsNamed("Edit units of GIX");
   const you = await dialog.findByLabelText("You");
   await user.clear(you);
   await user.type(you, "11");
@@ -3113,4 +3138,19 @@ test("a newer read while some rows are typed in: the others follow it, the typed
       },
     ]),
   );
+});
+
+test("Edit units says what it is at once, shaped like its form, while the accounts load", async () => {
+  serve();
+  server.use(
+    http.get("/api/v1/accounts", () => new Promise<Response>(() => {})),
+  );
+  render(<Host request={{ mode: "edit", line: lineFixture() }} />, {
+    wrapper: TestProviders,
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Edit units of GIX",
+  });
+  expect(dialog.querySelector('[aria-busy="true"]')).not.toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Save" })).toBeNull();
 });

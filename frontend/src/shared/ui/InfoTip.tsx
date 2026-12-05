@@ -9,8 +9,8 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { Info } from "lucide-react";
+import { LayerPortal } from "./LayerPortal";
 
 const SHOW_DELAY_MS = 300;
 const GRACE_MS = 150;
@@ -28,8 +28,9 @@ const GAP = 8;
  *   outside, on a second click, or once the pointer has left both (WCAG 1.4.13);
  * - the ⓘ's hit area is 24px (WCAG 2.5.8).
  *
- * The bubble renders into <body>, above the trigger and centred, kept inside the window, and
- * below the trigger when there is no room above: it never covers it.
+ * The bubble renders into the innermost open modal's slot, else the end of the page, above
+ * the trigger and centred, kept inside the window, and below the trigger when there is no
+ * room above: it never covers it.
  */
 export function InfoTip({
   tip,
@@ -175,8 +176,8 @@ export function InfoTip({
       <span id={descId} className="sr-only">
         {tip}
       </span>
-      {open &&
-        createPortal(
+      {open && (
+        <LayerPortal>
           <span
             ref={bubble}
             data-infotip-bubble=""
@@ -191,9 +192,9 @@ export function InfoTip({
             className="pointer-events-auto fixed z-[60] w-max max-w-xs animate-fade-in whitespace-normal rounded-md bg-brand-navy px-2.5 py-1.5 text-left text-xs font-medium text-on-primary shadow-md motion-reduce:animate-none dark:bg-surface-subtle dark:text-text dark:ring-1 dark:ring-border"
           >
             {tip}
-          </span>,
-          document.body,
-        )}
+          </span>
+        </LayerPortal>
+      )}
     </>
   );
 }

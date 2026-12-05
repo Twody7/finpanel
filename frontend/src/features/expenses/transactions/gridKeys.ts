@@ -3,7 +3,8 @@
  * without a DOM. The table maps the returned command onto API calls.
  *
  * A short list on purpose: ↑↓, ↵ (⇧↵ adds a rule), ⌫, ⌘Z and Esc, plus Space on a row's
- * checkbox. Letters only filter a picker that is already open.
+ * checkbox and O, which opens the row's view. Other letters only filter a picker that is
+ * already open (O too, in there).
  */
 export type GridState = {
   row: number;
@@ -29,6 +30,7 @@ export type Command =
   | { type: "assign"; option: number; remember: boolean }
   | { type: "clear" }
   | { type: "undo" }
+  | { type: "open" }
   | { type: "page"; delta: 1 };
 export type Result = {
   state: GridState;
@@ -125,5 +127,8 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
         ? done({ ...s, selected: new Set(), anchor: null })
         : pass;
   }
+  // Booked or pending: the view only reads.
+  if (key === "o")
+    return ctx.rowIds[s.row] === undefined ? done() : done(s, { type: "open" });
   return pass;
 }

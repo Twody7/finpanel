@@ -134,7 +134,7 @@ async def link(
         raise Conflict(
             f"\u201c{display_description(entry.counterparty_name, entry.remittance_information)}"
             "\u201d has no date, so it can't pay a month's bill. "
-            "Give it a date first, with Edit transaction in its \u22ef menu."
+            "Open it and give it a date with Edit transaction."
         )
     if entry.classification in ("transfer", "excluded"):
         raise Unprocessable("Only a payment that isn't a transfer or excluded can settle a bill")

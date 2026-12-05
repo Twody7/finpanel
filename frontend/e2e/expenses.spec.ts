@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 // Drives the Expenses additions against the real stack:
 // - an entry added by hand, and its web search;
-// - an edit, and a named rule with an exact amount;
+// - an edit from its view, and a named rule with an exact amount;
 // - a delete with undo, and the household's search engine.
 // It runs last (project "expenses" in playwright.config.ts) and in serial, on its own
 // invented cash account: each step builds on the one before.
@@ -28,6 +28,8 @@ async function expectNoSearchInMenu(page: Page) {
     .click();
   await expect(page.getByRole("menu")).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Search/ })).toHaveCount(0);
+  // Its view's pencil is the one way to edit it: the menu offers no Edit.
+  await expect(page.getByRole("menuitem", { name: /^Edit/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
@@ -115,13 +117,21 @@ test("searches it on the web with only its cleaned text", async ({ page }) => {
   await expectNoSearchInMenu(page);
 });
 
-test("edits it", async ({ page }) => {
+test("edits it from its view", async ({ page }) => {
   await expenses(page);
-  await rowAction(page, "Edit transaction");
+  // A click on the row's description opens its view; the pencil turns it into the editor.
+  await row(page).getByText(SHOP, { exact: true }).click();
+  const view = page.getByRole("dialog", { name: SHOP });
+  await expect(view).toContainText("3.50");
+  await view.getByRole("button", { name: "Edit transaction" }).click();
   const dialog = page.getByRole("dialog", { name: "Edit transaction" });
   await dialog.getByLabel("Amount (EUR)", { exact: true }).fill("4.20");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  // Save goes back to the view, with the saved amount; × closes it.
   await expect(dialog).not.toBeVisible();
+  await expect(view).toContainText("4.20");
+  await view.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(view).not.toBeVisible();
   await expect(row(page)).toContainText("4.20");
 });
 

@@ -71,6 +71,8 @@ type Props = {
   mode: RememberMode;
   /** Link and merge: called once the link is saved, before this closes (a list under it closes too). */
   onLinked?: () => void;
+  /** Create and edit: called with the rule as saved, before this closes (a rule's view shows it). */
+  onSaved?: (rule: Rule) => void;
 };
 type Action = "categorise" | "transfer" | "exclude";
 type ShiftKind = "own" | "earlier" | "next";
@@ -263,6 +265,7 @@ export function RememberDialog({
   month,
   mode,
   onLinked,
+  onSaved,
 }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -676,6 +679,7 @@ export function RememberDialog({
         mode.kind === "edit"
           ? await update.mutateAsync({ id: mode.rule.id, patch: body })
           : await create.mutateAsync({ ...body, enabled: true });
+      onSaved?.(saved.rule);
       const told = savedToast(saved, Number(month.slice(0, 4)), t);
       toast.push({
         kind: "success",
