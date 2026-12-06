@@ -14,9 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from finpanel.core import crypto
+from finpanel.core.audit import AuditLog
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
-from finpanel.core.errors import BadRequest, Forbidden
+from finpanel.core.errors import BadRequest, Forbidden, Unauthorized
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -232,18 +233,32 @@ async def create_pre_auth(session: AsyncSession, user: User) -> TotpRequired:
     return TotpRequired(pre_auth_token=token)
 
 
-async def consume_pre_auth(session: AsyncSession, token: str) -> uuid.UUID | None:
-    """Spends the window and commits at once: two requests with one token can't both take it,
-    and nothing that fails after (a wrong code, an error, a rollback) brings it back. Returns
-    its person's id, or None when the token is unknown, already used or out of time."""
-    row = (
+async def _pre_auth_user(session: AsyncSession, token: str) -> uuid.UUID | None:
+    """Whose window the token is, without spending it."""
+    found: uuid.UUID | None = (
         await session.execute(
-            delete(PreAuth)
-            .where(PreAuth.token_hash == _hash_token(token))
-            .returning(PreAuth.user_id, PreAuth.expires_at)
+            select(PreAuth.user_id).where(PreAuth.token_hash == _hash_token(token))
         )
-    ).one_or_none()
-    await session.commit()
+    ).scalar_one_or_none()
+    return found
+
+
+async def _spend_pre_auth(session: AsyncSession, token: str) -> uuid.UUID | None:
+    """Spends the window on a connection of its own, committed at once: two requests with one
+    token can't both take it, and nothing that fails after (a wrong code, an error, the
+    request's rollback) brings it back. The caller holds the person's row lock meanwhile, so a
+    password or 2FA change (which ends every open window under that lock) either went first,
+    leaving nothing to spend, or waits until this sign-in is done and then signs it out.
+    Returns the person's id, or None when the token is unknown, used or out of time."""
+    async with AsyncSession(session.bind, expire_on_commit=False) as own:
+        row = (
+            await own.execute(
+                delete(PreAuth)
+                .where(PreAuth.token_hash == _hash_token(token))
+                .returning(PreAuth.user_id, PreAuth.expires_at)
+            )
+        ).one_or_none()
+        await own.commit()
     if row is None or row.expires_at < _now():
         return None
     return cast(uuid.UUID, row.user_id)
@@ -429,30 +444,68 @@ async def _end_code_steps(session: AsyncSession, user_id: uuid.UUID) -> None:
     await session.execute(delete(PreAuth).where(PreAuth.user_id == user_id))
 
 
+# Wrong passwords a session may give when asked for it again before it is signed out.
+MAX_RECHECK_FAILURES = 5
+RECHECK_FAILED = "auth.recheck_failed"
+TOO_MANY_RECHECKS = "Too many wrong passwords: this browser was signed out. Sign in again."
+
+
 async def recheck_password(
-    session: AsyncSession, user: User, password: str, ip: str | None = None
+    session: AsyncSession,
+    user: User,
+    password: str,
+    session_id: uuid.UUID,
+    ip: str | None = None,
 ) -> bool:
     """A signed-in person's password, asked again before a change that needs it (their
-    password, 2FA set up again, the household's people). A wrong one counts toward the sign-in
-    lock like a failed sign-in, so a session alone never buys unlimited guesses; it is
-    committed at once, since the refusal that follows rolls the request back. While the lock
-    holds even the right password is refused (423). The session itself carries on."""
-    # Imported here: auth.errors imports core.deps, which imports this module.
-    from finpanel.modules.auth.errors import AccountLockedError
-
-    row = await lock_user(session, user.id)
-    if row is None:
-        return False
-    if _locked(row):
-        assert row.locked_until is not None
-        raise AccountLockedError(row.locked_until)
-    if await averify_password(row.password_hash, password):
+    password, 2FA set up again, the household's people). The sign-in lock plays no part: a
+    stranger who knows the username can keep it up, and the owner must still be able to act
+    from an open session. Instead each wrong one is counted against the session (an
+    `auth.recheck_failed` audit row, committed at once since the refusal rolls the request
+    back), and the fifth signs that session out (401): the person signs in again, which the
+    sign-in lock governs. `user` should be the row as read under its lock."""
+    if await averify_password(user.password_hash, password):
         return True
-    await _register_failure(session, row, ip)
+    sess = (
+        await session.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    await audit(
+        session,
+        RECHECK_FAILED,
+        actor_user_id=user.id,
+        target_type="session",
+        target_id=str(session_id),
+        metadata={},
+        ip=ip,
+    )
+    await session.flush()
+    failures = (
+        await session.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == RECHECK_FAILED, AuditLog.target_id == str(session_id))
+        )
+    ).scalar_one()
+    signed_out = sess is not None and failures >= MAX_RECHECK_FAILURES
+    if signed_out and sess is not None:
+        sess.revoked_at = _now()
+        await audit(
+            session,
+            "session.revoked",
+            actor_user_id=user.id,
+            target_type="session",
+            target_id=str(session_id),
+            metadata={"reason": "wrong_passwords"},
+            ip=ip,
+        )
     await session.commit()
-    if _locked(row):
-        assert row.locked_until is not None
-        raise AccountLockedError(row.locked_until)
+    if signed_out:
+        raise Unauthorized(TOO_MANY_RECHECKS)
     return False
 
 
@@ -471,15 +524,16 @@ async def start_totp_enrolment(
     user: User,
     keys: DataKeyProvider,
     password: str | None,
+    session_id: uuid.UUID,
     ip: str | None = None,
 ) -> str:
     """A fresh secret, kept pending until a code from it is confirmed: a 2FA already on keeps
     working meanwhile. Setting it up again asks for the password; a wrong one is refused and
-    counted towards the lock (`recheck_password`)."""
+    counted against the session (`recheck_password`)."""
     if user.totp_enabled:
         if not password:
             raise Forbidden("Enter your password to set up 2FA again.")
-        if not await recheck_password(session, user, password, ip):
+        if not await recheck_password(session, user, password, session_id, ip):
             raise Forbidden("That password wasn't accepted.")
     secret = totp_mod.generate_secret()
     dk = await keys.get(session)
@@ -508,6 +562,11 @@ async def confirm_totp(
     """Checks `code` against the pending secret; on success it becomes the 2FA, with new
     recovery codes. None when nothing is pending or the code is wrong. Replacing a 2FA (a
     phone lost, say) signs out every other session and ends every open code step."""
+    # The row locked first, as a code step does: one waiting on it is signed out after.
+    locked = await lock_user(session, user.id)
+    if locked is None:
+        return None
+    user = locked
     if user.totp_pending_secret_encrypted is None:
         return None
     dk = await keys.get(session)
@@ -571,11 +630,13 @@ async def complete_totp_login(
     settings: Settings,
     keys: DataKeyProvider,
 ) -> TotpOutcome:
-    user_id = await consume_pre_auth(session, pre_auth_token)
+    owner = await _pre_auth_user(session, pre_auth_token)
     # Locked until this request commits: a second code step of the same person waits, then
-    # sees the counter and recovery codes this one left.
-    user = await lock_user(session, user_id) if user_id is not None else None
-    if user is None or not user.totp_enabled:
+    # sees the counter and recovery codes this one left; a password or 2FA change waits too.
+    user = await lock_user(session, owner) if owner is not None else None
+    if user is None or await _spend_pre_auth(session, pre_auth_token) != user.id:
+        return PreAuthExpired()
+    if not user.totp_enabled:
         return PreAuthExpired()
     if _locked(user):
         # A window opened before the lock must not get round it. Whoever holds it has
@@ -626,9 +687,14 @@ async def change_password(
     keep_session_id: uuid.UUID,
     ip: str | None = None,
 ) -> bool:
-    """False for a wrong current password (counted, `recheck_password`). A change signs out
-    every other session and ends every open code step."""
-    if not await recheck_password(session, user, current, ip):
+    """False for a wrong current password (counted against the session, `recheck_password`).
+    A change signs out every other session and ends every open code step, under the person's
+    row lock (a code step waiting on it is signed out after)."""
+    locked = await lock_user(session, user.id)
+    if locked is None:
+        return False
+    user = locked
+    if not await recheck_password(session, user, current, keep_session_id, ip):
         return False
     if new == current:
         raise BadRequest(

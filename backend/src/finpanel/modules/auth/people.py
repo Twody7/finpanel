@@ -1,6 +1,6 @@
 """The household's people. Anyone signed in may add someone, reset someone else's sign-in or
 remove someone else, each with their own password again (a wrong one is refused and counted
-towards the sign-in lock, `service.recheck_password`). A new or reset person gets a
+against the session, `service.recheck_password`). A new or reset person gets a
 temporary password, generated here, hashed like any other and handed back once; their first
 sign-in must be finished within `FIRST_SIGN_IN_DAYS`."""
 
@@ -75,14 +75,18 @@ async def _lock_people(session: AsyncSession, actor: User) -> dict[uuid.UUID, Us
 
 
 async def _lock_and_check(
-    session: AsyncSession, actor: User, password: str, ip: str | None = None
+    session: AsyncSession,
+    actor: User,
+    password: str,
+    session_id: uuid.UUID,
+    ip: str | None = None,
 ) -> tuple[User, dict[uuid.UUID, User]]:
     """The lock, then the actor's own password against the hash read under it (never one
-    loaded before a reset landed); a wrong one counts toward the sign-in lock. Returns the
+    loaded before a reset landed); a wrong one counts against the session. Returns the
     actor's fresh row and everyone locked."""
     by_id = await _lock_people(session, actor)
     me = by_id[actor.id]
-    if not await recheck_password(session, me, password, ip):
+    if not await recheck_password(session, me, password, session_id, ip):
         raise Forbidden(WRONG_PASSWORD)
     return me, by_id
 
@@ -97,10 +101,16 @@ async def list_people(session: AsyncSession, household_id: uuid.UUID) -> list[Us
 
 
 async def add_person(
-    session: AsyncSession, actor: User, password: str, username: str, ip: str | None = None
+    session: AsyncSession,
+    actor: User,
+    password: str,
+    username: str,
+    ip: str | None = None,
+    *,
+    session_id: uuid.UUID,
 ) -> tuple[User, str]:
     """The new person and their temporary password."""
-    actor, _ = await _lock_and_check(session, actor, password, ip)
+    actor, _ = await _lock_and_check(session, actor, password, session_id, ip)
     if await get_user_by_username(session, username) is not None:
         raise Conflict(USERNAME_TAKEN)
     temporary = generate_temporary_password()
@@ -132,11 +142,17 @@ async def add_person(
 
 
 async def reset_sign_in(
-    session: AsyncSession, actor: User, password: str, person_id: uuid.UUID, ip: str | None = None
+    session: AsyncSession,
+    actor: User,
+    password: str,
+    person_id: uuid.UUID,
+    ip: str | None = None,
+    *,
+    session_id: uuid.UUID,
 ) -> tuple[User, str]:
     """A new temporary password, 2FA and recovery codes off, signed out everywhere: their next
     sign-in is a first sign-in again. Returns the person and the temporary password."""
-    actor, by_id = await _lock_and_check(session, actor, password, ip)
+    actor, by_id = await _lock_and_check(session, actor, password, session_id, ip)
     if person_id == actor.id:
         raise Conflict(
             "You can't reset your own sign-in. Change your password or 2FA on the Security tab."
@@ -176,11 +192,17 @@ async def reset_sign_in(
 
 
 async def remove_person(
-    session: AsyncSession, actor: User, password: str, person_id: uuid.UUID, ip: str | None = None
+    session: AsyncSession,
+    actor: User,
+    password: str,
+    person_id: uuid.UUID,
+    ip: str | None = None,
+    *,
+    session_id: uuid.UUID,
 ) -> None:
     """Deletes their sign-in; their sessions and pre-auth rows go with it (ON DELETE CASCADE).
     Everything they did stays the household's, and the audit log keeps their username."""
-    actor, by_id = await _lock_and_check(session, actor, password, ip)
+    actor, by_id = await _lock_and_check(session, actor, password, session_id, ip)
     if person_id == actor.id:
         raise Conflict("You can't remove yourself.")
     person = by_id.get(person_id)

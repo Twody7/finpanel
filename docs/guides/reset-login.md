@@ -6,13 +6,15 @@ Each person in your household signs in with their own login. There is no "create
 
 ## Locked out after too many attempts
 
-Five wrong passwords or codes in a row lock that login for 15 minutes. Each wrong attempt after the lock ends locks it again, for 30 minutes, then for an hour at most. The sign-in page then says "Too many failed attempts". Wrong passwords typed when finpanel asks for yours again count too: changing your password, setting up 2FA again, and adding, resetting or removing someone in the Household card. Waiting is enough. If someone else keeps locking it, for example by trying your username, lift the lock from the `finpanel` folder:
+Five wrong passwords or codes in a row lock that login for 15 minutes. Each wrong attempt after the lock ends locks it again, for 30 minutes, then for an hour at most. The sign-in page then says "Too many failed attempts". Waiting is enough. A lock never stops you in a browser that is already signed in. If someone else keeps locking it, for example by trying your username, lift the lock from the `finpanel` folder:
 
 ```bash
 docker compose exec api python -m finpanel.cli unlock <username>
 ```
 
 It changes nothing else: the password, 2FA and sessions stay as they were. The unlock is recorded in the audit log.
+
+When finpanel asks for your password again (to change it, to set up 2FA again, or to add, reset or remove someone in the Household card), five wrong ones sign that browser out. Sign in again to carry on.
 
 ## Start over
 

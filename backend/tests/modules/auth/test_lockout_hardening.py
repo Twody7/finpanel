@@ -130,6 +130,10 @@ async def test_parallel_wrong_passwords_each_count(
 
 
 async def test_a_recovery_code_sent_twice_at_once_works_once(app: FastAPI, user: User) -> None:
+    """Both code steps are held at the person's row lock, then let go together: they take
+    turns, and the second finds the code spent."""
+    from tests.modules.auth.test_password_recheck import _waiting_on_locks
+
     code = "abcd-efgh-jkmn"
     await _set(app, user, recovery_codes_hash=[totp_mod.hash_code(code)])
     clients = []
@@ -141,9 +145,15 @@ async def test_a_recovery_code_sent_twice_at_once_works_once(app: FastAPI, user:
             )
             clients.append(c)
             assert (await _login(c, PASSWORD)).json() == {"status": "totp_required"}
-        rs = await asyncio.gather(
-            *[c.post("/api/v1/auth/totp", json={"code": code}) for c in clients]
-        )
+        async with app.state.session_factory() as holder:
+            await holder.execute(select(User).where(User.id == user.id).with_for_update())
+            steps = [
+                asyncio.create_task(c.post("/api/v1/auth/totp", json={"code": code}))
+                for c in clients
+            ]
+            await _waiting_on_locks(app, 2)
+            await holder.rollback()
+        rs = await asyncio.gather(*steps)
     finally:
         for c in clients:
             await c.aclose()

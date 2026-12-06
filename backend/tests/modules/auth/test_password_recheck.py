@@ -1,8 +1,11 @@
 """Where finpanel asks a signed-in person for their password again (changing it, setting up
-2FA again, the Household card's people), a wrong one counts toward the sign-in lock, and a
-lock refuses even the right one. Replacing 2FA signs out every other session, and both it and
-a password change end every 2FA step still open."""
+2FA again, the Household card's people), five wrong ones sign that session out: the person
+signs in again, under the sign-in lock. The sign-in lock itself never refuses a right one, so
+a stranger who keeps it up can't stop the owner acting from an open session. Replacing 2FA
+signs out every other session, and both it and a password change end every 2FA step still
+open."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
@@ -10,12 +13,14 @@ import httpx
 import pyotp
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select, text
 
-from finpanel.modules.auth.models import User
+from finpanel.modules.auth.models import PreAuth, User
 from tests.conftest import PASSWORD, sign_in, totp_code
 
 PROBLEMS = "https://finpanel.dev/problems"
 NEW = "N3w-Passw0rd!!"
+WRONG = "Wrong-passw0rd!"
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -35,6 +40,15 @@ async def _row(app: FastAPI, user: User) -> User:
         return u
 
 
+async def _lock_sign_in(app: FastAPI, user: User) -> None:
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user.id)
+        assert u is not None
+        u.failed_login_count = 9
+        u.locked_until = datetime.now(UTC) + timedelta(hours=1)
+        await s.commit()
+
+
 async def _change(c: httpx.AsyncClient, csrf: str, current: str) -> httpx.Response:
     return await c.post(
         "/api/v1/auth/password",
@@ -43,53 +57,60 @@ async def _change(c: httpx.AsyncClient, csrf: str, current: str) -> httpx.Respon
     )
 
 
-async def test_wrong_current_passwords_lock_the_account(
+async def test_five_wrong_rechecks_sign_the_session_out(
     app: FastAPI, client: httpx.AsyncClient, other: httpx.AsyncClient, user: User
 ) -> None:
     csrf = await sign_in(app, client, user.id)
-    for _ in range(5):
-        r = await _change(client, csrf, "Wrong-passw0rd!")
-        assert r.status_code in (400, 423), r.text
-    row = await _row(app, user)
-    assert row.failed_login_count == 5 and row.locked_until is not None
-    # Locked: even the right password is refused here, and at sign-in.
-    r = await _change(client, csrf, PASSWORD)
-    assert r.status_code == 423 and r.json()["type"] == f"{PROBLEMS}/account-locked"
-    login = await other.post("/api/v1/auth/login", json={"username": "dave", "password": PASSWORD})
-    assert login.status_code == 401
-    # The session itself carries on: the lock is about the password, not this browser.
+    await sign_in(app, other, user.id)  # another browser of the same person
+    for _ in range(4):
+        r = await _change(client, csrf, WRONG)
+        assert r.status_code == 400, r.text
     assert (await client.get("/api/v1/auth/session")).status_code == 200
+    r = await _change(client, csrf, WRONG)
+    assert r.status_code == 401, r.text
+    assert (await client.get("/api/v1/auth/session")).status_code == 401
+    # Only that session: the person's other browser, and the sign-in lock, are untouched.
+    assert (await other.get("/api/v1/auth/session")).status_code == 200
+    row = await _row(app, user)
+    assert row.failed_login_count == 0 and row.locked_until is None
 
 
-async def test_a_wrong_password_to_set_up_2fa_again_counts(
+async def test_wrong_rechecks_count_across_routes_per_session(
     app: FastAPI, client: httpx.AsyncClient, user: User
 ) -> None:
     csrf = await sign_in(app, client, user.id)
-    r = await client.post(
-        "/api/v1/auth/totp/enroll",
-        json={"password": "Wrong-passw0rd!"},
-        headers={"X-CSRF-Token": csrf},
-    )
+    h = {"X-CSRF-Token": csrf}
+    assert (await _change(client, csrf, WRONG)).status_code == 400
+    r = await client.post("/api/v1/auth/totp/enroll", json={"password": WRONG}, headers=h)
     assert r.status_code == 403
-    assert (await _row(app, user)).failed_login_count == 1
+    for _ in range(2):
+        r = await client.post(
+            "/api/v1/auth/people", json={"username": "alex", "password": WRONG}, headers=h
+        )
+        assert r.status_code == 403
+    r = await client.post(
+        "/api/v1/auth/people", json={"username": "alex", "password": WRONG}, headers=h
+    )
+    assert r.status_code == 401
+    assert (await client.get("/api/v1/auth/session")).status_code == 401
 
 
-async def test_a_locked_account_cant_add_a_person(
+async def test_a_stranger_keeping_sign_in_locked_never_stops_a_right_recheck(
     app: FastAPI, client: httpx.AsyncClient, user: User
 ) -> None:
+    """Knowing only the username, anyone can keep the sign-in lock up: the owner, already
+    signed in, must still be able to change the password, set up 2FA again and manage
+    people."""
     csrf = await sign_in(app, client, user.id)
-    async with app.state.session_factory() as s:
-        u = await s.get(User, user.id)
-        assert u is not None
-        u.failed_login_count = 5
-        u.locked_until = datetime.now(UTC) + timedelta(minutes=15)
-        await s.commit()
+    h = {"X-CSRF-Token": csrf}
+    await _lock_sign_in(app, user)
     r = await client.post(
-        "/api/v1/auth/people",
-        json={"username": "alex", "password": PASSWORD},
-        headers={"X-CSRF-Token": csrf},
+        "/api/v1/auth/people", json={"username": "alex", "password": PASSWORD}, headers=h
     )
-    assert r.status_code == 423
+    assert r.status_code == 201, r.text
+    r = await client.post("/api/v1/auth/totp/enroll", json={"password": PASSWORD}, headers=h)
+    assert r.status_code == 200, r.text
+    assert (await _change(client, csrf, PASSWORD)).status_code == 204
 
 
 async def test_replacing_2fa_signs_out_every_other_session(
@@ -141,4 +162,41 @@ async def test_a_password_change_ends_an_open_code_step(
     csrf = await sign_in(app, client, user.id)
     assert (await _change(client, csrf, PASSWORD)).status_code == 204
     r = await other.post("/api/v1/auth/totp", json={"code": await totp_code(app, user.id)})
+    assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/totp-expired"
+
+
+async def _waiting_on_locks(app: FastAPI, n: int) -> None:
+    """Until `n` connections of this test's database wait on a lock (no fixed sleep)."""
+    async with app.state.session_factory() as s:
+        for _ in range(1000):
+            waiting = (
+                await s.execute(
+                    text(
+                        "select count(*) from pg_stat_activity "
+                        "where datname = current_database() and wait_event_type = 'Lock'"
+                    )
+                )
+            ).scalar_one()
+            if waiting >= n:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"expected {n} requests waiting on the person's row lock")
+
+
+async def test_a_code_step_waiting_on_a_password_change_never_outlives_it(
+    app: FastAPI, other: httpx.AsyncClient, user: User
+) -> None:
+    """A code step that reached the person's row while a password (or 2FA) change held it
+    must not open a session after the change: the window is spent only under that lock."""
+    r = await other.post("/api/v1/auth/login", json={"username": "dave", "password": PASSWORD})
+    assert r.json() == {"status": "totp_required"}
+    code = await totp_code(app, user.id)
+    async with app.state.session_factory() as change:
+        # What a change does: the person's row locked, then every open code step ended.
+        await change.execute(select(User).where(User.id == user.id).with_for_update())
+        step = asyncio.create_task(other.post("/api/v1/auth/totp", json={"code": code}))
+        await _waiting_on_locks(app, 1)
+        await change.execute(PreAuth.__table__.delete().where(PreAuth.user_id == user.id))
+        await change.commit()
+    r = await step
     assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/totp-expired"

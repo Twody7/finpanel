@@ -221,11 +221,12 @@ async def totp_enroll(
     request: Request,
     body: EnrolRequest | None = None,
     user: User = Depends(signed_in_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> EnrolResponse:
     uri = await service.start_totp_enrolment(
-        db, user, keys, body.password if body else None, client_ip(request)
+        db, user, keys, body.password if body else None, sess.id, client_ip(request)
     )
     await db.commit()
     return EnrolResponse(otpauth_uri=uri)
