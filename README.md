@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
-<img src="docs/images/readme/hero-home.webp" alt="finpanel's Home page: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
+<img src="docs/images/readme/hero-home.webp" alt="finpanel's Dashboard: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
 
 finpanel pulls your bank transactions, helps you categorise them, works out what's left to save or invest each month, and keeps your net worth in one place. It is for one household and runs entirely on a computer you control. Backend: FastAPI and PostgreSQL 16. Frontend: a React and TypeScript app served by nginx. Database, API, background worker and the web front end all start with one `docker compose up`.
 
@@ -37,7 +37,7 @@ If you run a similar routine every month and want it on your own computer, finpa
 
 Connect your banks through Enable Banking and your accounts, balances and transactions arrive on their own. Each account shows its role, when it last synced and when the bank's consent expires, and one **Sync all** brings everything up to date.
 
-![The Accounts tab: accounts with their roles, last sync and consent expiry.](docs/images/app/accounts.webp)
+![Admin → Accounts: accounts with their roles, last sync and consent expiry.](docs/images/app/accounts.webp)
 
 ### Expenses triage
 
@@ -59,7 +59,7 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 ### Investments
 
-Record a buy, a sale or a change of units with **Trade**, or with Buy and Sell on a holding: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, each with its logo, what they're worth, and how that changed over the last 30 days and since January. finpanel fetches each listing's logo once and keeps it, so your browser never asks anyone else (Admin can turn this off). Cash left at a broker is a balance like any other, kept on the Accounts tab, and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
+Record a buy, a sale or a change of units with **Trade**, or with Buy and Sell on a holding: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, each with its logo, what they're worth, and how that changed over the last 30 days and since January. finpanel fetches each listing's logo once and keeps it, so your browser never asks anyone else (Admin can turn this off). Cash left at a broker is a balance like any other, kept in Admin → Accounts, and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
 
 Already investing with XTB or DEGIRO? **Import** brings in your positions, their trades and the cash once, from the broker's export, after a review where you check each line; importing a newer export later adds only the new trades, and recognises the ones you recorded with Trade. The [investments guide](docs/guides/investments.md) covers trades, prices and the import.
 
@@ -79,15 +79,15 @@ Two figures, side by side: **Liquid**, your cash, your investments and anything 
 
 Mark an expense category as a utility in Admin → Categories, give it a unit (kWh, m³, litres, anything), and type in each month's consumption from the bill. What you paid comes from Expenses, so the page shows the price per unit, and how both changed against last month, the same month last year and the average. Bring in this year's and last year's workbooks with Import. See the [utilities guide](docs/guides/utilities.md).
 
-### Home
+### Dashboard
 
 Your net worth, your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
 
-![Home: the key figures, with everyday money, and charts.](docs/images/app/home.webp)
+![The Dashboard: the key figures, with everyday money, and charts.](docs/images/app/home.webp)
 
 ### Spreadsheet import
 
-Bring in the year you tracked in a spreadsheet by mapping its columns to months, so your history starts in January.
+With **Import** in Expenses, bring in the year you tracked in a spreadsheet by mapping its columns to months, so your history starts in January.
 
 ![Importing a spreadsheet: mapping the sheet's columns to months.](docs/images/app/import.webp)
 
@@ -150,10 +150,10 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [
 1. `git clone https://github.com/Twody7/finpanel.git`, then `cd finpanel`.
 2. Copy the settings: `cp .env.example .env` on macOS, `Copy-Item .env.example .env` in PowerShell.
 3. In `.env`, set `POSTGRES_PASSWORD` (letters and digits). To try it on this computer before setting up HTTPS, also set `FINPANEL_ENV=development` and `FINPANEL_PUBLIC_URL=http://localhost:8080`.
-4. `docker compose up -d`, then open `http://localhost:8080`.
+4. `docker compose up -d`, then open exactly `http://localhost:8080` (sign-in over plain `http://` works at `localhost` only).
 5. The first screen asks how you want to start: **Set up a new finpanel**, or **Restore from a backup** to bring back one you had. Both ask for a setup token: it is in `docker compose logs api`, under "setup token".
 
-The [install guide](docs/guides/install.md) has every step in detail, the Linux notes and how to update.
+The [install guide](docs/guides/install.md) has every step in detail, the Linux notes, how to update and [troubleshooting](docs/guides/install.md#troubleshooting). Once a bank is connected, [Your first month](docs/guides/install.md#your-first-month) sets finpanel up for your routine.
 
 ## HTTPS
 
@@ -168,15 +168,15 @@ finpanel reaches your banks through [Enable Banking](https://enablebanking.com),
 
 <img src="docs/images/app/eb-guide-docked.webp" alt="finpanel's Enable Banking guide open beside the Integrations page, at the step that fills in the application's details." width="100%">
 
-Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same guide inside finpanel under **Admin → Integrations**, which shows your own addresses and certificate to copy. Bank consents last as long as each bank allows; finpanel warns 14 days before one ends, on the Accounts tab and on Home, and you renew it by signing in at your bank again.
+Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same guide inside finpanel under **Admin → Integrations**, which shows your own addresses and certificate to copy. Bank consents last as long as each bank allows; finpanel warns 14 days before one ends, in Admin → Accounts and on the Dashboard, and you renew it by signing in at your bank again.
 
 ## Backups and your encryption key
 
 - finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups). Each backup holds all of finpanel's data, investments and children's savings included.
-- The files go to the `backups` folder beside finpanel. Copy them somewhere else too.
+- The files go to the `backups` folder inside the `finpanel` folder. Copy them somewhere else too.
 - Connect Google Drive (Admin → Integrations, [guide](docs/guides/google-drive.md)) to keep the newest backups off this machine as well; 2 by default.
 - Keep your encryption key (shown once by the setup wizard) apart from the backups: without it they can't be decrypted.
-- To restore, use **Admin → Backups → Restore from a backup**, or **Restore from a backup** on a fresh install's first screen; the command line works too: stop the api and worker (`docker compose stop api worker`), run `docker compose run --rm --build restore --replace backups/<file>.sql.enc`, then start everything again with `docker compose up -d`. `--replace` swaps the current data for the backup's; leave it out only on a new, empty install. The [backups guide](docs/guides/backups.md#restore) has the details.
+- To restore, use **Admin → Backups → Restore from a backup**, or **Restore from a backup** on a fresh install's first screen; the command line works too: stop the api and worker (`docker compose stop api worker`), run `docker compose run --rm --build restore --replace backups/<file>.sql.enc`, then start everything again with `docker compose up -d`. `--replace` swaps the current data for the backup's; every finpanel that has started once needs it, a new install included. The [backups guide](docs/guides/backups.md#restore) has the details.
 
 The [backups guide](docs/guides/backups.md) has the details, restoring on a new machine, and the Linux notes. Lost your login? See [Start over with a new login](docs/guides/reset-login.md).
 
@@ -194,7 +194,7 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, utilities, investments (with children's savings, a one-time import from XTB or DEGIRO, and Kraken synced with a read-only key), Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, utilities, investments (with children's savings, a one-time import from XTB or DEGIRO, and Kraken synced with a read-only key), the Dashboard, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 
 ## Trademarks
 
