@@ -61,7 +61,7 @@ test("every step has its copy, and only Menu is a click", () => {
   }
   const clicks = steps.filter((s) => s.kind === "click");
   expect(clicks.map((s) => s.id)).toEqual(["menu"]);
-  expect(copy.menu.action).toBe("Open the menu");
+  expect(copy.menu?.action).toBe("Open the menu");
 });
 
 test("the entries are look steps on the rail's side, with 4px padding", () => {
