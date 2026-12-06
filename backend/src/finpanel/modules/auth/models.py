@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -15,7 +16,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, INET
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from finpanel.core.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -43,6 +44,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sign_in_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # A 2FA set up again but not yet confirmed: the old one keeps working until it is.
     totp_pending_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Guided tours: {"seen": [tour ids, first seen first], "off": bool} (`auth.tours`).
+    tours: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
 
     @property
     def sign_in_finished(self) -> bool:
