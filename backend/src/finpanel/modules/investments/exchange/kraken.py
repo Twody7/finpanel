@@ -111,7 +111,8 @@ def _retry_at(errors: list[str]) -> datetime | None:
     for error in errors:
         if error.startswith(_THROTTLED):
             stamp = error[len(_THROTTLED) :].lstrip(": ").strip()
-            if stamp.isdigit():
+            # A Unix time has at most 11 digits until the year 5138; a longer one is none.
+            if stamp.isascii() and stamp.isdigit() and len(stamp) <= 11:
                 return datetime.fromtimestamp(int(stamp), UTC)
     return None
 

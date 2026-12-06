@@ -19,7 +19,13 @@ from urllib.parse import quote as urlquote
 
 import httpx
 
-from finpanel.modules.investments.pricing._common import TIMEOUT_S, body, decimal, retry_after
+from finpanel.modules.investments.pricing._common import (
+    TIMEOUT_S,
+    body,
+    decimal,
+    moment,
+    retry_after,
+)
 from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
     Listing,
@@ -48,12 +54,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _close_day(moment: datetime) -> date | None:
+def _close_day(at: datetime) -> date | None:
     """The day a point closes: the day before, for a point at 00:00 UTC; None for any other
     point, which is a price during its day."""
-    if moment.time() != time(0):
+    if at.time() != time(0):
         return None
-    return moment.date() - timedelta(days=1)
+    return at.date() - timedelta(days=1)
 
 
 def _by_market_cap(coin: Any) -> int:
@@ -193,8 +199,11 @@ class CoinGeckoSource:
         price = decimal(entry.get(currency))
         if price is None:
             return None
-        updated = decimal(entry.get("last_updated_at"))
-        as_of = datetime.fromtimestamp(int(updated), UTC) if updated else self._now()
+        # No time sent is now; one sent that is no time leaves the price out.
+        updated = entry.get("last_updated_at")
+        as_of = self._now() if updated is None else moment(decimal(updated))
+        if as_of is None:
+            return None
         try:
             return Quote(price, currency.upper(), as_of, self.name)
         except PriceUnavailable:
@@ -215,10 +224,10 @@ class CoinGeckoSource:
         for point in points:
             if not isinstance(point, list) or len(point) != 2:
                 continue
-            at, price = decimal(point[0]), decimal(point[1])
+            at, price = moment(decimal(point[0]), per_second=1000), decimal(point[1])
             if at is None or price is None:
                 continue
-            day = _close_day(datetime.fromtimestamp(int(at) / 1000, UTC))
+            day = _close_day(at)
             if day is not None and start <= day <= end:
                 # One close a day: a repeated stamp replaces it.
                 by_day[day] = (day, price, listing.currency.upper())

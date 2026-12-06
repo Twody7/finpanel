@@ -161,6 +161,13 @@ async def test_rate_limits_say_when_kraken_does() -> None:
             await client.balances()
     assert throttled.value.retry_at == datetime.fromtimestamp(1793361600, UTC)
 
+    # A time no clock reaches (or 5,000 digits, past int()'s limit) says nothing.
+    for stamp in ("9" * 5000, "999999999999999"):
+        async with _client(lambda request, s=stamp: _refused(f"EService:Throttled: {s}")) as c:
+            with pytest.raises(ExchangeRateLimited) as far:
+                await c.balances()
+        assert far.value.retry_at is None
+
     async with _client(lambda request: httpx.Response(429)) as client:
         with pytest.raises(ExchangeRateLimited):
             await client.balances()

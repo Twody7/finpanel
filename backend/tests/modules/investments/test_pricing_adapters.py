@@ -943,3 +943,109 @@ async def test_coingecko_finds_a_ticker_highest_market_cap_first_and_search_keep
         "small-exc",
         "big-exc",
     ]
+
+
+# A provider's numbers out of every sane range (O-1): `1e999999999` parses as a finite Decimal,
+# and int() of it would hold the event loop for hours; a timestamp past the year 9999 makes
+# datetime raise OverflowError, which is no PriceError and failed the whole run.
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["1e999999999", "-1e999999999", "1e-999999999", "1" * 5000, "0." + "1" * 5000],
+    ids=["huge", "huge-negative", "tiny", "long", "long-fraction"],
+)
+def test_a_provider_number_out_of_range_is_no_number(raw: str) -> None:
+    from finpanel.modules.investments.pricing._common import decimal
+
+    assert decimal(Decimal(raw)) is None
+    assert decimal(raw) is None
+
+
+def test_a_provider_zero_is_zero_whatever_its_exponent() -> None:
+    from finpanel.modules.investments.pricing._common import decimal
+
+    assert decimal(Decimal("0E-999999999")) == 0
+    assert decimal(Decimal("0E-999999999")).as_tuple().exponent == 0  # type: ignore[union-attr]
+
+
+BAD_STAMPS = ["1e999999999", "1e20", "-5", "0"]
+
+
+@pytest.mark.parametrize("stamp", BAD_STAMPS)
+async def test_yahoo_quote_with_an_impossible_time_is_left_out(stamp: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/BAD.DE"):
+            body = (
+                b'{"chart": {"result": [{"meta": {"currency": "EUR", "regularMarketPrice": 5,'
+                b' "regularMarketTime": ' + stamp.encode() + b"}}]}}"
+            )
+            return httpx.Response(200, content=body)
+        return httpx.Response(200, json=_chart("ABC.DE", "EUR", 101.25, 1_760_000_000))
+
+    good = _yahoo_listing()
+    bad = _yahoo_listing(symbol="BAD", yahoo_symbol="BAD.DE")
+    quotes = await YahooSource(client=_client(handler)).latest([good, bad])
+    assert list(quotes) == [good]
+
+
+@pytest.mark.parametrize("stamp", BAD_STAMPS)
+async def test_yahoo_history_skips_an_impossible_time(stamp: str) -> None:
+    good = 1_760_079_600
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body = (
+            b'{"chart": {"result": [{"meta": {"currency": "EUR", "gmtoffset": 0},'
+            b' "timestamp": [' + stamp.encode() + b", " + str(good).encode() + b"],"
+            b' "indicators": {"quote": [{"close": [1.5, 2.5]}]}}]}}'
+        )
+        return httpx.Response(200, content=body)
+
+    rows = await YahooSource(client=_client(handler)).history(
+        _yahoo_listing(), date(2025, 10, 10), date(2025, 10, 10)
+    )
+    assert rows == [(date(2025, 10, 10), Decimal("2.5"), "EUR")]
+
+
+async def test_yahoo_history_skips_an_impossible_offset() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body = (
+            b'{"chart": {"result": [{"meta": {"currency": "EUR", "gmtoffset": 1e20},'
+            b' "timestamp": [1760079600], "indicators": {"quote": [{"close": [1.5]}]}}]}}'
+        )
+        return httpx.Response(200, content=body)
+
+    rows = await YahooSource(client=_client(handler)).history(
+        _yahoo_listing(), date(2025, 10, 10), date(2025, 10, 10)
+    )
+    assert rows == []
+
+
+@pytest.mark.parametrize("stamp", BAD_STAMPS[:3])
+async def test_coingecko_quote_with_an_impossible_time_is_left_out(stamp: str) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body = (
+            b'{"badcoin": {"eur": 2.5, "last_updated_at": ' + stamp.encode() + b"},"
+            b' "goodcoin": {"eur": 3.5, "last_updated_at": 1760000000}}'
+        )
+        return httpx.Response(200, content=body)
+
+    bad, good = _crypto("badcoin", "BAD", "EUR"), _crypto("goodcoin", "GD", "EUR")
+    quotes = await CoinGeckoSource(None, client=_client(handler)).latest([bad, good])
+    assert list(quotes) == [good]
+
+
+@pytest.mark.parametrize("stamp", BAD_STAMPS)
+async def test_coingecko_history_skips_an_impossible_time(stamp: str) -> None:
+    midnight = int(datetime(2025, 10, 20, tzinfo=UTC).timestamp() * 1000)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        points = b"[[" + stamp.encode() + b", 1.0], [" + str(midnight).encode() + b", 2.0]]"
+        body = b'{"prices": ' + points + b"}"
+        return httpx.Response(200, content=body)
+
+    source = CoinGeckoSource(None, client=_client(handler), today=lambda: date(2025, 10, 20))
+    rows = await source.history(
+        _crypto("examplecoin", "EXC", "EUR"), date(2025, 10, 19), date(2025, 10, 20)
+    )
+    assert rows == [(date(2025, 10, 19), Decimal("2.0"), "EUR")]

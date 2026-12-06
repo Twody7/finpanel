@@ -29,6 +29,7 @@ from finpanel.modules.investments.pricing._common import (
     TIMEOUT_S,
     body,
     decimal,
+    moment,
     retry_after,
 )
 from finpanel.modules.investments.pricing.provider import (
@@ -383,11 +384,11 @@ class YahooSource:
         meta = await self._meta(yahoo_symbol)
         price = decimal(meta.get("regularMarketPrice"))
         currency = meta.get("currency")
-        at = decimal(meta.get("regularMarketTime"))
+        at = moment(decimal(meta.get("regularMarketTime")))
         if price is None or not isinstance(currency, str) or not currency or at is None:
             raise PriceUnavailable("Yahoo has no quote for this symbol")
         price, currency = in_main_unit(price, currency)
-        return Quote(price, currency, datetime.fromtimestamp(int(at), UTC), self.name)
+        return Quote(price, currency, at, self.name)
 
     async def latest(self, listings: list[Listing]) -> dict[Listing, Quote]:
         askable = [listing for listing in listings if listing.yahoo_symbol]
@@ -443,10 +444,11 @@ class YahooSource:
         for stamp, close in zip(stamps, closes, strict=False):
             at = decimal(stamp)
             price = decimal(close)
-            if at is None or price is None:
-                continue
             # The session's day where it trades, not in UTC.
-            day = datetime.fromtimestamp(int(at + offset), UTC).date()
+            when = None if at is None else moment(at + offset)
+            if when is None or price is None:
+                continue
+            day = when.date()
             if start <= day <= end:
                 value, unit = in_main_unit(price, currency)
                 by_day[day] = (day, value, unit)
