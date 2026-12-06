@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core import bootstrap_token
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
@@ -22,6 +22,7 @@ from finpanel.core.errors import Conflict, Forbidden
 from finpanel.core.master_key import MasterKey
 from finpanel.core.registry import child_dependents
 from finpanel.core.security import client_ip
+from finpanel.modules.auth import service as auth_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.schemas import LoginResponse
 from finpanel.modules.backup import slot as restore_slot
@@ -83,8 +84,9 @@ async def bootstrap(
 ) -> LoginResponse:
     # Always required: generated on first start when the operator set none (see
     # core/bootstrap_token.py), so the first visitor cannot claim the instance.
-    expected: str = request.app.state.bootstrap_token
-    if not (body.bootstrap_token and secrets.compare_digest(body.bootstrap_token, expected)):
+    if not bootstrap_token.accepts(
+        request.app.state.settings, request.app.state.bootstrap_token, body.bootstrap_token
+    ):
         raise Forbidden("Setup token required")
     if restore_slot.SLOT.busy():
         # A restore from the first screen is running: its swap would replace this login.
@@ -128,17 +130,20 @@ def _master_key(request: Request) -> MasterKey:
 
 
 # A generated key is shown only during the wizard: not after setup is finished, and not more
-# than this long after the account was created. Past that, the owner reads it on the server.
+# than this long after the household's first login was created. Past that, the owner reads it
+# on the server. The window runs from that one moment, never from whoever asks: a person added
+# later doesn't open it again.
 REVEAL_WINDOW = timedelta(hours=24)
 
 
-def _reveal_expired(h: Household, user: User) -> bool:
-    return h.setup_completed or user.created_at < datetime.now(UTC) - REVEAL_WINDOW
+def _reveal_expired(h: Household, opened: datetime | None) -> bool:
+    return h.setup_completed or opened is None or opened < datetime.now(UTC) - REVEAL_WINDOW
 
 
-def _encryption_key_out(mk: MasterKey, h: Household, user: User) -> EncryptionKeyOut:
+async def _encryption_key_out(db: AsyncSession, mk: MasterKey, h: Household) -> EncryptionKeyOut:
     acknowledged = h.master_key_acknowledged_at is not None
-    expired = mk.source == "generated" and not acknowledged and _reveal_expired(h, user)
+    opened = await auth_service.first_login_created_at(db, h.id)
+    expired = mk.source == "generated" and not acknowledged and _reveal_expired(h, opened)
     # Only a key finpanel generated is ever sent to the browser, only until the owner has
     # confirmed saving a copy, and only inside the reveal window. Keys the operator provided
     # are theirs to keep already.
@@ -159,7 +164,7 @@ async def encryption_key(
     db: AsyncSession = Depends(get_session),
 ) -> EncryptionKeyOut:
     h = await service.require_household(db)
-    out = _encryption_key_out(mk, h, user)
+    out = await _encryption_key_out(db, mk, h)
     if out.key is not None:
         # The key is the root of every secret: each time it leaves the server is on record.
         await audit(
@@ -187,7 +192,7 @@ async def acknowledge_encryption_key(
 ) -> EncryptionKeyOut:
     h = await service.acknowledge_master_key(db, user.id)
     await db.commit()
-    return _encryption_key_out(mk, h, user)
+    return await _encryption_key_out(db, mk, h)
 
 
 @router.put("/setup/progress", response_model=HouseholdOut, dependencies=[Depends(require_csrf)])

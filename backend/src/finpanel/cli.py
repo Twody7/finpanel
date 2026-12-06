@@ -47,15 +47,21 @@ def cmd_reset_account(args: argparse.Namespace) -> int:
     removed = asyncio.run(_reset_account())
     settings = get_settings()
     public_url = settings.public_url.rstrip("/")
-    # Bootstrap is open again, so it gets a fresh token; the running api picks it up on its
-    # next restart, which the message asks for.
+    # Bootstrap is open again, so it gets a fresh token. The running api reads the file on
+    # every setup request, so the old token stops working now, without a restart.
     token = bootstrap_token.rotate(settings)
     if not removed:
         print(f"No account to remove. Open {public_url}/setup to create one.")
     else:
         print(f"Removed account(s): {', '.join(removed)}. Household data was kept.")
     print(bootstrap_token.announce(token, public_url))
-    print("Restart the api (docker compose restart api) so it uses this token.", file=sys.stderr)
+    if settings.bootstrap_token is not None and settings.bootstrap_token.get_secret_value():
+        print(
+            "WARNING: FINPANEL_BOOTSTRAP_TOKEN is set, so the setup token can't change: anyone "
+            "who has seen it can create the new login. Set a new value (or remove it to get a "
+            "generated one), then restart the api: docker compose up -d api",
+            file=sys.stderr,
+        )
     return 0
 
 

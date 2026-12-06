@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import secrets
 import uuid
 from collections.abc import Callable
 from typing import Literal
@@ -32,6 +31,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core import bootstrap_token
 from finpanel.core.audit import record as audit
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf
@@ -293,8 +293,8 @@ async def setup_restore(
     login exists, and 5 tries an hour per address (main.py). The token travels in a header, so
     guard.py checks it before the body is read; it is checked again here, and the "no login
     yet" once more right before the swap."""
-    expected: str = request.app.state.bootstrap_token
-    if not secrets.compare_digest(setup_token.strip().encode(), expected.encode()):
+    state = request.app.state
+    if not bootstrap_token.accepts(state.settings, state.bootstrap_token, setup_token):
         raise Forbidden("Setup token required")
     if await household_service.has_users(db):
         raise Conflict(SETUP_DONE, extra={"reason": "setup_done"})

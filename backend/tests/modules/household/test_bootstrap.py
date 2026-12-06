@@ -286,3 +286,49 @@ def client_for(application: FastAPI) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=application), base_url="https://testserver"
     )
+
+
+async def test_a_non_ascii_setup_token_is_refused_not_a_500(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/api/v1/setup/bootstrap",
+        json={"username": "xyz", "password": "Pa55word!x-long", "bootstrap_token": "é-token"},
+    )
+    assert r.status_code == 403
+
+
+async def test_reset_account_retires_the_old_token_without_a_restart(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str, tmp_path: Path
+) -> None:
+    """`reset-account` rotates the stored token while the api runs: from then on the old one
+    (printed in the api log at the first start) is refused, and the new one works."""
+    from finpanel.core import bootstrap_token
+    from finpanel.main import create_app
+
+    monkeypatch.delenv("FINPANEL_BOOTSTRAP_TOKEN")
+    monkeypatch.setenv("FINPANEL_DATA_DIR", str(tmp_path))
+    reset_settings_cache()
+    application = create_app()
+    body = {"username": "xyz", "password": "Pa55word!x-long"}
+    async with application.router.lifespan_context(application):
+        old = bootstrap_token.token_path(get_settings()).read_text().strip()
+        new = bootstrap_token.rotate(get_settings())
+        assert new != old
+        try:
+            async with client_for(application) as c:
+                r = await c.post("/api/v1/setup/bootstrap", json={**body, "bootstrap_token": old})
+                assert r.status_code == 403
+                r = await c.post(
+                    "/api/v1/setup/restore", headers={"X-Setup-Token": old}, files={"x": b""}
+                )
+                assert r.status_code == 403
+                r = await c.post("/api/v1/setup/bootstrap", json={**body, "bootstrap_token": new})
+                assert r.status_code == 200
+        finally:
+            async with application.state.session_factory() as s:
+                await s.execute(
+                    text(
+                        'truncate audit_log, session, pre_auth, setting, category, "user", '
+                        "household, job_run cascade"
+                    )
+                )
+                await s.commit()

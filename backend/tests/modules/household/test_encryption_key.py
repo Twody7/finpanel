@@ -114,3 +114,31 @@ async def test_reveal_window_closes_with_setup_or_after_24h(
     # Acknowledging still works and is what the wizard does after the owner read it elsewhere.
     r = (await logged_in.post("/api/v1/setup/encryption-key/ack", headers=h)).json()
     assert r["acknowledged"] is True and r["expired"] is False
+
+
+async def test_a_person_added_later_does_not_reopen_the_window(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    """The window runs from the household's first login, not from whoever asks: someone added
+    after it closed (setup still unfinished) mustn't be shown the key."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select, update
+
+    from finpanel.modules.auth.models import User
+    from finpanel.modules.auth.service import create_user
+    from tests.conftest import enable_totp, sign_in
+
+    app.state.master_key = MasterKey(b"l" * 32, "generated")
+    async with app.state.session_factory() as s:
+        await s.execute(update(User).values(created_at=datetime.now(UTC) - timedelta(hours=72)))
+        founder = (await s.execute(select(User))).scalar_one()
+        later = await create_user(s, founder.household_id, "alex", "Pa55word!x-long")
+        await s.commit()
+    await enable_totp(app, later.id)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as alex:
+        await sign_in(app, alex, later.id)
+        r = (await alex.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is None and r["expired"] is True

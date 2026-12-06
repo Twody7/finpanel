@@ -54,3 +54,12 @@ async def test_drop_all_sessions_ends_every_session_and_pre_auth(
         assert (await s.execute(select(func.count()).select_from(Session))).scalar_one() == 0
         assert (await s.execute(select(func.count()).select_from(PreAuth))).scalar_one() == 0
     assert (await logged_in.get("/api/v1/auth/session")).status_code == 401
+
+
+async def test_a_non_ascii_csrf_header_is_refused_not_a_500(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    r = await logged_in.put(
+        "/api/v1/auth/tours", json={"off": True}, headers={"X-CSRF-Token": "é".encode("latin-1")}
+    )
+    assert r.status_code == 403

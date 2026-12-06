@@ -68,8 +68,10 @@ def test_cli_reset_account_end_to_end(
     app: FastAPI, user: User, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(["reset-account", "--yes"]) == 0
-    out = capsys.readouterr().out
-    assert "dave" in out and "/setup" in out
+    captured = capsys.readouterr()
+    assert "dave" in captured.out and "/setup" in captured.out
+    # The suite sets FINPANEL_BOOTSTRAP_TOKEN: a reset can't rotate it, and says so.
+    assert "FINPANEL_BOOTSTRAP_TOKEN" in captured.err
 
 
 async def _lock(app: FastAPI, user: User) -> None:
