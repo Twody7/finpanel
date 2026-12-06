@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { SessionGate } from "@/app/SessionUnavailable";
 import { AuthGuard } from "@/app/AuthGuard";
 import { FinishSignInGate } from "./FinishSignInGate";
@@ -279,6 +279,47 @@ test("a 403 sign-in-unfinished from any read brings the first sign-in back", asy
   expect(heading).toBeInTheDocument();
   expect(screen.queryByText("the page")).not.toBeInTheDocument();
   expect(within(document.body).queryByText("read failed")).toBeNull();
+});
+
+/** A page that asks for the password again, as Security's Change password does. */
+function Rechecker() {
+  const m = useMutation({
+    mutationFn: async () => {
+      await api.POST("/auth/password", {
+        body: { current_password: "wrong", new_password: STRONG },
+      });
+    },
+  });
+  return (
+    <button type="button" onClick={() => m.mutate()}>
+      Change it
+    </button>
+  );
+}
+
+test("a session the server signed out (too many wrong passwords) goes to sign-in at once", async () => {
+  const { state } = serve({ must_change_password: false, totp_enabled: true });
+  server.use(
+    http.post("/api/v1/auth/password", () => {
+      state.signedIn = false;
+      return problem(
+        401,
+        "session-ended",
+        "Too many wrong passwords: this browser was signed out. Sign in again.",
+      );
+    }),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <Shell>
+        <Rechecker />
+      </Shell>
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Change it" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/login" }));
 });
 
 test("once the first sign-in is done, the app keeps neither password, the 2FA secret nor the recovery codes", async () => {
