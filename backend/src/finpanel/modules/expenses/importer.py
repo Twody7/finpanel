@@ -181,25 +181,33 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
                 raise ImportFileError(
                     f"Sheet '{name}' has more than {MAX_ROWS} rows or {MAX_COLS} columns"
                 )
-            rows: list[list[Cell | _Formula]] = []
-            pairs = zip_longest(
-                ws_v.iter_rows(max_row=_SCAN_ROWS, max_col=_SCAN_COLS, values_only=True),
-                ws_f.iter_rows(max_row=_SCAN_ROWS, max_col=_SCAN_COLS, values_only=True),
-                fillvalue=(),
-            )
-            for row_v, row_f in pairs:
-                cells: list[Cell | _Formula] = []
-                for v, f in zip_longest(row_v, row_f):
-                    if v is None and isinstance(f, str) and f.startswith("="):
-                        cells.append(_FORMULA)
-                    else:
-                        cells.append(_xlsx_cell(v))
-                rows.append(cells)
-            grids.append(_trim(name, rows))
+            grids.append(_trim(name, _read_rows(ws_v, ws_f)))
         return grids
+    except ImportFileError:
+        raise
+    except Exception as exc:  # read-only sheets parse lazily: a bad cell fails mid-walk
+        raise ImportFileError(UNREADABLE) from exc
     finally:
         values.close()
         formulas.close()
+
+
+def _read_rows(ws_v: object, ws_f: object) -> list[list[Cell | _Formula]]:
+    rows: list[list[Cell | _Formula]] = []
+    pairs = zip_longest(
+        ws_v.iter_rows(max_row=_SCAN_ROWS, max_col=_SCAN_COLS, values_only=True),  # type: ignore[attr-defined]
+        ws_f.iter_rows(max_row=_SCAN_ROWS, max_col=_SCAN_COLS, values_only=True),  # type: ignore[attr-defined]
+        fillvalue=(),
+    )
+    for row_v, row_f in pairs:
+        cells: list[Cell | _Formula] = []
+        for v, f in zip_longest(row_v, row_f):
+            if v is None and isinstance(f, str) and f.startswith("="):
+                cells.append(_FORMULA)
+            else:
+                cells.append(_xlsx_cell(v))
+        rows.append(cells)
+    return rows
 
 
 def _has_values_outside_window(ws: object) -> bool:
@@ -303,11 +311,21 @@ def _value(cell: Cell, decimal_separator: str, quantum: Decimal = _CENT) -> Deci
         raise ValueError(str(cell)) from exc
 
 
-# Text that tries to be a number (digits and number punctuation only): when it cannot be read
-# it is reported, while words are simply text.
-_NUMERIC_LOOKING = re.compile(
-    r"^[\d\s.,()+\-\u20ac$\u00a0\u202f]*\d[\d\s.,()+\-\u20ac$\u00a0\u202f]*$"
-)
+# Text that tries to be a number (digits and number punctuation only, at least one digit): when
+# it cannot be read it is reported, while words are simply text. Checked in linear time (a
+# pattern with `\d` on both sides of a `\d` tried every split of a long digit run), and only
+# on cells no longer than any amount: a longer one is text.
+_NUMBER_CHARS = re.compile(r"[\d\s.,()+\-\u20ac$\u00a0\u202f]*")
+_DIGIT = re.compile(r"\d")
+_LONGEST_NUMBER = 64
+
+
+def _numeric_looking(text: str) -> bool:
+    return (
+        len(text) <= _LONGEST_NUMBER
+        and _NUMBER_CHARS.fullmatch(text) is not None
+        and _DIGIT.search(text) is not None
+    )
 
 
 def _shape(
@@ -350,9 +368,7 @@ def _shape(
                 formula.append(address)
                 continue
             # A date is a heading, never an amount: shown as written, never summed.
-            if isinstance(cell, Decimal) or (
-                isinstance(cell, str) and _NUMERIC_LOOKING.match(cell)
-            ):
+            if isinstance(cell, Decimal) or (isinstance(cell, str) and _numeric_looking(cell)):
                 try:
                     value = _value(cell, decimal_separator, quantum)
                 except ValueError:
