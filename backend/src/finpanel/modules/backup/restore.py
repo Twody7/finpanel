@@ -96,8 +96,9 @@ TOO_LARGE = (
     "docker compose run --rm restore instead (docs/guides/backups.md)."
 )
 NO_CREATEDB = (
-    "finpanel's database user can't create databases, which restoring needs. Use the database "
-    "user docker-compose.yml creates, or restore with docker compose run --rm restore."
+    "finpanel's database user isn't allowed to create databases and roles, which restoring needs "
+    '(docs/guides/backups.md, "The database user"). Or restore with docker compose run --rm '
+    "restore."
 )
 SAFETY_FAILED = (
     "The safety backup of your current data failed, so nothing was restored. {reason} Fix it "

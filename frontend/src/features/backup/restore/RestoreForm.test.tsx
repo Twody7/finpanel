@@ -529,7 +529,7 @@ describe("refusals", () => {
     [
       409,
       "no_createdb",
-      "finpanel's database user can't create databases, which restoring needs. Use the database user docker-compose.yml creates, or restore with docker compose run --rm restore.",
+      "finpanel's database user isn't allowed to create databases and roles, which restoring needs (docs/guides/backups.md, \"The database user\"). Or restore with docker compose run --rm restore.",
     ],
   ])(
     "a %i %s refusal is an alert in plain words, which takes focus",
