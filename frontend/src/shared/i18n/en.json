@@ -3881,5 +3881,25 @@
       "body": "Removes it and its values from every month, closed ones too.",
       "confirm": "Delete"
     }
+  },
+  "tours": {
+    "common": {
+      "start": "Start",
+      "notNow": "Not now",
+      "stopAll": "Stop showing tours",
+      "back": "Back",
+      "next": "Next",
+      "done": "Done",
+      "end": "End tour",
+      "count": "{{current}} of {{total}}",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps",
+      "announce": "Step {{current}} of {{total}}. {{title}}. {{body}}",
+      "showMeAround": "Show me around",
+      "welcomeReplay": "Welcome tour"
+    },
+    "welcome": {
+      "goToAccounts": "Go to Accounts"
+    }
   }
 }
