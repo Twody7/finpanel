@@ -114,11 +114,39 @@ describe("tours state", () => {
     await waitFor(() => expect(body).toEqual({ off: true }));
   });
 
-  it("sessions without tours read as none seen", async () => {
+  it("one person's failed mark is not carried to the next person", async () => {
+    const puts: string[] = [];
+    server.use(
+      http.put("/api/v1/auth/tours/:tourId", ({ params }) => {
+        puts.push(String(params.tourId));
+        return puts.length === 1
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json({ seen: [], off: false });
+      }),
+    );
+    const { result, queryClient } = setup({ seen: [], off: false });
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    act(() => result.current.mark("dashboard"));
+    await waitFor(() => expect(puts).toEqual(["dashboard"]));
+    act(() => {
+      queryClient.setQueryData(["session"], {
+        ...session({ seen: [], off: false }),
+        user: { ...session().user, id: "u2", tours: { seen: [], off: false } },
+      });
+    });
+    await waitFor(() => expect(result.current.state.seen).toEqual([]));
+    act(() => result.current.mark("expenses"));
+    await waitFor(() => expect(puts).toEqual(["dashboard", "expenses"]));
+    await waitFor(() =>
+      expect(result.current.state.seen).toEqual(["expenses"]),
+    );
+  });
+
+  it("sessions without tours read as off, none seen", async () => {
     const { result } = setup();
     await waitFor(() => expect(result.current.loaded).toBe(true));
     await waitFor(() =>
-      expect(result.current.state).toEqual({ seen: [], off: false }),
+      expect(result.current.state).toEqual({ seen: [], off: true }),
     );
   });
 });

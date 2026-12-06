@@ -18,9 +18,14 @@ type ToursClient = {
 };
 const tours = api as unknown as ToursClient;
 
-const NONE: ToursState = { seen: [], off: false };
+/** What a session without `tours` reads as: only old test fixtures lack it (the api always
+ *  sends it), and "off" keeps their pages free of tours. */
+const NONE: ToursState = { seen: [], off: true };
 
-/** Writes that failed (or are still in flight): kept in memory, retried on the next call. */
+/** Writes that failed (or are still in flight): kept in memory, retried on the next call.
+ *  They belong to `pendingUser` alone and are dropped when another person is signed in. The
+ *  latest `pendingOff` wins over a refetched session until it reaches the server (intended). */
+let pendingUser: string | null = null;
 const pendingSeen = new Set<TourId>();
 const inFlight = new Set<TourId>();
 let pendingOff: boolean | null = null;
@@ -28,6 +33,7 @@ let offInFlight = false;
 
 /** For tests: forget what a previous test left unsaved. */
 export function resetPendingTours() {
+  pendingUser = null;
   pendingSeen.clear();
   inFlight.clear();
   pendingOff = null;
@@ -39,6 +45,15 @@ const withTours = (
   change: (t: ToursState) => ToursState,
 ): SessionInfo | null | undefined =>
   s ? { ...s, user: { ...s.user, tours: change(s.user.tours ?? NONE) } } : s;
+
+/** Makes `userId` the owner of the pending writes, dropping another person's. */
+function adopt(userId: string) {
+  if (pendingUser === userId) return;
+  pendingSeen.clear();
+  inFlight.clear();
+  pendingOff = null;
+  pendingUser = userId;
+}
 
 /** Sends what is pending. Never throws: a failure leaves it pending for the next call. */
 function flush() {
@@ -71,16 +86,21 @@ const update = (qc: QueryClient, change: (t: ToursState) => ToursState) =>
 
 /** The session's tours, merged with what was marked seen or turned off but not yet saved. */
 export function useToursState(): ToursState {
-  const tours = useSession().data?.user.tours ?? NONE;
+  const user = useSession().data?.user;
+  const tours = user?.tours ?? NONE;
+  const mine = !!user && user.id === pendingUser;
   const seen = [...tours.seen];
-  for (const id of pendingSeen) if (!seen.includes(id)) seen.push(id);
-  return { seen, off: pendingOff ?? tours.off };
+  if (mine) for (const id of pendingSeen) if (!seen.includes(id)) seen.push(id);
+  return { seen, off: (mine ? pendingOff : null) ?? tours.off };
 }
 
 export function useMarkTourSeen(): (id: TourId) => void {
   const qc = useQueryClient();
   return useCallback(
     (id) => {
+      const user = qc.getQueryData<SessionInfo | null>(["session"])?.user;
+      if (!user) return;
+      adopt(user.id);
       pendingSeen.add(id);
       update(qc, (t) =>
         t.seen.includes(id) ? t : { ...t, seen: [...t.seen, id] },
@@ -95,6 +115,9 @@ export function useSetToursOff(): (off: boolean) => void {
   const qc = useQueryClient();
   return useCallback(
     (off) => {
+      const user = qc.getQueryData<SessionInfo | null>(["session"])?.user;
+      if (!user) return;
+      adopt(user.id);
       pendingOff = off;
       update(qc, (t) => ({ ...t, off }));
       flush();

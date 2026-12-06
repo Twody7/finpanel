@@ -208,8 +208,9 @@ export const handlers = [
     "/api/v1/utilities/:id/months/:month",
     () => new HttpResponse(null, { status: 204 }),
   ),
-  // Guided tours' two writes. A test that needs a tour sets its session's `user.tours` to
-  // `{ seen: [], off: false }`; the shared default is `off: true`, so no page test sees one.
+  // Guided tours' two writes. A session payload without `tours` reads as `off: true`, so a
+  // page test with an old fixture sees no tour; a test that needs one sends `tours` itself,
+  // as `{ seen: [], off: false }`.
   http.put("/api/v1/auth/tours/:tourId", ({ params }) =>
     HttpResponse.json({ seen: [params.tourId], off: false }),
   ),
