@@ -1,18 +1,9 @@
 import type { ReactNode } from "react";
+import type { components } from "@/shared/api/schema";
 import type { Side } from "@/shared/ui/tour/placement";
 
-export type TourId =
-  | "welcome"
-  | "dashboard"
-  | "expenses"
-  | "plan"
-  | "investments"
-  | "networth"
-  | "utilities"
-  | "children"
-  | "trackers"
-  | "admin"
-  | "accounts";
+/** The tour ids, from the generated schema: the backend's `TourId` Literal is the one list. */
+export type TourId = components["schemas"]["ToursOut"]["seen"][number];
 
 export type ToursState = { seen: TourId[]; off: boolean };
 
