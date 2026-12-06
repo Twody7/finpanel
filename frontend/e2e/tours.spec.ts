@@ -5,13 +5,24 @@ import { test, expect, type Page } from "@playwright/test";
 // and back off at the end, leaving no overlay for the specs that run after it.
 test.describe.configure({ mode: "serial" });
 
-async function setTours(page: Page, off: boolean) {
+async function csrf(page: Page): Promise<string> {
   const session = (await (
     await page.request.get("/api/v1/auth/session")
   ).json()) as { csrf_token: string };
+  return session.csrf_token;
+}
+
+async function setTours(page: Page, off: boolean) {
   const res = await page.request.put("/api/v1/auth/tours", {
     data: { off },
-    headers: { "X-CSRF-Token": session.csrf_token },
+    headers: { "X-CSRF-Token": await csrf(page) },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+async function markSeen(page: Page, tour: string) {
+  const res = await page.request.put(`/api/v1/auth/tours/${tour}`, {
+    headers: { "X-CSRF-Token": await csrf(page) },
   });
   expect(res.ok()).toBeTruthy();
 }
@@ -84,6 +95,8 @@ test("a first visit offers the tour; Start, Next, a click step, then End tour is
 test("Show me around replays the page's tour from its first step", async ({
   page,
 }) => {
+  // Seen already, so no opening card comes first, whether or not the test above ran.
+  await markSeen(page, "expenses");
   await page.goto("/expenses");
   await page.getByRole("button", { name: "Show me around" }).click();
   // A replay skips the opening card and lands on the first step.
