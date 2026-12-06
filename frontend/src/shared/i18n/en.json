@@ -3930,7 +3930,7 @@
         "body": "What electricity, water or gas use and cost, month by month."
       },
       "children": {
-        "title": "Children",
+        "title": "$t(nav.children, {\"count\": 2})",
         "body": "Each child's savings and investments, kept apart from yours."
       },
       "trackers": {
