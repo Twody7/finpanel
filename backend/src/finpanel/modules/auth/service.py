@@ -477,12 +477,14 @@ async def _recheck_failures(session: AsyncSession, session_id: uuid.UUID) -> int
 async def _end_session(
     session: AsyncSession, sess: Session | None, user: User, ip: str | None
 ) -> NoReturn:
-    """Signs the session out for too many wrong passwords, commits, and refuses (401
-    `session-ended`, which sends the page to sign-in at once)."""
+    """Refuses a session already signed out (named plainly), or signs it out for too many
+    wrong passwords (named as such); commits, then 401 `session-ended`, which sends the page
+    to sign-in at once."""
     # Imported here: auth.errors imports core.deps, which imports this module.
     from finpanel.modules.auth.errors import SessionEndedError
 
-    if sess is not None and sess.revoked_at is None:
+    wrong_passwords = sess is not None and sess.revoked_at is None
+    if sess is not None and wrong_passwords:
         sess.revoked_at = _now()
         await audit(
             session,
@@ -494,7 +496,7 @@ async def _end_session(
             ip=ip,
         )
     await session.commit()
-    raise SessionEndedError()
+    raise SessionEndedError(wrong_passwords=wrong_passwords)
 
 
 async def recheck_password(

@@ -262,3 +262,40 @@ async def test_row_locks_give_up_instead_of_hanging(
             with pytest.raises(DBAPIError):
                 await asyncio.wait_for(service.lock_user(s, user.id), timeout=5)
         await holder.rollback()
+
+
+async def test_a_lock_wait_past_the_timeout_answers_busy(
+    app: FastAPI, client: httpx.AsyncClient, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock timeout is a 503 the person can act on (try again), not a bare 500."""
+    from finpanel.modules.auth import service
+
+    monkeypatch.setattr(service, "LOCK_TIMEOUT", "200ms")
+    csrf = await sign_in(app, client, user.id)
+    async with app.state.session_factory() as holder:
+        await holder.execute(select(User).where(User.id == user.id).with_for_update())
+        r = await _change(client, csrf, PASSWORD)
+        await holder.rollback()
+    assert r.status_code == 503, r.text
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.json()["type"] == f"{PROBLEMS}/busy"
+    assert r.json()["detail"] == "finpanel is busy with this right now. Try again in a moment."
+    assert r.headers["retry-after"] == "5"
+
+
+async def test_a_session_signed_out_meanwhile_gets_the_plain_reason(
+    app: FastAPI, client: httpx.AsyncClient, user: User
+) -> None:
+    """Signed out elsewhere while the re-check waited: no word about wrong passwords."""
+    csrf = await sign_in(app, client, user.id)
+    async with app.state.session_factory() as holder:
+        await holder.execute(select(User).where(User.id == user.id).with_for_update())
+        step = asyncio.create_task(_change(client, csrf, PASSWORD))
+        await _waiting_on_locks(app, 1)
+        await holder.execute(
+            text("update session set revoked_at = now() where user_id = :u"), {"u": user.id}
+        )
+        await holder.commit()
+    r = await step
+    assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/session-ended"
+    assert r.json()["detail"] == "This browser was signed out. Sign in again."

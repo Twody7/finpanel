@@ -72,9 +72,14 @@ class SignInExpiredError(Unauthorized):
 
 class SessionEndedError(Unauthorized):
     """The session was signed out on the server while in use (five wrong passwords asked
-    again): its own type, so the page goes to sign-in at once."""
+    again, or signed out elsewhere while a request waited): its own type, so the page goes to
+    sign-in at once."""
 
     type, title = "session-ended", "Signed out"
 
-    def __init__(self) -> None:
-        super().__init__("Too many wrong passwords: this browser was signed out. Sign in again.")
+    def __init__(self, *, wrong_passwords: bool) -> None:
+        super().__init__(
+            "Too many wrong passwords: this browser was signed out. Sign in again."
+            if wrong_passwords
+            else "This browser was signed out. Sign in again."
+        )
