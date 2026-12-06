@@ -1006,7 +1006,7 @@
       "onGithub": "Read this guide on GitHub",
       "finished": {
         "title": "Enable Banking is set up",
-        "body": "finpanel now updates your accounts on its own, every hour. Connect more banks from Admin → Accounts at any time.",
+        "body": "finpanel now updates your accounts on its own, every 6 hours by default: change it per account under Manage, in \"How often it syncs\". Connect more banks from Admin → Accounts at any time.",
         "addressChange": "If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose \"{{edit}}\".",
         "close": "Close guide"
       },
@@ -1147,7 +1147,7 @@
         "eb-08-link-choose-bank": "Choosing a country and bank after clicking Link accounts.",
         "eb-09-linked-accounts": "The card after linking, with your bank accounts listed under Linked accounts.",
         "eb-10-card-menu-edit": "The card's menu opened, with Edit highlighted. Use it to add a new redirect URL.",
-        "app-accounts-connect": "finpanel's Accounts tab, with Connect a bank highlighted."
+        "app-accounts-connect": "finpanel's Admin → Accounts, with Connect a bank highlighted."
       }
     },
     "providers": {

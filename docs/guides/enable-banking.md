@@ -117,7 +117,7 @@ This certificate is a block of text that proves requests come from this finpanel
 1. In Admin → Accounts, click **"Connect a bank"** and choose one of the test banks.
 2. You sign in at the test bank and approve. That gives finpanel read access.
 
-![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
+![finpanel's Admin → Accounts, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
 
 **Done when:** Your bank's accounts appear in Admin → Accounts.
 
@@ -294,7 +294,7 @@ You don't need **"Request unrestriction"**.
 1. In Admin → Accounts, click **"Connect a bank"** and choose the same bank.
 2. You sign in at your bank once more. This time finpanel gets read access.
 
-![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
+![finpanel's Admin → Accounts, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
 
 **Done when:** Your bank's accounts appear in Admin → Accounts.
 
@@ -322,7 +322,7 @@ A free real-bank application only reads linked accounts. On its card, click **"L
 
 ## Enable Banking is set up
 
-finpanel now updates your accounts on its own, every hour. Connect more banks from Admin → Accounts at any time.
+finpanel now updates your accounts on its own, every 6 hours by default: change it per account under Manage, in "How often it syncs". Connect more banks from Admin → Accounts at any time.
 
 If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose **"Edit"**.
 
