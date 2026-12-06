@@ -15,19 +15,25 @@ from pydantic import (
     model_validator,
 )
 
+from finpanel.core.decimals import exact
 from finpanel.modules.banking.schemas import AccountOut
 from finpanel.modules.investments.pricing.provider import Listing
 from finpanel.modules.jobs.schemas import JobRunOut
 
 # Units and prices are stored as Numeric(28, 10), fees and cash as Numeric(18, 4).
-Units = Annotated[Decimal, Field(max_digits=28, decimal_places=10, allow_inf_nan=False)]
-UnitPrice = Annotated[Decimal, Field(gt=0, max_digits=28, decimal_places=10, allow_inf_nan=False)]
-Fees = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4, allow_inf_nan=False)]
+Units = Annotated[Decimal, Field(max_digits=28, decimal_places=10, allow_inf_nan=False), exact(10)]
+UnitPrice = Annotated[
+    Decimal, Field(gt=0, max_digits=28, decimal_places=10, allow_inf_nan=False), exact(10)
+]
+Fees = Annotated[
+    Decimal, Field(ge=0, max_digits=18, decimal_places=4, allow_inf_nan=False), exact(4)
+]
 # Signed cash, under 1e14 either way.
 MAX_CASH = Decimal("1e14")
 Cash = Annotated[
     Decimal,
     Field(gt=-MAX_CASH, lt=MAX_CASH, max_digits=18, decimal_places=4, allow_inf_nan=False),
+    exact(4),
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 # Units and unit prices sent out in plain form: ten decimals of zero would otherwise read

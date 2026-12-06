@@ -286,3 +286,21 @@ async def test_a_day_taken_between_check_and_write_is_a_conflict(
             db, user.id, household.id, item.id, ValueIn(day=date(2020, 1, 1), amount=Decimal(5))
         )
     await db.rollback()
+
+
+@pytest.mark.parametrize("amount", ["1e-99999999", "0E-99999999"])
+async def test_a_value_the_database_cannot_hold_is_a_422(
+    logged_in: httpx.AsyncClient, amount: str
+) -> None:
+    """pydantic's decimal_places let 1e-99999999 through and asyncpg answered a 500 (I-5); a
+    zero written with that exponent is stored as plain 0."""
+    item = await _add(logged_in)
+    r = await logged_in.post(
+        f"{URL}/{item['id']}/values",
+        headers=await _csrf(logged_in),
+        json={"day": "2026-06-30", "amount": amount},
+    )
+    if amount.startswith("0E"):
+        assert r.status_code < 300, r.text
+    else:
+        assert r.status_code == 422
