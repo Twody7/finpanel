@@ -10,7 +10,9 @@ import {
 import { useHousehold } from "@/features/household/useHousehold";
 import { formatRelative } from "@/shared/format";
 
-export type NotificationTone = "critical" | "warning" | "setup";
+/** `info`: nothing is wrong, but something the household chose is worth a look (a bank
+ *  disconnected on purpose whose accounts are still listed). */
+export type NotificationTone = "critical" | "warning" | "info" | "setup";
 
 export type Notification = {
   /** type:entity:stage - a dismissal lasts until the state behind it changes stage. */
@@ -79,7 +81,7 @@ function subscribe(onChange: () => void) {
 
 /**
  * Everything the household should know about but is not looking at: bank access lapsing or
- * lapsed, accounts that stopped syncing, automatic backups failing or overdue, setup steps
+ * lapsed, a bank disconnected with its accounts still listed, accounts that stopped syncing, automatic backups failing or overdue, setup steps
  * left for later. Derived from live state on every render, one entry per bank, account,
  * backup problem or step.
  */
@@ -105,6 +107,22 @@ export function useNotifications() {
     for (const c of connections) {
       const state = consentState(c);
       const bank = c.aspsp_name;
+      if (c.status === "revoked") {
+        // Disconnected on purpose: nothing to fix, so a reminder dismissed once for good. Only
+        // while it still has active accounts (a reconnect retires the old connection after
+        // moving them; Kraken has no bank connection, Ruling 102).
+        if (accounts.some((a) => a.connection_id === c.id && !a.archived_at)) {
+          out.push({
+            key: `disconnected:${c.id}`,
+            tone: "info",
+            title: t("notifications.disconnected.title", { bank }),
+            body: t("notifications.disconnected.body"),
+            to: ACCOUNTS,
+            dismissable: true,
+          });
+        }
+        continue;
+      }
       if (state.tone === "negative") {
         out.push({
           key: `consent:${c.id}:expired`,
@@ -266,7 +284,7 @@ export function useNotifications() {
       }
     }
     // Most urgent first.
-    const rank = { critical: 0, warning: 1, setup: 2 };
+    const rank = { critical: 0, warning: 1, info: 2, setup: 3 };
     return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
   }, [
     connectionsData,

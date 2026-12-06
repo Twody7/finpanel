@@ -272,7 +272,7 @@ test("Home", async ({ browser }) => {
   const main = await around(page, [page.getByRole("main")], 0);
   const charts = await around(page, [
     page.getByRole("region", {
-      name: "Spending and income: last 12 months",
+      name: "Last 12 months",
     }),
   ]);
   await still(page, `${APP}/home`, {

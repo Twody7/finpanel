@@ -211,13 +211,9 @@ test("Home, single currency: balance shown, no no-conversion note", async ({
 }) => {
   await page.goto("/");
 
-  await expect(
-    page.getByRole("heading", { name: /^accounts$/i }),
-  ).toBeVisible();
-  await expect(page.getByTestId("account-rows")).toContainText(
-    RENAMED_ACCOUNT_NAME,
+  await expect(page.getByTestId("currency-totals")).toContainText(
+    UPDATED_BALANCE,
   );
-  await expect(page.getByTestId("account-rows")).toContainText(UPDATED_BALANCE);
 
   // A disclaimer about a problem this single-currency household does not have is noise.
   await expect(
@@ -299,9 +295,8 @@ test("Home, two currencies: a total per currency, no combined figure, note appea
   const usdTotal = totals.locator('[aria-label="USD total"]');
 
   // One total per currency: the per-currency branch is the only place either of these
-  // aria-labels renders, and it is mutually exclusive with the single combined-figure
-  // branch in BalancesCard — so their presence here is itself proof no combined figure was
-  // computed.
+  // aria-labels renders, and it is mutually exclusive with a single combined figure, so
+  // their presence here is itself proof no combined figure was computed.
   await expect(eurTotal).toBeVisible();
   await expect(eurTotal).toContainText(UPDATED_BALANCE);
   await expect(usdTotal).toBeVisible();
@@ -311,13 +306,6 @@ test("Home, two currencies: a total per currency, no combined figure, note appea
   await expect(
     page.getByText("Each currency is totalled on its own."),
   ).toBeVisible();
-
-  await expect(page.getByTestId("account-rows")).toContainText(
-    RENAMED_ACCOUNT_NAME,
-  );
-  await expect(page.getByTestId("account-rows")).toContainText(
-    USD_ACCOUNT_NAME,
-  );
 });
 
 test("deleting an account: Manage, Delete, type its name, and it is gone from both lists", async ({

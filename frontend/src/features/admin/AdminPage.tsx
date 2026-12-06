@@ -78,10 +78,11 @@ const ICONS: Record<TabKey, LucideIcon> = {
 
 // An underline strip like shared/ui/Tabs at every width: a side column took width from every
 // section and made the page's frame look narrower than the rest of the app. The current
-// section is marked by a 2px primary bar and weight, never colour alone.
+// section is marked by a 2px primary bar and weight as well as colour: blue, as the menu's
+// selected item.
 const ITEM_BASE =
   "group flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px]";
-const ITEM_ACTIVE = "border-primary font-semibold text-text";
+const ITEM_ACTIVE = "border-primary font-semibold text-primary-subtle-text";
 const ITEM_IDLE =
   "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text";
 

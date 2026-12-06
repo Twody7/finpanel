@@ -1,5 +1,6 @@
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
+import { PAGE_ICONS } from "@/app/navigation";
 import { useLocale } from "@/features/household/useLocale";
 import type { Overview } from "@/features/investments/api";
 import {
@@ -13,7 +14,8 @@ import { formatMoney } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 
-const CELL = "bg-surface p-4 sm:p-5";
+/** A part of Liquid, under it: one line, label left and figure right. */
+const CELL = "bg-surface px-4 py-3 sm:px-5";
 
 /**
  * What the household's investments are worth today, in its currency, and how that moved over
@@ -78,7 +80,8 @@ export function InvestmentsFigure({
   return (
     <div className={`${CELL} ${className}`}>
       <Stat
-        nowrap
+        layout="row"
+        icon={PAGE_ICONS.investments}
         label={
           <AppLink to="/investments" className="link">
             {t("home.kpi.investments")}

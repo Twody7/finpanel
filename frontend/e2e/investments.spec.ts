@@ -112,7 +112,7 @@ test("Home shows the investments figure, linking to the page", async ({
   page,
 }) => {
   await page.goto("/");
-  const band = page.getByRole("region", { name: /this month at a glance/i });
+  const band = page.getByRole("region", { name: "Money now" });
   const link = band.getByRole("link", { name: "Investments", exact: true });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "/investments");

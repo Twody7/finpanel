@@ -55,7 +55,7 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - Focus styling is global (`:focus-visible` in `index.css`); don't add per-element rings or `outline-none`.
 - Logos/favicons are the kit's files (`src/assets/brand/`, `public/`), rendered via `shared/ui/Logo`. Never redraw them.
 - Transaction amounts are always signed; money in may be `text-success`, money out stays `text-text`.
-- Owner exceptions on Investments (Rulings 44, 48, 49, 51), not to be "fixed" back to the kit nor spread elsewhere: change figures fall in `text-danger` (`ChangeFigure`, so on the page and on Home's Investments tile); a holding's day % takes its move's colour (green, red or neutral; the price itself stays `text-text`); Buy and Sell are the `buy`/`sell` outline variants (`Button.tsx`), the only green and red-outlined buttons, guarded in `Button.test.tsx`.
+- Owner exceptions on Investments (Rulings 44, 48, 49, 51), not to be "fixed" back to the kit nor spread elsewhere: change figures fall in `text-danger` (`ChangeFigure`, so on the page and on Home's Investments tile; the owner extended this to net worth's change lines, `NetWorthFigures.changeTone`, on its page and Home's tile); a holding's day % takes its move's colour (green, red or neutral; the price itself stays `text-text`); Buy and Sell are the `buy`/`sell` outline variants (`Button.tsx`), the only green and red-outlined buttons, guarded in `Button.test.tsx`.
 - Any change to what a user sees or does in the frontend must follow `.claude/skills/ui-change/SKILL.md`: UX review first, then layout, feedback and copy rules learned from the UI/UX review, and verification in a real browser at phone to 2560px widths (jsdom proves no layout).
 
 ## Security rules (non-negotiable)

@@ -123,6 +123,64 @@ test("a disconnected account raises no sync notification, whatever its last sync
   expect(result.current.critical[0]?.title).toMatch(/Other/);
 });
 
+const disconnected = { ...account, connection_status: "revoked" };
+
+test("a disconnected bank that still has accounts is a dismissable reminder, not a problem", async () => {
+  const { result } = setup([connection({ status: "revoked" })], {}, [
+    disconnected,
+  ]);
+  await waitFor(() => expect(result.current.notifications).toHaveLength(1));
+  expect(result.current.critical).toHaveLength(0);
+  expect(result.current.notifications[0]).toMatchObject({
+    key: "disconnected:c1",
+    tone: "info",
+    title: "Revolut is disconnected",
+    body: "Its accounts keep their history but no longer update. Reconnect, or archive or delete the ones you don't need.",
+    to: "/admin/accounts",
+    dismissable: true,
+  });
+  act(() => result.current.dismiss("disconnected:c1"));
+  expect(result.current.notifications).toHaveLength(0);
+});
+
+test("a disconnected bank whose accounts are all archived or gone raises nothing", async () => {
+  const { result } = setup(
+    [
+      connection({ status: "revoked" }),
+      // A reconnect retires the old connection once its accounts moved to the new one.
+      connection({ id: "c2", status: "revoked", aspsp_name: "Moved" }),
+    ],
+    { integrations: "skipped" },
+    [{ ...disconnected, archived_at: "2026-11-01T10:00:00Z" }],
+  );
+  // The setup reminder marks that the queries have settled.
+  await waitFor(() =>
+    expect(result.current.notifications.map((n) => n.tone)).toEqual(["setup"]),
+  );
+});
+
+test("a disconnected bank comes after warnings and before setup reminders", async () => {
+  const { result } = setup(
+    [
+      connection({ status: "revoked" }),
+      connection({
+        id: "c2",
+        aspsp_name: "Other bank",
+        valid_until: new Date(Date.now() + 9 * DAY).toISOString(),
+      }),
+    ],
+    { integrations: "skipped" },
+    [disconnected, { ...account, id: "a2", connection_id: "c2" }],
+  );
+  await waitFor(() =>
+    expect(result.current.notifications.map((n) => n.tone)).toEqual([
+      "warning",
+      "info",
+      "setup",
+    ]),
+  );
+});
+
 /* ---- backups ---- */
 
 const serveBackup = (status: BackupStatus) =>
@@ -471,7 +529,6 @@ test("a disconnected Kraken account raises nothing, whatever its last sync said"
   ]);
   await waitFor(() => expect(result.current.critical).toHaveLength(1));
   expect(result.current.critical[0]?.title).toMatch(/Other/);
-  expect(
-    result.current.notifications.some((n) => n.key.startsWith("kraken:")),
-  ).toBe(false);
+  // Not even the disconnected-bank reminder: Kraken has no bank connection.
+  expect(result.current.notifications).toHaveLength(1);
 });

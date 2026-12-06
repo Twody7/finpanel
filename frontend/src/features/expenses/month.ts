@@ -38,11 +38,15 @@ export function monthLabel(
   }).format(date);
 }
 
-/** "September": the month on its own, for sentences. Same vocabulary rule as `monthLabel`. */
-export function monthName(m: string, locale: string) {
+/** "September" (or "Sep"): the month on its own, for sentences. Same vocabulary rule as `monthLabel`. */
+export function monthName(
+  m: string,
+  locale: string,
+  style: "long" | "short" = "long",
+) {
   const date = new Date(Date.UTC(yearOf(m), Number(m.slice(5, 7)) - 1, 1));
   return new Intl.DateTimeFormat(locale, {
-    month: "long",
+    month: style,
     timeZone: "UTC",
   }).format(date);
 }

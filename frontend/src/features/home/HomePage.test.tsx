@@ -11,6 +11,7 @@ import {
   overviewFixture,
 } from "@/features/investments/fixtures";
 import { netWorthFixture } from "@/features/networth/fixtures";
+import { tracker } from "@/features/trackers/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -150,17 +151,14 @@ test("warnings and setup reminders stay in the bell, not on the Dashboard", asyn
     [connection({ valid_until: new Date(Date.now() + 6 * DAY).toISOString() })],
     { household: "done", integrations: "skipped" },
   );
-  // Settled: the account row renders only once its query has.
-  expect(await screen.findByText("Current account")).toBeInTheDocument();
-  await waitFor(() =>
-    expect(screen.getByTestId("currency-totals")).toBeInTheDocument(),
-  );
+  // Settled: the money cards render only once their queries have.
+  await screen.findByTestId("currency-totals");
   expect(screen.queryByText(/expires in 6 days/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/finish setting up/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: /^fix/i })).not.toBeInTheDocument();
 });
 
-test("a household with no accounts sees BalancesCard's own empty state, not a generic one", async () => {
+test("a household with no accounts sees what is missing and where to fix it, and no figures", async () => {
   show([]);
   expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
   expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
@@ -168,6 +166,10 @@ test("a household with no accounts sees BalancesCard's own empty state, not a ge
   const go = screen.getByRole("link", { name: "Go to Accounts" });
   expect(go).toHaveAttribute("href", "/admin/accounts");
   expect(go).toHaveClass("bg-primary");
+  expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Sync all bank accounts" }),
+  ).not.toBeInTheDocument();
 });
 
 test("net is green above zero and red below; spent stays neutral", async () => {
@@ -197,7 +199,7 @@ test("a negative cash total is red, its minus sign kept", async () => {
   expect(figure.closest(".text-danger")).not.toBeNull();
 });
 
-test("Hide amounts blurs totals and balances but not a single entry's amount", async () => {
+test("Hide amounts blurs the totals", async () => {
   localStorage.setItem("finpanel.hideAmounts", "true");
   show();
   const totals = await screen.findByTestId("currency-totals");
@@ -207,60 +209,6 @@ test("Hide amounts blurs totals and balances but not a single entry's amount", a
     "aria-hidden",
     "true",
   );
-  const rows = await screen.findByTestId("account-rows");
-  expect(within(rows).getByText("€2,480.15")).toHaveAttribute(
-    "aria-hidden",
-    "true",
-  );
-});
-
-test("the accounts card shows five accounts and links to all of them", async () => {
-  show(
-    Array.from({ length: 7 }, (_, i) =>
-      account({ id: `a${i}`, display_name: `Account ${i}` }),
-    ),
-  );
-  const rows = await screen.findByTestId("account-rows");
-  expect(within(rows).getAllByRole("listitem")).toHaveLength(5);
-  expect(
-    screen.getByRole("link", { name: "View all 7 accounts" }),
-  ).toHaveAttribute("href", "/admin/accounts");
-});
-
-test("an overdrawn account's balance is red", async () => {
-  show([account({ balance: { ...base.balance, amount: "-50.0000" } })]);
-  const rows = await screen.findByTestId("account-rows");
-  expect(
-    within(rows).getByText("−€50.00").closest(".text-danger"),
-  ).not.toBeNull();
-});
-
-test("biggest categories give each one's share of the month's spending, then what is still to categorise", async () => {
-  server.use(
-    http.get("/api/v1/expenses/summary", () =>
-      HttpResponse.json(
-        summary({
-          booked: 5,
-          spent: "1600.0000",
-          unsorted: 2,
-          unsorted_out_total: "80.0000",
-          categories: [
-            { category_id: "c-rent", total: "-1000.0000" },
-            { category_id: "c-food", total: "-600.0000" },
-          ],
-        }),
-      ),
-    ),
-  );
-  show();
-  const card = (
-    await screen.findByRole("heading", { name: "Biggest spending categories" })
-  ).closest("section")!;
-  await within(card).findByText("Rent");
-  expect(within(card).getByText("· 63%")).toBeInTheDocument();
-  expect(within(card).getByText("· 38%")).toBeInTheDocument();
-  expect(within(card).getByText("To categorise")).toBeInTheDocument();
-  expect(within(card).getByText("€80.00")).toBeInTheDocument();
 });
 
 test("uncategorised entries link to the month with a plain note", async () => {
@@ -272,7 +220,7 @@ test("uncategorised entries link to the month with a plain note", async () => {
   show();
   expect(
     await screen.findByRole("link", {
-      name: "3 entries to categorise · figures may change",
+      name: "3 entries to categorise",
     }),
   ).toBeInTheDocument();
 });
@@ -298,7 +246,7 @@ test("the chart's table gives spent, income and net per month", async () => {
   );
   show();
   const table = await screen.findByRole("table", {
-    name: "Spending and income: last 12 months",
+    name: "Last 12 months",
   });
   expect(
     within(table)
@@ -416,7 +364,7 @@ describe("spending over the last 12 months", () => {
   const trendCard = async () =>
     (
       await screen.findByRole("heading", {
-        name: "Spending and income: last 12 months",
+        name: "Last 12 months",
       })
     ).closest("section")!;
 
@@ -442,7 +390,8 @@ describe("spending over the last 12 months", () => {
     );
     expect(within(band).getByText(/€2,950\.00/)).toBeInTheDocument();
     expect(within(band).getByText(/\+€2,650\.00/)).toBeInTheDocument();
-    expect(within(band).getAllByText(/^August:/)).toHaveLength(3);
+    // Short month names: the month itself is in the page header.
+    expect(within(band).getAllByText(/^Aug:/)).toHaveLength(3);
   });
 
   test("See overview opens the current month", async () => {
@@ -494,7 +443,7 @@ describe("spending over the last 12 months", () => {
     // The same figures stay readable for screen readers in either view.
     expect(
       within(again).getByRole("table", {
-        name: "Spending and income: last 12 months",
+        name: "Last 12 months",
       }),
     ).toBeInTheDocument();
   });
@@ -535,37 +484,6 @@ describe("spending over the last 12 months", () => {
     ).toBeInTheDocument();
   });
 
-  test("the month's biggest categories take the same colours as the twelve-month charts", async () => {
-    serveYears();
-    server.use(
-      http.get("/api/v1/expenses/summary", () =>
-        HttpResponse.json(
-          summary({
-            booked: 3,
-            spent: "500.0000",
-            categories: [
-              { category_id: "c-food", total: "-300.0000" },
-              { category_id: "c-rent", total: "-150.0000" },
-              { category_id: "c-health", total: "-50.0000" },
-            ],
-          }),
-        ),
-      ),
-    );
-    show();
-    const card = (
-      await screen.findByRole("heading", {
-        name: "Biggest spending categories",
-      })
-    ).closest("section")!;
-    const bar = (name: string) =>
-      within(card).getByText(name).closest("li")!.querySelector(".h-full");
-    // Over the last 12 months Rent (900) leads Food (350); Health spent nothing in them.
-    expect(bar("Rent")).toHaveClass("bg-chart-1");
-    expect(bar("Food")).toHaveClass("bg-chart-2");
-    expect(bar("Health")).toHaveClass("bg-chart-other");
-  });
-
   test("with nothing categorised the category card stays out of the way", async () => {
     show();
     await trendCard();
@@ -602,62 +520,6 @@ describe("spending over the last 12 months", () => {
   });
 });
 
-describe("the monthly plan's figure", () => {
-  const plan = (over: Parameters<typeof currentFixture>[0]) =>
-    server.use(
-      http.get("/api/v1/plan/current", () =>
-        HttpResponse.json(currentFixture(over)),
-      ),
-    );
-
-  test("is the last cell of the figures band, linking to the plan", async () => {
-    plan({ status: "planned", transfers_done: 3, transfers_total: 5 });
-    show();
-    const band = await screen.findByRole("region", {
-      name: /this month at a glance/i,
-    });
-    const link = await within(band).findByRole("link", {
-      name: /october plan/i,
-    });
-    expect(link).toHaveAttribute("href", "/plan");
-    expect(within(band).getByText("3 of 5")).toBeInTheDocument();
-  });
-
-  test("is absent until the plan is set up", async () => {
-    plan({ configured: false });
-    const { container } = show();
-    await screen.findByText(/current account/i);
-    await waitFor(() =>
-      expect(container.querySelectorAll("dl > div")).toHaveLength(4),
-    );
-    expect(
-      screen.queryByRole("link", { name: /plan$/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  test("is absent when the plan page is turned off", async () => {
-    server.use(
-      http.get("/api/v1/settings/schema", () =>
-        HttpResponse.json([
-          {
-            key: "navigation.enabled_pages",
-            value: ["expenses"],
-          },
-        ]),
-      ),
-    );
-    const { container } = show();
-    await screen.findByText(/current account/i);
-    // The band settles at its four figure cells once the setting has loaded.
-    await waitFor(() =>
-      expect(container.querySelectorAll("dl > div")).toHaveLength(4),
-    );
-    expect(
-      screen.queryByRole("link", { name: /october plan/i }),
-    ).not.toBeInTheDocument();
-  });
-});
-
 describe("the everyday money figure", () => {
   const everyday = (over: Parameters<typeof everydayFixture>[0] = {}) =>
     server.use(
@@ -673,9 +535,8 @@ describe("the everyday money figure", () => {
         ]),
       ),
     );
-  const band = () =>
-    screen.findByRole("region", { name: /this month at a glance/i });
-  /** The band's <dt> labels named "Everyday money" (a <dt> takes no name from its text). */
+  const band = () => screen.findByRole("region", { name: "Money now" });
+  /** The money cards' <dt> labels named "Everyday money" (a <dt> takes no name from its text). */
   const terms = (b: HTMLElement) =>
     within(b)
       .queryAllByRole("term")
@@ -688,8 +549,6 @@ describe("the everyday money figure", () => {
   };
   const value = (figure: HTMLElement) =>
     within(figure).getAllByRole("definition")[0];
-  const note = (figure: HTMLElement) =>
-    within(figure).getAllByRole("definition")[1];
 
   test("is its own figure: the plain everyday total, no buffer taken off", async () => {
     // An invented buffer above zero: Home must not subtract it.
@@ -701,16 +560,14 @@ describe("the everyday money figure", () => {
     show();
     const figure = await cell();
     expect(value(figure)).toHaveTextContent(/^€1,000\.00$/);
-    // The same size as Spent, Income and Net; only Cash available leads.
-    expect(value(figure)).toHaveClass("text-2xl");
-    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
+    // Home's first and largest figure.
+    expect(value(figure)).toHaveClass("text-4xl", "sm:text-5xl");
     const page = document.body;
     expect(page).not.toHaveTextContent(/after buffers/i);
     expect(page).not.toHaveTextContent("€750.00");
-    // Cash available's note is back to its account count alone.
+    // Cash available is one line under Liquid: its label and its figure, nothing else.
     const cash = screen.getByTestId("currency-totals");
-    expect(cash).toHaveTextContent(/across 1 account/i);
-    expect(cash).not.toHaveTextContent(/everyday/i);
+    expect(cash).toHaveTextContent(/^Cash available€2,480\.15$/);
   });
 
   test("its label links to the plan when the plan page is on", async () => {
@@ -735,12 +592,11 @@ describe("the everyday money figure", () => {
     expect(terms(b)).toHaveLength(1);
   });
 
-  test("sums several everyday accounts into one figure, with the count in its note", async () => {
+  test("sums several everyday accounts into one figure", async () => {
     everyday({ accounts: 2, total: "1500.0000" });
     show();
     const figure = await cell();
     expect(value(figure)).toHaveTextContent(/^€1,500\.00$/);
-    expect(note(figure)).toHaveTextContent(/^Across 2 everyday accounts$/);
     expect(terms(await band())).toHaveLength(1);
   });
 
@@ -776,12 +632,36 @@ describe("the everyday money figure", () => {
         );
       }),
     );
-    const { container } = show();
+    show();
     const b = await band();
     await waitFor(() => expect(asked).toBe(true));
     expect(terms(b)).toHaveLength(0);
-    expect(b).not.toHaveTextContent(/everyday/i);
-    expect(container.querySelectorAll("dl > div")).toHaveLength(4);
+    // Cash available takes the large figure and Sync, with a way to mark an everyday account.
+    expect(
+      within(b)
+        .getAllByRole("term")
+        .map((t) => t.textContent),
+    ).toEqual(["Cash available"]);
+    expect(
+      within(screen.getByTestId("currency-totals")).getAllByRole(
+        "definition",
+      )[0],
+    ).toHaveClass("text-4xl");
+    expect(
+      within(b).getByRole("link", {
+        name: "Mark an everyday account in Monthly plan",
+      }),
+    ).toHaveAttribute("href", "/plan");
+  });
+
+  test("with the plan page off, no account is everyday and no hint points there", async () => {
+    planOff();
+    show();
+    const b = await band();
+    await waitFor(() =>
+      expect(within(b).queryByRole("link")).not.toBeInTheDocument(),
+    );
+    expect(b).toHaveTextContent("Cash available");
   });
 
   test("Hide amounts blurs its value", async () => {
@@ -795,31 +675,44 @@ describe("the everyday money figure", () => {
       "true",
     );
     expect(value(figure)).toHaveTextContent(/hidden/i);
-    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
   });
 
-  test("reads Cash, Everyday, Plan, Spent, Income, Net, in that order", async () => {
+  test("reads Everyday money, Liquid, Net worth, Cash available, Investments, then the month", async () => {
     everyday();
     server.use(
-      http.get("/api/v1/plan/current", () =>
-        HttpResponse.json(currentFixture({ status: "ready" })),
+      http.get("/api/v1/networth", () => HttpResponse.json(netWorthFixture())),
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(overviewFixture()),
       ),
     );
     show();
     const b = await band();
-    await within(b).findByRole("link", { name: /october plan/i });
-    await within(b).findByText(/spent in/i);
-    const labels = within(b)
-      .getAllByRole("term")
-      .map((t) => t.textContent);
-    expect(labels).toEqual([
-      "Cash available",
+    await waitFor(() => expect(terms(b)).toHaveLength(1));
+    expect(
+      within(b)
+        .getAllByRole("term")
+        .map((t) => t.textContent),
+    ).toEqual([
       "Everyday money",
-      expect.stringMatching(/plan$/i),
+      "Liquid",
+      "Net worth",
+      "Cash available",
+      "Investments",
+    ]);
+    const month = await screen.findByRole("region", {
+      name: /this month at a glance/i,
+    });
+    expect(
+      within(month)
+        .getAllByRole("term")
+        .map((t) => t.textContent),
+    ).toEqual([
       expect.stringMatching(/^spent in/i),
       expect.stringMatching(/^income in/i),
       expect.stringMatching(/^net in/i),
     ]);
+    // No plan figure: the plan has its own page.
+    expect(screen.queryByText(/^[A-Z][a-z]+ plan$/)).not.toBeInTheDocument();
   });
 
   test("the band still shows, without the figure, when the everyday request fails", async () => {
@@ -856,7 +749,7 @@ describe("the everyday money figure", () => {
     // Well inside the default retry back-off (about 1 s for the first retry).
     const b = await screen.findByRole(
       "region",
-      { name: /this month at a glance/i },
+      { name: "Money now" },
       { timeout: 700 },
     );
     expect(b).not.toHaveTextContent(/everyday/i);
@@ -917,8 +810,7 @@ describe("the investments figure", () => {
         HttpResponse.json(overviewFixture(over)),
       ),
     );
-  const band = () =>
-    screen.findByRole("region", { name: /this month at a glance/i });
+  const band = () => screen.findByRole("region", { name: "Money now" });
   const terms = (b: HTMLElement) =>
     within(b)
       .queryAllByRole("term")
@@ -935,12 +827,11 @@ describe("the investments figure", () => {
     within(figure).getAllByRole("definition")[1]!;
 
   test("shows only when there are holdings", async () => {
-    // The default overview has no lines: no figure, and the band keeps its four cells.
-    const { container, unmount } = show();
+    // The default overview has no lines: no figure.
+    const { unmount } = show();
     const empty = await band();
     expect(terms(empty)).toHaveLength(0);
     expect(empty).not.toHaveTextContent(/investments/i);
-    expect(container.querySelectorAll("dl > div")).toHaveLength(4);
     unmount();
 
     holdings();
@@ -960,7 +851,6 @@ describe("the investments figure", () => {
     expect(within(cash).getAllByRole("definition")[0]).toHaveTextContent(
       /^€2,480\.15$/,
     );
-    expect(cash).toHaveTextContent(/across 1 account/i);
   });
 
   test("says the change over the last 30 days, then the market's part with an arrow", async () => {
@@ -1188,7 +1078,7 @@ describe("the investments figure", () => {
       </TestProviders>,
     );
     const b = await band();
-    await within(b).findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
     expect(asked).toBe(false);
   });
@@ -1222,112 +1112,6 @@ describe("the investments figure", () => {
     const figure = await cell();
     expect(value(figure)).toHaveTextContent("€1,700.00");
   });
-
-  test("reads Cash, Everyday, Investments, Plan, Spent, Income, Net, in that order", async () => {
-    holdings();
-    server.use(
-      http.get("/api/v1/plan/everyday", () =>
-        HttpResponse.json(everydayFixture()),
-      ),
-      http.get("/api/v1/plan/current", () =>
-        HttpResponse.json(currentFixture({ status: "ready" })),
-      ),
-    );
-    show();
-    const b = await band();
-    await within(b).findByRole("link", { name: /october plan/i });
-    await within(b).findByText(/spent in/i);
-    await cell();
-    const labels = within(b)
-      .getAllByRole("term")
-      .map((t) => t.textContent);
-    expect(labels).toEqual([
-      "Cash available",
-      "Everyday money",
-      "Investments",
-      expect.stringMatching(/plan$/i),
-      expect.stringMatching(/^spent in/i),
-      expect.stringMatching(/^income in/i),
-      expect.stringMatching(/^net in/i),
-    ]);
-  });
-
-  test("four money cells: two rows of two on a tablet, twelve tracks from lg, one row from 3xl", async () => {
-    holdings();
-    server.use(
-      http.get("/api/v1/plan/everyday", () =>
-        HttpResponse.json(everydayFixture()),
-      ),
-      http.get("/api/v1/plan/current", () =>
-        HttpResponse.json(currentFixture({ status: "ready" })),
-      ),
-    );
-    const { container } = show();
-    const b = await band();
-    await within(b).findByRole("link", { name: /october plan/i });
-    await within(b).findByText(/spent in/i);
-    await cell();
-    const grid = container.querySelector("dl")!;
-    expect(grid).toHaveClass(
-      "lg:grid-cols-12",
-      "3xl:grid-cols-[1.4fr_repeat(6,minmax(0,1fr))]",
-    );
-    const cells = [...grid.children];
-    expect(cells).toHaveLength(7);
-    for (const money of cells.slice(0, 4))
-      expect(money).toHaveClass(
-        "col-span-2",
-        "sm:col-span-1",
-        "lg:col-span-3",
-        "3xl:col-span-1",
-      );
-    expect(cells[4]).toHaveClass(
-      "col-span-2",
-      "lg:col-span-4",
-      "3xl:col-span-1",
-    );
-    for (const pair of cells.slice(5))
-      expect(pair).toHaveClass("lg:col-span-4", "3xl:col-span-1");
-  });
-
-  test("three money cells: the third spans the tablet's row", async () => {
-    holdings();
-    server.use(
-      http.get("/api/v1/plan/everyday", () =>
-        HttpResponse.json(everydayFixture()),
-      ),
-    );
-    const { container } = show();
-    await cell();
-    const grid = container.querySelector("dl")!;
-    expect(grid).toHaveClass(
-      "lg:grid-cols-6",
-      "3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
-    );
-    const cells = [...grid.children];
-    expect(cells).toHaveLength(6);
-    expect(cells[0]).toHaveClass("sm:col-span-1", "lg:col-span-2");
-    expect(cells[1]).toHaveClass("sm:col-span-1", "lg:col-span-2");
-    // The investments cell is the third and last money cell: full width on a tablet.
-    expect(cells[2]).toHaveTextContent(/^Investments/);
-    expect(cells[2]).toHaveClass("col-span-2", "lg:col-span-2");
-    expect(cells[2]).not.toHaveClass("sm:col-span-1");
-  });
-
-  test("two money cells: Cash and Investments share the first row", async () => {
-    holdings();
-    const { container } = show();
-    await cell();
-    const grid = container.querySelector("dl")!;
-    expect(grid).toHaveClass(
-      "lg:grid-cols-6",
-      "3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
-    );
-    const cells = [...grid.children];
-    expect(cells).toHaveLength(5);
-    for (const money of cells.slice(0, 2))
-      expect(money).toHaveClass("sm:col-span-1", "lg:col-span-3");
-  });
 });
 
 describe("the net worth figure", () => {
@@ -1337,8 +1121,7 @@ describe("the net worth figure", () => {
         HttpResponse.json(netWorthFixture(over)),
       ),
     );
-  const band = () =>
-    screen.findByRole("region", { name: /this month at a glance/i });
+  const band = () => screen.findByRole("region", { name: "Money now" });
   const terms = (b: HTMLElement) =>
     within(b)
       .queryAllByRole("term")
@@ -1348,33 +1131,30 @@ describe("the net worth figure", () => {
       "definition",
     )[0]!;
 
-  test("leads the band, linking to the Net worth page; Cash available follows as a normal cell", async () => {
+  test("Liquid and Net worth follow the large figure, linking to the Net worth page", async () => {
     netWorth();
     show();
     const b = await band();
     await waitFor(() => expect(terms(b)).toHaveLength(1));
-    const labels = within(b)
-      .getAllByRole("term")
-      .map((t) => t.textContent);
-    expect(labels.slice(0, 3)).toEqual([
-      "Net worth",
-      "Liquid",
-      "Cash available",
-    ]);
+    expect(
+      within(b)
+        .getAllByRole("term")
+        .map((t) => t.textContent),
+    ).toEqual(["Cash available", "Liquid", "Net worth"]);
     expect(within(b).getByRole("link", { name: "Net worth" })).toHaveAttribute(
       "href",
       "/net-worth",
     );
     expect(b).toHaveTextContent("€412,345.67");
-    expect(cashValue()).not.toHaveClass("text-3xl");
+    expect(b).toHaveTextContent("€98,765.43");
   });
 
-  test("is absent while nothing is counted; Cash available keeps the lead", async () => {
+  test("is absent while nothing is counted", async () => {
     show();
     const b = await band();
-    await within(b).findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
-    expect(cashValue()).toHaveClass("text-3xl");
+    expect(cashValue()).toHaveClass("text-4xl");
   });
 
   test("is absent, and never asked for, when the Net worth page is turned off", async () => {
@@ -1411,10 +1191,10 @@ describe("the net worth figure", () => {
       </TestProviders>,
     );
     const b = await band();
-    await within(b).findByText(/spent in/i);
+    await screen.findByText("Spent");
     expect(terms(b)).toHaveLength(0);
     expect(asked).toBe(false);
-    expect(cashValue()).toHaveClass("text-3xl");
+    expect(cashValue()).toHaveClass("text-4xl");
   });
 
   test("the band still shows, without the figure, when /networth fails", async () => {
@@ -1437,13 +1217,13 @@ describe("the net worth figure", () => {
     );
     const b = await screen.findByRole(
       "region",
-      { name: /this month at a glance/i },
+      { name: "Money now" },
       { timeout: 700 },
     );
     expect(b).toHaveTextContent("Cash available");
     expect(terms(b)).toHaveLength(0);
     expect(calls).toBe(1);
-    expect(cashValue()).toHaveClass("text-3xl");
+    expect(cashValue()).toHaveClass("text-4xl");
   });
 
   test("the band waits for /networth, so the figure never pops in", async () => {
@@ -1463,4 +1243,183 @@ describe("the net worth figure", () => {
     const b = await band();
     expect(terms(b)).toHaveLength(1);
   });
+});
+
+describe("the trackers' totals", () => {
+  const figures = (kind: "in" | "out" | "both", over = {}) => ({
+    kind,
+    period: "all",
+    years: [2025, 2026],
+    first_month: "2025-03",
+    granularity: "month",
+    earned: null,
+    spent: null,
+    money_in: null,
+    money_out: null,
+    result: null,
+    series: [],
+    pending_total: "0",
+    other_currency: 0,
+    ...over,
+  });
+  const serveTrackers = (list: ReturnType<typeof tracker>[]) => {
+    const asked: string[] = [];
+    server.use(
+      http.get("/api/v1/trackers", () => HttpResponse.json(list)),
+      http.get("/api/v1/trackers/:id/figures", ({ params, request }) => {
+        asked.push(new URL(request.url).searchParams.get("period")!);
+        const tr = list.find((x) => x.id === params.id)!;
+        return HttpResponse.json(
+          tr.kind === "in"
+            ? figures("in", { earned: "1250.0000" })
+            : tr.kind === "out"
+              ? figures("out", { spent: "48210.5000" })
+              : figures("both", {
+                  money_in: "900.0000",
+                  money_out: "1150.0000",
+                  result: "-250.0000",
+                }),
+        );
+      }),
+    );
+    return asked;
+  };
+  const card = () =>
+    screen
+      .findByRole("heading", { name: "Trackers" })
+      .then((h) => h.closest("section")!);
+
+  test("each active tracker's total since it started, by its kind, linking to it", async () => {
+    const asked = serveTrackers([
+      tracker({
+        id: "t-cabin",
+        name: "Cabin build",
+        kind: "out",
+        sort_order: 1,
+      }),
+      tracker({
+        id: "t-stall",
+        name: "Pottery stall",
+        kind: "both",
+        sort_order: 0,
+      }),
+      tracker({ id: "t-lessons", name: "Lessons", kind: "in", sort_order: 2 }),
+      tracker({
+        id: "t-old",
+        name: "Old shed",
+        kind: "out",
+        archived_at: "2026-01-01T00:00:00Z",
+      }),
+    ]);
+    show();
+    const c = await card();
+    expect(c).toHaveTextContent("All time");
+    const rows = within(c).getAllByRole("listitem");
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual([
+      "Pottery stall",
+      "Cabin build",
+      "Lessons",
+    ]);
+    expect(
+      within(rows[1]!).getByRole("link", { name: "Cabin build" }),
+    ).toHaveAttribute("href", "/trackers/t-cabin");
+    await within(rows[1]!).findByText("€48,210.50");
+    expect(rows[1]).toHaveTextContent(/^Cabin buildSpent€48,210\.50$/);
+    expect(rows[2]).toHaveTextContent(/^LessonsEarned€1,250\.00$/);
+    // In and out: the result, signed and toned, with each side beside it.
+    expect(rows[0]).toHaveTextContent(
+      /^Pottery stallResult · In €900\.00 · Out €1,150\.00−€250\.00$/,
+    );
+    expect(
+      within(rows[0]!).getByText("−€250.00").closest(".text-danger"),
+    ).not.toBeNull();
+    expect(asked.every((p) => p === "all")).toBe(true);
+  });
+
+  test("five at most, then a link to all of them", async () => {
+    serveTrackers(
+      Array.from({ length: 7 }, (_, i) =>
+        tracker({
+          id: `t${i}`,
+          name: `Project ${i}`,
+          kind: "out",
+          sort_order: i,
+        }),
+      ),
+    );
+    show();
+    const c = await card();
+    expect(within(c).getAllByRole("listitem")).toHaveLength(5);
+    expect(
+      within(c).getByRole("link", { name: "View all 7 trackers" }),
+    ).toHaveAttribute("href", "/admin/trackers");
+  });
+
+  test("Hide amounts blurs every total", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    serveTrackers([
+      tracker({ id: "t-cabin", name: "Cabin build", kind: "out" }),
+    ]);
+    show();
+    const c = await card();
+    expect(await within(c).findByText("€48,210.50")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  test("no card without an active tracker, nor with the Trackers page off", async () => {
+    const { unmount } = show();
+    await screen.findByTestId("currency-totals");
+    expect(screen.queryByRole("heading", { name: "Trackers" })).toBeNull();
+    unmount();
+
+    serveTrackers([
+      tracker({ id: "t-cabin", name: "Cabin build", kind: "out" }),
+    ]);
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["expenses"] },
+        ]),
+      ),
+    );
+    show();
+    await screen.findByTestId("currency-totals");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("heading", { name: "Trackers" })).toBeNull();
+  });
+});
+
+test("no plan figure, biggest categories, to-categorise list or accounts list on Home", async () => {
+  server.use(
+    http.get("/api/v1/plan/current", () =>
+      HttpResponse.json(currentFixture({ status: "ready" })),
+    ),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          booked: 5,
+          spent: "1600.0000",
+          unsorted: 2,
+          categories: [{ category_id: "c-rent", total: "-1000.0000" }],
+        }),
+      ),
+    ),
+  );
+  show();
+  await screen.findByRole("region", { name: /this month at a glance/i });
+  for (const heading of [
+    "Biggest spending categories",
+    "To categorise",
+    "Accounts",
+  ])
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull();
+  expect(screen.queryByText(/^[A-Z][a-z]+ plan$/)).toBeNull();
+  // The month's figures still say they may change, with the way to the entries.
+  expect(
+    screen.getByRole("link", {
+      name: "2 entries to categorise",
+    }),
+  ).toBeInTheDocument();
 });

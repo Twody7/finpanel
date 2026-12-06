@@ -191,7 +191,7 @@ test("Admin > Monthly plan: buffer, share and rounding", async ({ page }) => {
 
 test("Home: Everyday money shows the everyday balance", async ({ page }) => {
   await page.goto("/");
-  const band = page.getByRole("region", { name: /this month at a glance/i });
+  const band = page.getByRole("region", { name: "Money now" });
   // A <dt> takes no accessible name from its text, so it is found by that text.
   const term = band.getByRole("term").filter({ hasText: /^Everyday money$/ });
   // The plain balance: the 100 buffer set above is never taken off on Home.
