@@ -269,3 +269,53 @@ async def household_name(url: str) -> str | None:
             return (await c.execute(text("select name from household"))).scalar_one_or_none()
     finally:
         await engine.dispose()
+
+
+@dataclass(frozen=True)
+class AppRole:
+    """A limited role made by `dbrole.ensure` for one test, as db-init makes finpanel_app."""
+
+    name: str
+    password_file: Path
+
+    def url(self, superuser_url: str) -> str:
+        """The URL `superuser_url`'s database is reached at as this role, password included."""
+        return scratch.with_role(superuser_url, self.name, self.password_file.read_text().strip())
+
+    async def switch(self, superuser_url: str) -> str:
+        """Hands `superuser_url`'s database to this role (db-init's work); returns its URL."""
+        from finpanel.modules.backup import dbrole
+
+        await dbrole.ensure(
+            superuser_url,
+            scratch.with_role(superuser_url, self.name, None),
+            self.password_file,
+        )
+        return self.url(superuser_url)
+
+
+@pytest.fixture
+async def app_role(pg_url: str, tmp_path: Path) -> AsyncIterator[AppRole]:
+    """A role of this test's own (roles are the whole server's, which xdist workers share).
+    Afterwards the databases it owns go, then the loader roles it made, then itself."""
+    role = AppRole(f"app_{secrets.token_hex(4)}", tmp_path / "keydata" / "database.password")
+    role.password_file.parent.mkdir(mode=0o700)
+    yield role
+    admin = scratch.admin_engine(pg_url)
+    try:
+        async with admin.connect() as c:
+            owned = (
+                await c.execute(
+                    text(
+                        "select datname from pg_database d join pg_roles r on r.oid = d.datdba "
+                        "where r.rolname = :r"
+                    ),
+                    {"r": role.name},
+                )
+            ).scalars()
+            doomed = list(owned)
+        for name in doomed:
+            await scratch.drop(admin, name)
+        await scratch.drop_role(admin, role.name)
+    finally:
+        await admin.dispose()

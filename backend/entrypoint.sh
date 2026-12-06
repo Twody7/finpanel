@@ -10,6 +10,10 @@ case "${1:-api}" in
     exec uvicorn finpanel.main:create_app --factory --host 0.0.0.0 --port 8000 ;;
   worker)
     exec python -m finpanel.worker ;;
+  db-init)
+    # The compose service db-init, before the api: finpanel's own database role
+    # (modules/backup/dbrole.py), made or checked with the superuser's login.
+    exec python -m finpanel.modules.backup.dbrole ;;
   reset-account)
     shift; exec python -m finpanel.cli reset-account "$@" ;;
   migrate)
