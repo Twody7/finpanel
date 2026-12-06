@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -163,12 +164,28 @@ def _created(value: Any) -> datetime | None:
         return None
 
 
+def _whole(value: Any, low: int, high: int) -> int:
+    """A whole number from low to high, from a JSON number or a numeric string; ValueError for
+    anything else (JSON's 1e400 is a float infinity, a 400-digit integer no clock reaches)."""
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
+        value = int(value)
+    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError("not a whole number in range")
+    return value
+
+
 def _file(body: dict[str, Any]) -> DriveFile:
     size = body.get("size")
+    try:
+        size = _whole(size, 0, 10**15)
+    except ValueError:
+        size = None
     return DriveFile(
         id=str(body.get("id") or ""),
         name=str(body.get("name") or ""),
-        size=int(size) if isinstance(size, str) and size.isdigit() else None,
+        size=size,
         created=_created(body.get("createdTime")),
     )
 
@@ -276,7 +293,10 @@ class GoogleDriveProvider:
         return DriveRefused(f"Google answered {status}{suffix}")
 
     def _remember(self, access: str, expires_in: Any) -> None:
-        seconds = expires_in if isinstance(expires_in, int) else 3600
+        try:
+            seconds = _whole(expires_in, 0, 86400) if isinstance(expires_in, int) else 3600
+        except ValueError:
+            seconds = 3600
         self._access = access
         self._access_until = time.monotonic() + max(seconds - _TOKEN_MARGIN_S, 0)
 
@@ -293,8 +313,8 @@ class GoogleDriveProvider:
                     body.get("verification_url") or body.get("verification_uri")
                 ),
                 device_code=str(body["device_code"]),
-                interval=int(body.get("interval", 5)),
-                expires_in=int(body["expires_in"]),
+                interval=_whole(body.get("interval", 5), 1, 300),
+                expires_in=_whole(body["expires_in"], 1, 86400),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise DriveUnreachable("Google sent an unreadable device code") from exc

@@ -819,3 +819,51 @@ async def test_a_verification_page_off_googles_https_site_is_replaced(url: str) 
 
     code = await _provider(handler, refresh=None).start_device_flow()
     assert code.verification_url == "https://www.google.com/device"
+
+
+@pytest.mark.parametrize(
+    ("interval", "expires_in"),
+    [(b"1e400", b"1800"), (b"5", b"1e400"), (b"5", b"1" + b"0" * 400), (b"-1", b"1800")],
+    ids=["interval-inf", "expiry-inf", "expiry-400-digits", "interval-negative"],
+)
+async def test_a_device_code_with_impossible_times_is_unreadable(
+    interval: bytes, expires_in: bytes
+) -> None:
+    """int() of JSON's 1e400 raised OverflowError, past the handler (O-1)."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"device_code": "dev-1", "user_code": "ABCD-EFGH", "interval": '
+            + interval
+            + b', "expires_in": '
+            + expires_in
+            + b"}",
+        )
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler, refresh=None).start_device_flow()
+
+
+async def test_a_token_lifetime_no_clock_reaches_is_taken_as_an_hour() -> None:
+    """A 400-digit expires_in overflowed the float clock (O-1)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return httpx.Response(
+                200, content=b'{"access_token": "a-1", "expires_in": 1' + b"0" * 400 + b"}"
+            )
+        return httpx.Response(200, json={"files": []})
+
+    assert await _provider(handler).list_files("folder-1") == []
+
+
+async def test_a_file_size_too_long_to_be_one_is_none() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        entry = {"id": "f1", "name": "x", "size": "9" * 5000}
+        return httpx.Response(200, json={"files": [entry]})
+
+    (found,) = await _provider(handler).list_files("folder-1")
+    assert found.size is None

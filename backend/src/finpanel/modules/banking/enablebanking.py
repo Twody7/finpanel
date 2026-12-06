@@ -138,6 +138,22 @@ def _as_datetime(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+_MAX_AMOUNT = Decimal("1e14")
+_MIN_AMOUNT_EXPONENT = -18
+# A consent lasts at most a few years: a longer one, a negative one or no number is no answer.
+_MAX_CONSENT_SECONDS = 10 * 365 * _SECONDS_PER_DAY
+
+
+def _consent_days(seconds: Any) -> int:
+    """`maximum_consent_validity` (SECONDS) in whole days; 0 when it isn't a sane number
+    (JSON's 1e400 is a float infinity, and int() of it raises)."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float):
+        return 0
+    if not 0 <= seconds <= _MAX_CONSENT_SECONDS:  # NaN fails this too
+        return 0
+    return int(seconds) // _SECONDS_PER_DAY
+
+
 def _amount(node: Any) -> tuple[Decimal, str]:
     """Amount and currency, or `ProviderUnavailable`.
 
@@ -151,6 +167,14 @@ def _amount(node: Any) -> tuple[Decimal, str]:
         value = Decimal(str(node["amount"]))
     except (KeyError, TypeError, InvalidOperation) as exc:
         raise ProviderUnavailable("The bank sent an unreadable amount") from exc
+    # Stored as Numeric(18, 4): NaN would be kept (and turn every total it reaches into NaN),
+    # 1e14 or more overflows, and an exponent like 1e-99999999 can't even be sent.
+    if (
+        not value.is_finite()
+        or abs(value) >= _MAX_AMOUNT
+        or int(value.as_tuple().exponent) < _MIN_AMOUNT_EXPONENT
+    ):
+        raise ProviderUnavailable("The bank sent an amount no account holds")
     return value, str(node.get("currency") or "")
 
 
@@ -345,8 +369,7 @@ class EnableBankingProvider:
         # `maximum_consent_validity` is SECONDS: banks report 15552000, meaning 180 days.
         # Converting here is the single most important thing this adapter does; treating the
         # number as days would ask for a 180-year consent and break every connection.
-        validity = entry.get("maximum_consent_validity")
-        days = int(validity) // _SECONDS_PER_DAY if isinstance(validity, int | float) else 0
+        days = _consent_days(entry.get("maximum_consent_validity"))
         psu_types = entry.get("psu_types")
         return ProviderBank(
             name=str(entry.get("name") or ""),

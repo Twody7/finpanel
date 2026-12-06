@@ -613,3 +613,36 @@ async def test_a_banks_logo_url_is_never_passed_on(private_key_pem: str) -> None
 
     (bank,) = await _provider(private_key_pem, handler).list_banks("PT")
     assert not hasattr(bank, "logo")
+
+
+@pytest.mark.parametrize("validity", [b"1e400", b"-1e400", b"1e30", b"-5"])
+async def test_a_consent_validity_out_of_range_is_no_days(
+    private_key_pem: str, validity: bytes
+) -> None:
+    """JSON's 1e400 is a float infinity: int() of it raised OverflowError, a 500 on the bank
+    list (O-1)."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"aspsps": [{"name": "Mock ASPSP", "country": "PT", '
+            b'"maximum_consent_validity": ' + validity + b"}]}",
+        )
+
+    (bank,) = await _provider(private_key_pem, handler).list_banks("PT")
+    assert bank.max_consent_days == 0
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-sNaN", "1e20", "-1e14", "1e-99999999"])
+async def test_an_amount_no_account_can_hold_is_unavailable(
+    private_key_pem: str, amount: str
+) -> None:
+    """PostgreSQL stores NaN in a Numeric (and every total it reaches turns NaN), refuses
+    1e20 and asyncpg can't send 1e-99999999: none is an amount (O-1)."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        balance = {"balance_amount": {"amount": amount, "currency": "EUR"}, "balance_type": "CLBD"}
+        return httpx.Response(200, json={"balances": [balance]})
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, handler).fetch_balances("uid-1")
