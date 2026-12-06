@@ -272,10 +272,10 @@
     "finish": "Finish setup",
     "encryption": {
       "title": "Save your encryption key",
-      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
-      "intro2": "The key lives in a single file on the computer finpanel runs on. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
+      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, your Google Drive connection and your two-factor secrets. It is also required to restore an encrypted backup.",
+      "intro2": "The key lives in a single file on the computer finpanel runs on, apart from your data. If that file is lost and you have no copy, those secrets are gone for good, two-factor sign-in stops working and your backups can't be opened. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
       "envIntro1": "finpanel's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
-      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
+      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, your Google Drive connection and your two-factor secrets, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
       "keyLabel": "Encryption key",
       "copy": "Copy key",
       "copied": "Key copied",
