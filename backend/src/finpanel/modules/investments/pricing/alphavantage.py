@@ -54,7 +54,6 @@ class _QuietAlphaVantageRequests(logging.Filter):
 # addFilter ignores a filter it already holds, so re-importing this module adds nothing.
 _QUIET = _QuietAlphaVantageRequests()
 logging.getLogger("httpx").addFilter(_QUIET)
-logging.getLogger("httpcore").addFilter(_QUIET)
 
 
 def _now() -> datetime:
