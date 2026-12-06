@@ -39,6 +39,47 @@ async def test_run_now_records_an_empty_payload(logged_in: httpx.AsyncClient) ->
     assert r.status_code == 202 and r.json()["payload"] == {}
 
 
+async def test_run_now_answers_the_run_already_waiting_or_running(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # F6: each click used to queue another full run (a backup is a pg_dump and an upload).
+    csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
+    url = "/api/v1/jobs/maintenance.prune_sessions/run"
+    first = await logged_in.post(url, headers={"X-CSRF-Token": csrf})
+    second = await logged_in.post(url, headers={"X-CSRF-Token": csrf})
+    assert second.status_code == 202 and second.json()["id"] == first.json()["id"]
+    async with app.state.session_factory() as s:
+        run = await s.get(JobRun, uuid.UUID(first.json()["id"]))
+        assert run is not None
+        run.status = "running"
+        await s.commit()
+    third = await logged_in.post(url, headers={"X-CSRF-Token": csrf})
+    assert third.json()["id"] == first.json()["id"]
+    async with app.state.session_factory() as s:
+        run = await s.get(JobRun, uuid.UUID(first.json()["id"]))
+        assert run is not None
+        run.status = "success"
+        await s.commit()
+    fourth = await logged_in.post(url, headers={"X-CSRF-Token": csrf})
+    assert fourth.json()["id"] != first.json()["id"]
+
+
+async def test_run_now_is_not_answered_by_a_targeted_run(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # A run for one account (`{"account_id": ...}`) is not the whole job Run now asks for.
+    async with app.state.session_factory() as s:
+        targeted = await jobs_service.enqueue(
+            s, "maintenance.prune_sessions", {"account_id": str(uuid.uuid4())}
+        )
+        await s.commit()
+    csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
+    r = await logged_in.post(
+        "/api/v1/jobs/maintenance.prune_sessions/run", headers={"X-CSRF-Token": csrf}
+    )
+    assert r.json()["id"] != str(targeted.id) and r.json()["payload"] == {}
+
+
 async def test_get_run_by_id_returns_it_with_payload_and_metadata(
     logged_in: httpx.AsyncClient,
 ) -> None:
