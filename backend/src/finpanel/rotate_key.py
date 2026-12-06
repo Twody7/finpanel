@@ -27,9 +27,11 @@ import asyncio
 import getpass
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from finpanel.core import crypto, master_key
 from finpanel.core.config import Settings, get_settings
@@ -66,7 +68,30 @@ def read_new_key(stdin: Callable[[], str] | None = None) -> bytes:
         ) from None
 
 
-async def _rotate_database(settings: Settings, old: bytes, new: bytes) -> None:
+@dataclass
+class _Progress:
+    """How far the database got: once COMMIT is sent, the outcome may be the new key even if
+    no answer came back, so nothing may be thrown away after that point."""
+
+    commit_sent: bool = False
+    committed: bool = False
+
+
+async def _compact(engine: AsyncEngine) -> None:
+    """Best effort, after the commit: rewrite data_key's file so the deleted row (the data key
+    the old master key wrapped) is not left in its dead tuples on the db volume."""
+    try:
+        async with engine.connect() as conn:
+            await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await conn.execute(text("VACUUM FULL data_key"))
+    except Exception:  # noqa: BLE001 - the rotation itself is done
+        print("note: could not compact the data_key table (VACUUM FULL)", file=sys.stderr)
+
+
+async def _rotate_database(
+    settings: Settings, old: bytes, new: bytes, progress: _Progress | None = None
+) -> None:
+    progress = progress or _Progress()
     import_all_models()
     engine = make_engine(settings.database_url.get_secret_value())
     try:
@@ -76,26 +101,40 @@ async def _rotate_database(settings: Settings, old: bytes, new: bytes) -> None:
             except RuntimeError as exc:
                 await session.rollback()
                 raise RotationRefusedError(str(exc)) from None
+            progress.commit_sent = True
             await session.commit()
-        # Best effort, after the commit: rewrite data_key's file so the deleted row (the data
-        # key the old master key wrapped) is not left in its dead tuples on the db volume.
-        try:
-            async with engine.connect() as conn:
-                await conn.execution_options(isolation_level="AUTOCOMMIT")
-                await conn.execute(text("VACUUM FULL data_key"))
-        except Exception:  # noqa: BLE001 - the rotation itself is done
-            print("note: could not compact the data_key table (VACUUM FULL)", file=sys.stderr)
+            progress.committed = True
+        await _compact(engine)
     finally:
         await engine.dispose()
+
+
+UNKNOWN_GENERATED = (
+    "The rotation stopped after the database was told to commit, so it may already use the "
+    "new key. Both keys are kept: the new one in /data/master.key.new, the old one in "
+    "/data/{kept}. Don't delete either. Start finpanel (docker compose up -d): it puts in "
+    "place whichever key opens the data."
+)
+UNKNOWN_SET = (
+    "The rotation stopped after the database was told to commit, so it may already use the "
+    "new key. Keep both keys. Start finpanel with the new key; if it says the key does not "
+    "match the data, start it with the old key instead."
+)
 
 
 def rotate(settings: Settings, read_key: Callable[[], bytes] = read_new_key) -> str:
     """Rotates and returns what the operator must do next. Raises RotationRefusedError (nothing
     changed) when the database refuses the keys."""
     current = master_key.resolve(settings, create=False)
+    progress = _Progress()
     if current.source != "generated":
         new = read_key()
-        asyncio.run(_rotate_database(settings, current.key, new))
+        try:
+            asyncio.run(_rotate_database(settings, current.key, new, progress))
+        except BaseException:
+            if progress.commit_sent:
+                print(UNKNOWN_SET, file=sys.stderr)
+            raise
         where = "FINPANEL_MASTER_KEY" if current.source == "env" else "FINPANEL_MASTER_KEY_FILE"
         return (
             f"Every secret is now sealed under the new key. Put the new key in {where} "
@@ -110,11 +149,20 @@ def rotate(settings: Settings, read_key: Callable[[], bytes] = read_new_key) -> 
     kept = master_key.keep_generated(settings, stamp, master_key.ROTATED_PREFIX)
     try:
         master_key.stage(settings, new)
-        asyncio.run(_rotate_database(settings, current.key, new))
+        asyncio.run(_rotate_database(settings, current.key, new, progress))
     except BaseException:
-        # Nothing changed: master.key is still the key, so neither copy is needed.
-        master_key.discard_staged(settings)
-        kept.unlink(missing_ok=True)
+        if not progress.commit_sent:
+            # Nothing changed: master.key is still the key, so neither copy is needed.
+            master_key.discard_staged(settings)
+            kept.unlink(missing_ok=True)
+        elif progress.committed:
+            # The data is sealed under the new key: it goes in place whatever came after.
+            # A failure here leaves master.key.new for the api's next start to adopt.
+            master_key.commit_staged(settings)
+        else:
+            # Committed or not, nobody knows: the next start keeps the key that opens the
+            # data (backup/startup.settle_staged_key).
+            print(UNKNOWN_GENERATED.format(kept=kept.name), file=sys.stderr)
         raise
     master_key.commit_staged(settings)
     return (

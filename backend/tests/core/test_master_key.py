@@ -352,3 +352,15 @@ def test_a_write_that_makes_no_progress_fails_rather_than_spin(
         master_key.stage(settings, b"n" * 32)
     # No half file either way: neither a kept copy nor a stage that commit_staged could install.
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["master.key"]
+
+
+def test_a_staged_key_is_synced_with_its_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A power cut between a database change and commit_staged must not lose master.key.new.
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    synced: list[object] = []
+    monkeypatch.setattr(master_key, "_sync_dir", lambda s: synced.append(s))
+    master_key.stage(settings, b"n" * 32)
+    assert synced == [settings]

@@ -156,7 +156,8 @@ def _write_key(fd: int, key: bytes) -> None:
 def stage(settings: Settings, key: bytes) -> None:
     """Writes `key` beside the generated key file, synced, for `commit_staged` to put in
     place. A restore stages before it swaps the database, so a key-data volume it can't write
-    refuses the restore while nothing has changed yet. A write that fails leaves no half file."""
+    refuses the restore while nothing has changed yet. A write that fails leaves no half file;
+    one that succeeds is synced, file and directory."""
     path = staged_key_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -168,6 +169,9 @@ def stage(settings: Settings, key: bytes) -> None:
         path.unlink(missing_ok=True)
         raise
     os.close(fd)
+    # The file's name too: a power cut after the database moved to this key, before
+    # commit_staged, must not lose it.
+    _sync_dir(settings)
 
 
 def _sync_dir(settings: Settings) -> None:
