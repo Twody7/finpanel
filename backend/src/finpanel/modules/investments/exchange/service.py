@@ -65,7 +65,12 @@ from finpanel.modules.investments.pricing.provider import Listing, PriceError
 from finpanel.modules.investments.pricing.service import Pricing
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.schemas import JobRunOut
-from finpanel.modules.settings.service import DataKeyProvider, SettingsService
+from finpanel.modules.settings.service import (
+    DataKeyProvider,
+    Reseal,
+    SecretColumns,
+    SettingsService,
+)
 
 log = logging.getLogger("finpanel.investments")
 
@@ -979,3 +984,23 @@ async def sync_account(
     await session.commit()
     await price_new(session, pricing, household_id, result.new_instruments)
     return Synced(account_id, status, result)
+
+
+async def _reseal_keys(session: AsyncSession, reseal: Reseal) -> None:
+    """A master-key rotation's step (`settings.service.rotate_master_key`): every Kraken key
+    and secret sealed again under the new data key, each bound to its account and column."""
+    for connection in (
+        await session.execute(select(ExchangeConnection).with_for_update())
+    ).scalars():
+        connection.key_encrypted = reseal(
+            connection.key_encrypted, aad(connection.account_id, "key")
+        )
+        connection.secret_encrypted = reseal(
+            connection.secret_encrypted, aad(connection.account_id, "secret")
+        )
+
+
+SECRET_COLUMNS = SecretColumns(
+    columns=("exchange_connection.key_encrypted", "exchange_connection.secret_encrypted"),
+    reseal=_reseal_keys,
+)

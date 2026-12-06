@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
+from finpanel.core.db import Base
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry, settings_registry
 from finpanel.modules.settings.models import DataKey, Setting
 
@@ -273,19 +275,95 @@ class SettingsService:
         return out
 
 
-async def rotate_master_key(session: AsyncSession, old: bytes, new: bytes) -> None:
-    row = (await session.execute(select(DataKey).where(DataKey.active.is_(True)))).scalar_one()
+Reseal = Callable[[bytes, bytes], bytes]
+"""(blob, aad) -> the same plaintext sealed under the new data key, with the same aad."""
+
+
+@dataclass(frozen=True)
+class SecretColumns:
+    """A module's columns sealed with the data key (`"table.column"`), and how it seals them
+    again during a master-key rotation: `reseal(session, reseal)` rewrites every stored value
+    of those columns through `reseal`, binding each to the aad it was written with."""
+
+    columns: tuple[str, ...]
+    reseal: Callable[[AsyncSession, Reseal], Awaitable[None]]
+
+
+# Settings' own column, which `rotate_master_key` seals itself.
+_SETTING_COLUMN = "setting.value_encrypted"
+
+
+def encrypted_columns() -> set[str]:
+    """Every `*_encrypted` column the models declare, as `"table.column"`: the set a rotation
+    must reseal in full (needs every module's models imported)."""
+    return {
+        f"{table.name}.{column.name}"
+        for table in Base.metadata.tables.values()
+        for column in table.columns
+        if column.name.endswith("_encrypted")
+    }
+
+
+async def rotate_master_key(
+    session: AsyncSession, old: bytes, new: bytes, others: Sequence[SecretColumns]
+) -> None:
+    """Replaces the data key itself, not just its wrapping: a new data key, every secret sealed
+    again under it, and every `data_key` row deleted before the new one (wrapped by `new`) is
+    added. A database copied after this holds nothing the old master key opens.
+
+    All of it happens in the caller's transaction, so a failure leaves the database as it was.
+    `data_key` is locked first (ACCESS EXCLUSIVE): every writer of a sealed column reads it
+    through `DataKeyProvider.get` in its own transaction, so a writer still holding the old
+    data key finishes before the rotation reads anything, and one starting after it waits,
+    then finds the new row and refuses the old master key. Refused before anything changes:
+    a key that isn't 32 bytes, the same key twice, an `old` that didn't wrap the active data
+    key, and any sealed column no `others` entry claims (a secret left under the old data key
+    would be lost with it)."""
+    if len(old) != 32 or len(new) != 32:
+        raise RuntimeError("a master key must be exactly 32 bytes")
+    if old == new:
+        raise RuntimeError("the new master key must differ from the old one")
+    claimed = {_SETTING_COLUMN} | {c for o in others for c in o.columns}
+    unclaimed = sorted(encrypted_columns() - claimed)
+    if unclaimed:
+        raise RuntimeError(f"no rotation step reseals {', '.join(unclaimed)}")
+    await session.execute(text("SET LOCAL lock_timeout = '15s'"))
+    await session.execute(text("LOCK TABLE data_key IN ACCESS EXCLUSIVE MODE"))
+    row = (
+        await session.execute(select(DataKey).where(DataKey.active.is_(True)))
+    ).scalar_one_or_none()
+    if row is None:
+        # No secret was ever stored: there is nothing sealed, so nothing to rotate but the
+        # key itself (backups only).
+        return
     if row.master_key_id != crypto.key_id(old):
-        raise RuntimeError("old master key does not match the active data key")
-    dk = crypto.decrypt(old, row.wrapped_key, _DATA_KEY_AAD)
-    row.retired_at = datetime.now(UTC)
-    row.active = None
-    # Flush the retirement before adding the new row: the unit of work otherwise emits
-    # INSERTs before UPDATEs, which would collide with the new row on data_key_one_active.
+        raise RuntimeError("the old master key does not match the active data key")
+    try:
+        old_dk = crypto.decrypt(old, row.wrapped_key, _DATA_KEY_AAD)
+    except crypto.DecryptionError:
+        raise RuntimeError("the old master key does not match the active data key") from None
+    new_dk = crypto.generate_key()
+
+    def reseal(blob: bytes, aad: bytes) -> bytes:
+        return crypto.encrypt(new_dk, crypto.decrypt(old_dk, blob, aad), aad)
+
+    settings_rows = (
+        await session.execute(
+            select(Setting).where(Setting.value_encrypted.is_not(None)).with_for_update()
+        )
+    ).scalars()
+    for setting in settings_rows:
+        assert setting.value_encrypted is not None
+        setting.value_encrypted = reseal(setting.value_encrypted, setting.key.encode())
     await session.flush()
+    for other in others:
+        await other.reseal(session, reseal)
+    await session.flush()
+    await session.execute(delete(DataKey).execution_options(synchronize_session=False))
+    session.expunge(row)
     session.add(
         DataKey(
-            wrapped_key=crypto.encrypt(new, dk, _DATA_KEY_AAD),
+            wrapped_key=crypto.encrypt(new, new_dk, _DATA_KEY_AAD),
             master_key_id=crypto.key_id(new),
             active=True,
         )
