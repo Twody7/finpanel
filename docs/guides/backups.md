@@ -1,6 +1,6 @@
 # Backups and your encryption key
 
-finpanel backs itself up every day on its own. It can also send each backup to your Google Drive, and you can restore a backup from the browser. You can also back up and restore by hand. Both run in a small container beside the database, so your computer needs only Docker (Docker Desktop on macOS and Windows; Compose 2.23 or later) and the `finpanel` folder: no bash, make or openssl. Run the commands below from the `finpanel` folder in any terminal, PowerShell included.
+finpanel backs itself up every day on its own. It can also send each backup to your Google Drive, and you can restore a backup from the browser. You can also back up and restore by hand. Both run in a small container beside the database, so your computer needs only Docker (Docker Desktop on macOS and Windows; Compose 2.23.1 or later) and the `finpanel` folder: no bash, make or openssl. Run the commands below from the `finpanel` folder in any terminal, PowerShell included.
 
 ## Back up by hand
 
@@ -23,7 +23,7 @@ docker compose up -d
 ```
 
 - Restore reads files from the `backups` folder only. On Windows, `backups\finpanel-….sql.enc` works too.
-- Restore refuses a database that already holds data. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
+- Restore refuses a database that already holds finpanel's tables, and every finpanel that has started once does, a new one included. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
 - `make restore FILE=backups/<file>.sql.enc` is a shortcut for the same command; add `REPLACE=1` for `--replace`.
 - After a restore, the notification bell can say "Last automatic backup was … ago" or "No automatic backup has succeeded yet" until the next automatic backup or **Back up now**.
 
@@ -40,10 +40,11 @@ Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp i
 - Only automatic backups are ever deleted, oldest first, and only after a new one has been written. The ones you make with `docker compose run --rm backup`, and the safety copies a restore makes first (`finpanel-manual-…`, see [Restore from the browser](#restore-from-the-browser)), are never deleted.
 - **Back up now** in Admin → Backups makes one straight away. It counts as automatic: it is named and deleted like the scheduled ones.
 - Admin → Backups shows the last successful and the next backup, in UTC and in your device's time. Admin → Jobs lists the same job.
+- If the computer was asleep or off at the backup's time, the backup runs once it's awake again.
 - While a schedule is on, the notification bell says so if a backup fails, or if none has succeeded for twice the interval.
-- A backup holds all of finpanel's data, every table of its database except the job history: accounts, balances and transactions, categories and rules, imports, the monthly plan and closed months, utilities, trackers, investments (prices, exchange rates, logos and sectors included), net worth, children's savings, logins with their two-factor setup, settings and stored keys (encrypted), and the audit log. A test restores a backup holding something in every table and checks each comes back row for row.
+- A backup holds all of finpanel's data, every table of its database (the in-app backups leave out the job history, see below): accounts, balances and transactions, categories and rules, imports, the monthly plan and closed months, utilities, trackers, investments (prices, exchange rates, logos and sectors included), net worth, children's savings, logins with their two-factor setup, settings and stored keys (encrypted), and the audit log. A test restores a backup holding something in every table and checks each comes back row for row.
 - A backup doesn't hold your encryption key or your `.env` file. Without the key, a backup can't be opened: keep it apart from the backups (see [Your encryption key](#your-encryption-key)), and keep a copy of `.env` if you changed it.
-- Automatic backups leave out the job history shown in Admin → Jobs, and with it any job still waiting to run when the backup was made. After restoring one, a logo finpanel hadn't fetched yet comes with the next daily run (23:30 UTC). A recalculation of past investment values that was still waiting (after a backdated trade or an import) doesn't run: those days' stored values, and a closed month's investments figure, stay as they were until a trade dated on or before them is recorded or deleted. The Investments page's change figures are worked out from your trades, so they are right either way.
+- The backups finpanel makes itself (automatic ones, **Back up now** and the safety copy before a restore) leave out the job history shown in Admin → Jobs, and with it any job still waiting to run when the backup was made; one made with `docker compose run --rm backup` keeps both. After restoring one, a logo finpanel hadn't fetched yet comes with the next daily run (23:30 UTC). A recalculation of past investment values that was still waiting (after a backdated trade or an import) doesn't run: those days' stored values, and a closed month's investments figure, stay as they were until a trade dated on or before them is recorded or deleted. The Investments page's change figures are worked out from your trades, so they are right either way.
 
 Automatic backups protect you from mistakes and a broken database, not from losing this computer. Copy the `backups` folder somewhere else as well, or [send each backup to Google Drive](#copies-on-google-drive), and keep your encryption key apart from them.
 
@@ -139,7 +140,7 @@ Then run `docker compose restart api worker`. Old copies left behind are deleted
 
 ## On Linux
 
-On Linux (including a folder inside WSL), the worker writes as its own user. Create the folder yourself before the first `docker compose up`, give the worker your group, and your group read, write and search on it, then start:
+On Linux (including a folder inside WSL), the worker writes as its own user. The `backups` folder comes with the download, owned by you (`mkdir -p` below creates it only if it's missing). Before the first `docker compose up`, give the worker your group, and your group read, write and search on the folder, then start:
 
 ```bash
 mkdir -p backups
@@ -177,3 +178,5 @@ A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using
 The restored finpanel is already connected to the same Google Drive folder as the old one. If the old machine still runs finpanel, stop it there (`docker compose down` in its `finpanel` folder): two finpanels sending to one folder delete each other's backups. The sign-in page after the restore says so, and so does Admin → Backups until you dismiss it. Don't choose **Disconnect** on the old one: both use the same access, so Disconnect ends it for the new one too (then choose **Reconnect** on the new one).
 
 On the command line instead: before the first start, set your saved key as `FINPANEL_MASTER_KEY` in `.env`, copy the backup and its `.hmac` into the new `backups` folder, run `docker compose up -d`, then follow [Restore](#restore) with `--replace`.
+
+Next: keep copies off this computer by [sending each backup to Google Drive](google-drive.md).

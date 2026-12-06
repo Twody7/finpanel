@@ -1,6 +1,6 @@
 # Investments
 
-The Investments page keeps what you hold (ETFs, stocks, funds and coins), prices it on its own and values it in your household's currency every day. "Investments" here means the holdings only. Cash waiting at a broker or on a crypto exchange is the balance of a manual account (or, at Kraken, of its account, synced from Kraken): it counts in Cash available on Home, never in what your investments are worth.
+The Investments page keeps what you hold (ETFs, stocks, funds and coins), prices it on its own and values it in your household's currency every day. "Investments" here means the holdings only. Cash waiting at a broker or on a crypto exchange is the balance of a manual account (or, at Kraken, of its account, synced from Kraken): it counts in Cash available on the Dashboard, never in what your investments are worth.
 
 You can start in three ways: record each holding with **Trade**, bring in your positions and their history once from an XTB or DEGIRO export (see [Start from a broker's export](#start-from-a-brokers-export)), or connect Kraken, whose coins then stay up to date on their own (see [Kraken](#kraken)).
 
@@ -12,7 +12,7 @@ You can start in three ways: record each holding with **Trade**, bring in your p
 - **Holdings**, grouped by kind: each with its logo, units, price and value. The % beside a price is that day's move. Click a column header to order them by name, units, price or value. A holding you sold entirely stays listed as **Sold out** for 30 days after its last entry, so you can still correct a mistaken sale.
 - **Updated at** shows when the newest price arrived, then, with Kraken connected, when Kraken last synced. **↻ Refresh prices** asks the sources (and Kraken) again straight away; after a refresh, it waits five minutes before the next.
 
-Home's **Investments** tile shows the same worth and its last 30 days.
+The Dashboard's **Investments** tile shows the same worth and its last 30 days.
 
 ## Record a trade
 
@@ -52,7 +52,7 @@ Step 5 of the routine is buying with what the Monthly plan sent to your investin
 - If your computer was asleep at one of those times, finpanel asks as soon as it's awake again.
 - A price is **out of date** after 4 days (6 hours for a coin). It still counts, and the page says which ones.
 
-Both keys are optional, in **Admin → Integrations → Price providers**, each with its own short guide there. A free Alpha Vantage key allows 25 requests a day. A free CoinGecko Demo key raises CoinGecko's limits.
+Both keys are optional, in **Admin → Integrations → Price providers**, each with its own short guide there. A free [Alpha Vantage key](https://www.alphavantage.co/support/#api-key) allows 25 requests a day. A free [CoinGecko Demo key](https://www.coingecko.com/en/api/pricing) raises CoinGecko's limits.
 
 finpanel fetches each listing's logo once and keeps it, so your browser never contacts anyone else for it: from CoinGecko for a coin, and from Financial Modeling Prep for the rest. To stop that, turn off **Fetch logos for your holdings** in the same card. The logos already kept stay, and the others show a letter instead.
 
@@ -71,7 +71,7 @@ Coins at Kraken don't need Trade: connect Kraken with a read-only key in **Admin
 finpanel can keep what you put aside for your children apart from your own: on a page of their own, outside your totals.
 
 - **Turn it on** in **Admin → General → Children's savings**, and add each child's name. The setup wizard's Household step offers the same switch ("Track children's savings separately"), off unless you turn it on.
-- **Their page**, **Children** in the menu (**Child** when there's one), has a tab per child: what their holdings are worth, how that changed, the split, their recent activity, their holdings and the accounts in their name. Nothing of theirs shows on Home or the Investments page, and nothing of yours on theirs.
+- **Their page**, **Children** in the menu (**Child** when there's one), has a tab per child: what their holdings are worth, how that changed, the split, their recent activity, their holdings and the accounts in their name. Nothing of theirs shows on the Dashboard or the Investments page, and nothing of yours on theirs.
 - **Buying for a child**: on the Investments page, a buy has a **For** field per child, for the units that are theirs; the rest are yours. On a child's own page, **Trade** records everything for that child.
 - **An account in a child's name**: in **Admin → Accounts**, open the account's **Manage** and set **Belongs to**. Everything in it is then theirs, and its cash counts on their page only, not in your Cash available.
 - **Removing a child** in Admin → General moves their holdings and accounts back to the household. Children's savings can't be turned off while a child still holds something.
@@ -83,7 +83,7 @@ The **Net worth** page adds up what the household has, in your household's curre
 - **Liquid**: the cash in every account (bank and manual accounts, cash at a broker or on an exchange included), your investments, and the assets that count as liquid.
 - **Total**: Liquid, plus everything else you own, minus your debts.
 
-Each figure shows how it changed since the last month end and since 31 December, as an amount and as a percentage of where it stood then (no percentage when it stood at zero or below). Hide amounts blurs the amounts and leaves the percentages. Home leads with the Total, with Liquid beneath it.
+Each figure shows how it changed since the last month end and since 31 December, as an amount and as a percentage of where it stood then (no percentage when it stood at zero or below). Hide amounts blurs the amounts and leaves the percentages. The Dashboard leads with the Total, with Liquid beneath it.
 
 **Assets and debts** holds what no bank tracks: a home, a car, a loan, a mortgage.
 

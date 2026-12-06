@@ -47,15 +47,15 @@ If Kraken refuses the key, the form says why and what to do:
 ## What finpanel does with it
 
 - **Coins** become holdings on the Investments page, priced by CoinGecko like any coin. Kraken's staked and earning balances of a coin count as that coin. A coin no price source knows is listed by its code, says "No price source", and isn't counted in your worth.
-- **Cash** (euros, dollars and the like) is the Kraken account's balance on the Accounts tab, converted to the account's currency at the day's European Central Bank rate. It counts in Cash available on Home, never in what your investments are worth. A currency with no rate yet is left out, and the balance keeps its last full figure until it has one; ⓘ on the row says so.
+- **Cash** (euros, dollars and the like) is the Kraken account's balance in Admin → Accounts, converted to the account's currency at the day's European Central Bank rate. It counts in Cash available on the Dashboard, never in what your investments are worth. A currency with no rate yet is left out, and the balance keeps its last full figure until it has one; ⓘ on the row says so.
 - The Kraken account never shows in **Expenses**, and takes no entries added by hand: everything in it comes from Kraken.
-- Kraken is asked again **every six hours**, with **Sync all** on the Accounts tab, and with **↻** on the Investments page, which refreshes prices and Kraken together.
+- Kraken is asked again **every six hours**, with **Sync all** in Admin → Accounts, and with **↻** on the Investments page, which refreshes prices and Kraken together.
 - Kraken's units come **only from Kraken**. A holding held only at Kraken has no Buy or Sell; trade on Kraken and finpanel follows. Its **History** marks Kraken's entries "From Kraken", and they change only at Kraken. Trade never offers the Kraken account.
 - In the Monthly plan, a Kraken account with the Investing or Savings role can say what transfers to it look like (Admin → Monthly plan), so the checklist ticks the transfer when the money leaves your bank.
 
 ## When something goes wrong
 
-- **Key refused**: Kraken stopped accepting the key (deleted, or its permissions changed). Its line on **Admin → Integrations → Kraken** says so, with **Replace key**; the Kraken card on the Accounts tab, the notification bell and the Investments page point there too. Replace key keeps the account, its coins and their history. Until then, finpanel stops asking Kraken with that key, and your coins stay at their last synced units.
+- **Key refused**: Kraken stopped accepting the key (deleted, or its permissions changed). Its line on **Admin → Integrations → Kraken** says so, with **Replace key**; the Kraken card in Admin → Accounts, the notification bell and the Investments page point there too. Replace key keeps the account, its coins and their history. Until then, finpanel stops asking Kraken with that key, and your coins stay at their last synced units.
 - **Rate-limited** or **Failed**: the row says so, and the next sync tries again. ⓘ on a failed row says what was left out.
 
 ## Disconnect
