@@ -325,6 +325,9 @@ async def test_admin_restore_needs_the_password_and_the_typed_confirmation(
     await _restarted(rt)
     assert rt.safety_runs == [1]
     assert await household_name(rt.url) == "Before"
+    # S3-9: the restored database's own audit line names who restored it.
+    (restored,) = await _audited(rt, "backup.restored")
+    assert restored["by"] == "dave" and restored["via"] == "admin"
 
 
 async def test_admin_restore_needs_a_session_and_csrf(rt: Rt, backup_files: RestoreFiles) -> None:

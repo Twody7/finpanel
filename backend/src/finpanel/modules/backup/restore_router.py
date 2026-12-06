@@ -118,6 +118,7 @@ async def _restore(
     before_swap: restore.Check | None,
     via: Literal["admin", "setup"],
     actor: uuid.UUID | None,
+    actor_name: str | None,
     ip: str | None,
 ) -> restore.Outcome:
     """The restore and what follows it, request or not. The slot comes back on every outcome
@@ -136,6 +137,7 @@ async def _restore(
                 safety=safety_step,
                 via=via,
                 before_swap=before_swap,
+                by=restore.Actor(actor, actor_name, ip),
             )
             restarts = outcome.state == "restarting"
         except restore.RestoreRefused as exc:
@@ -176,6 +178,7 @@ async def _run(
     before_swap: restore.Check | None,
     via: Literal["admin", "setup"],
     actor: uuid.UUID | None,
+    actor_name: str | None = None,
 ) -> RestoreOut:
     app = request.app
     ip = client_ip(request)
@@ -203,6 +206,7 @@ async def _run(
             before_swap=before_swap,
             via=via,
             actor=actor,
+            actor_name=actor_name,
             ip=ip,
         )
     )
@@ -251,6 +255,7 @@ async def admin_restore(
         )
         await db.commit()
         raise BadRequest(WRONG_PASSWORD, extra={"reason": "password"})
+    actor_name = await auth_service.username_of(db, actor)
     await audit(
         db,
         "backup.restore_started",
@@ -274,6 +279,7 @@ async def admin_restore(
         before_swap=None,
         via="admin",
         actor=actor,
+        actor_name=actor_name,
     )
 
 

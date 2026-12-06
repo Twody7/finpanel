@@ -31,6 +31,7 @@ import contextlib
 import logging
 import re
 import time
+import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -268,7 +269,20 @@ async def _check_revision(url: str) -> None:
         await asyncio.to_thread(migrations.run_migrations, url)
 
 
-async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str, now: datetime) -> None:
+@dataclass(frozen=True)
+class Actor:
+    """Who asked for a restore, for the restored database's own audit line: the request's
+    `backup.restore_started` is written to the database the swap replaces. The name is kept as
+    well as the id, which the restored data may not hold; no one on the setup route."""
+
+    user_id: uuid.UUID | None
+    name: str | None
+    ip: str | None
+
+
+async def _prepare(
+    url: str, key: bytes, files: RestoreFiles, via: str, now: datetime, by: Actor | None
+) -> None:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with make_session_factory(engine)() as s:
@@ -287,13 +301,17 @@ async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str, now: dat
                 await svc.set(RESTORED_KEY, now.isoformat(), None)
             else:
                 await svc.unset(RESTORED_KEY, None)
+            metadata: dict[str, Any] = {"via": via, "taken_at": taken_at(files.name)}
+            if by is not None and by.name is not None:
+                metadata["by"] = by.name
             await audit(
                 s,
                 "backup.restored",
-                actor_user_id=None,
+                actor_user_id=by.user_id if by is not None else None,
                 target_type="backup",
                 target_id=files.name[:200],
-                metadata={"via": via, "taken_at": taken_at(files.name)},
+                metadata=metadata,
+                ip=by.ip if by is not None else None,
             )
             await s.commit()
     finally:
@@ -345,6 +363,7 @@ async def restore(
     before_swap: Check | None = None,
     now: datetime | None = None,
     clock: Callable[[], float] = time.monotonic,
+    by: Actor | None = None,
 ) -> Outcome:
     """See the module docstring. Raises RestoreRefused, or RestoreStuck when the swap could
     neither finish nor be undone; anything else is a bug and leaves the live database as it was
@@ -371,6 +390,7 @@ async def restore(
                 now,
                 clock,
                 state,
+                by,
             )
         finally:
             # A staged key is a second copy of the key: a commit renamed it into place, and
@@ -396,6 +416,7 @@ async def _restore(
     now: datetime | None,
     clock: Callable[[], float],
     state: _State,
+    by: Actor | None,
 ) -> Outcome:
     deadline = _Deadline(clock)
     try:
@@ -442,6 +463,7 @@ async def _restore(
                 now=now,
                 deadline=deadline,
                 state=state,
+                by=by,
             )
         except BaseException:
             # A restored database that is live keeps the worker parked: the next start decides.
@@ -487,6 +509,7 @@ async def _load_and_swap(
     now: datetime,
     deadline: _Deadline,
     state: _State,
+    by: Actor | None,
 ) -> None:
     """Steps 4 to 6. The scratch database and the loader role are dropped on every way out but
     a finished swap (and the double failure, where nothing is dropped)."""
@@ -501,7 +524,7 @@ async def _load_and_swap(
         target = scratch.with_database(url, name)
         if await scratch.catalog(target) != await scratch.catalog(url):
             raise RestoreRefused("schema_differs", SCHEMA_DIFFERS)
-        await _prepare(target, key, files, via, now)
+        await _prepare(target, key, files, via, now, by)
         if adopt:
             # Before the write: a write that fails half way leaves a file this run must remove.
             state.staged = True
