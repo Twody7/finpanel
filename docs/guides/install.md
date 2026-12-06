@@ -46,7 +46,7 @@ Copy-Item .env.example .env
 
 Open `.env` in any text editor (`open -e .env` on macOS, `notepad .env` on Windows) and set:
 
-- `POSTGRES_PASSWORD`: the database password. It is required, and must be set before the first start. Use letters and digits only (it is placed inside a URL), and make it long, for example 48 characters from your password manager. On macOS, `openssl rand -hex 24` prints one. In PowerShell:
+- `POSTGRES_PASSWORD`: the password of the database's administrator, `POSTGRES_USER`. It is required, and must be set before the first start. Use letters and digits only (it is placed inside a URL), and make it long, for example 48 characters from your password manager. On macOS, `openssl rand -hex 24` prints one. In PowerShell:
 
   ```powershell
   $b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | % { $_.ToString('x2') })
@@ -156,9 +156,11 @@ finpanel has no numbered releases yet: `git pull` brings the newest version. Whe
 ## Where your data lives
 
 - The database is in a Docker volume named `<folder>_db-data`, after the folder finpanel runs from: `finpanel_db-data` for a checkout in `finpanel/`.
-- The encryption key and the setup token are in the volume `<folder>_key-data`, as `master.key` and `bootstrap-token`.
+- The encryption key and the setup token are in the volume `<folder>_key-data`, as `master.key` and `bootstrap-token`. So is `database.password`, the password finpanel's own database user logs in with (see below).
 - Backups are files in the `backups` folder inside the `finpanel` folder.
-- Your settings, the database password included, are in `.env` in the `finpanel` folder.
+- Your settings, the database administrator's password included, are in `.env` in the `finpanel` folder.
+
+finpanel doesn't use the database's administrator (`POSTGRES_USER`) for its work. Before the api starts, a short-lived container, `db-init`, makes sure finpanel has a database user of its own, `finpanel_app`: it may create databases and users, which a restore from the browser needs, but it can't run programs on the database's computer, read its files or change the database's settings. `db-init` gives it a random password, kept in `database.password`, and hands it finpanel's database. Only `db-init` logs in as the administrator, with `POSTGRES_PASSWORD`; the api and the worker never see that password. A finpanel installed before `finpanel_app` existed switches to it by itself the next time you run `docker compose up -d`.
 
 `docker volume ls` lists the volumes.
 
@@ -180,7 +182,7 @@ finpanel has no numbered releases yet: `git pull` brings the newest version. Whe
 
 Start with what Docker says:
 
-- `docker compose ps` lists finpanel's containers: `db`, `api`, `worker` and `web` should all be running, the api `healthy`.
+- `docker compose ps` lists finpanel's containers: `db`, `api`, `worker` and `web` should all be running, the api `healthy`. `docker compose ps -a` also lists `db-init`, which sets up finpanel's database user before the api starts and then exits: "Exited (0)" is how it should be.
 - `docker compose logs -f api worker web` shows their logs as they come (Ctrl+C stops following). Most problems are named in the api's.
 - `curl http://localhost:8080/api/v1/health` (or the port you set; `curl.exe` in PowerShell) answers `{"status":"ok"}` while the api runs.
 
@@ -189,7 +191,7 @@ Common problems:
 - **`docker compose up` says to set `POSTGRES_PASSWORD` in `.env`**: it's empty. Set it as in [step 2](#2-create-your-settings-file).
 - **"Bind for 127.0.0.1:8080 failed: port is already allocated"**: another program uses the port. Set `FINPANEL_HTTP_PORT` and the same port in `FINPANEL_PUBLIC_URL`, then `docker compose up -d`.
 - **The page says "502 Bad Gateway"**, or doesn't load: the api isn't running. Look at `docker compose logs api`. If it repeats "FINPANEL_PUBLIC_URL must use https in production", either set your `https://` address ([Set up HTTPS](https.md)) or, to try finpanel on this computer, set `FINPANEL_ENV=development` as in [step 2](#2-create-your-settings-file). Then `docker compose up -d`.
-- **The api log says "password authentication failed"**: `POSTGRES_PASSWORD` changed after the first start, and the database still has the old one. Put the old one back in `.env`. Or, to keep the new one, set it in the database too: open its prompt with `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d postgres'`, type `\password finpanel` (your `POSTGRES_USER`, `finpanel` by default), enter the new password twice, then `\q`, and run `docker compose up -d`.
+- **The api doesn't start, and `docker compose logs db-init` says "password authentication failed"**: `POSTGRES_PASSWORD` changed after the first start, and the database still has the old one. Put the old one back in `.env`. Or, to keep the new one, set it in the database too: open its prompt with `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d postgres'`, type `\password finpanel` (your `POSTGRES_USER`, `finpanel` by default), enter the new password twice, then `\q`, and run `docker compose up -d`.
 - **Sign-in keeps returning to the sign-in page**: open finpanel at exactly the address in `FINPANEL_PUBLIC_URL`; over plain `http://`, only `localhost` works. In Safari, try Chrome or Firefox until HTTPS is set up.
 - **On Linux, automatic backups fail with a permission error**: see [Backups on Linux](backups.md#on-linux).
 - **A second finpanel on the same computer**, in another folder: set `FINPANEL_IMAGE_PREFIX` (say `FINPANEL_IMAGE_PREFIX=finpanel2`) and its own `FINPANEL_HTTP_PORT` in its `.env`, or its build replaces the first one's images.

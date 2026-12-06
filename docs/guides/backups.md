@@ -23,6 +23,7 @@ docker compose up -d
 ```
 
 - Restore reads files from the `backups` folder only. On Windows, `backups\finpanel-….sql.enc` works too.
+- Restore loads the backup as finpanel's own database user (`finpanel_app`, see [Install](install.md#where-your-data-lives)), never as the database's administrator, and refuses any command in the file that isn't SQL (a shell command, a switch to another database): a backup someone tampered with, even with your key, can't reach beyond finpanel's database. Whatever database user the backup was made with, its tables then belong to `finpanel_app`.
 - Restore refuses a database that already holds finpanel's tables, and every finpanel that has started once does, a new one included. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
 - `make restore FILE=backups/<file>.sql.enc` is a shortcut for the same command; add `REPLACE=1` for `--replace`.
 - After a restore, the notification bell can say "Last automatic backup was … ago" or "No automatic backup has succeeded yet" until the next automatic backup or **Back up now**.
@@ -114,13 +115,15 @@ The restart relies on Docker starting finpanel again. If you don't run finpanel 
 
 ### The database user
 
-The backup's tables are granted to the database user it was made with, so keep the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it). With another user, the restore is refused ("This backup belongs to another database user.") and nothing changes. finpanel's database user must also be allowed to create databases: the one `docker-compose.yml` creates is.
+finpanel restores as its own database user, `finpanel_app`, which `db-init` sets up (see [Install](install.md#where-your-data-lives)): it may create databases and users, as a restore needs, without being the database's administrator. Whatever database user a backup was made with, its tables then belong to `finpanel_app`, so a backup from an older finpanel, made while the administrator (`POSTGRES_USER`) owned everything, restores too. If the restore is refused with "This backup belongs to another database user.", set `POSTGRES_USER` in `.env` to the old machine's (`finpanel` unless you changed it), run `docker compose up -d`, and restore again.
+
+While a restore puts the restored database in place, finpanel ends its own connections to the current one. It can't end the administrator's: if you have a database prompt open (`docker compose exec db psql …`), close it first, or the restore stops with nothing changed.
 
 ### If you changed who may log in to the database
 
 So that a tampered backup can't reach beyond it, finpanel loads the backup as a temporary database user that it creates for that one restore and deletes afterwards. That user logs in to the database with a password, over the network Docker sets up between finpanel's containers. The database as `docker-compose.yml` sets it up lets any database user log in that way.
 
-If you changed the database's login rules (its `pg_hba.conf` file) so that only finpanel's own database user may log in, the temporary user is turned away. Every restore from the browser then stops with "finpanel couldn't read this backup in, so nothing changed", and your data stays as it was. Restore from [the command line](#restore) instead, or let any database user log in with a password from finpanel's own network again.
+If you changed the database's login rules (its `pg_hba.conf` file) so that only finpanel's own database user (`finpanel_app`) may log in, the temporary user is turned away. Every restore from the browser then stops with "finpanel couldn't read this backup in, so nothing changed", and your data stays as it was. Restore from [the command line](#restore) instead, or let any database user log in with a password from finpanel's own network again.
 
 ### If finpanel stopped in the middle of a restore
 
@@ -171,7 +174,7 @@ A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using
 
 ## Restore on a new machine
 
-1. [Install finpanel](install.md) on the new machine, with the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it), and start it.
+1. [Install finpanel](install.md) on the new machine and start it. Keeping the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it) is safest for a backup from an older finpanel.
 2. Open finpanel. On its first screen, choose **Restore from a backup**, then give it the backup's two files, your saved key and the setup token from `docker compose logs api`.
 3. Sign in as before.
 
