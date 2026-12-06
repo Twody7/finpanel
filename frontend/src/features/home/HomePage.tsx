@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, Landmark } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { DEFAULT_PAGES, PAGE_ICONS } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
 import { useSummary, useYear } from "@/features/expenses/api";
@@ -30,6 +31,7 @@ import { MonthBand } from "./MonthBand";
 import { TrackersCard } from "./TrackersCard";
 import { TrendChart } from "./TrendChart";
 import { lastTwelve } from "./trend";
+import "./tour";
 import { useFollowSyncs } from "./useFollowSyncs";
 
 /**
@@ -108,7 +110,11 @@ export function HomePage() {
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
     <section className={PAGE}>
-      <PageHeader title={t("nav.home")} description={monthText} />
+      <PageHeader
+        title={t("nav.home")}
+        description={monthText}
+        actions={<ShowMeAround />}
+      />
       <SyncBoost />
       <CriticalBanner />
       {accounts.isPending ? null : !hasAccounts ? (
@@ -120,7 +126,11 @@ export function HomePage() {
           body={t("home.balances.empty.body")}
           action={
             // A move to the Accounts tab: a real link, in the primary button's look.
-            <AppLink to={ACCOUNTS_ROUTE} className={buttonClass("primary")}>
+            <AppLink
+              to={ACCOUNTS_ROUTE}
+              data-tour="dashboard.start"
+              className={buttonClass("primary")}
+            >
               {t("home.balances.empty.action")}
             </AppLink>
           }
@@ -161,7 +171,10 @@ export function HomePage() {
           {/* The chart's place is held while its months load, so the trackers beside it
               never take the whole row first. */}
           {expenses && (
-            <div className={showTrackers ? "xl:col-span-2" : "xl:col-span-3"}>
+            <div
+              data-tour={chart && hasAccounts ? "dashboard.months" : undefined}
+              className={showTrackers ? "xl:col-span-2" : "xl:col-span-3"}
+            >
               {chart ? (
                 <TrendChart
                   months={trend}
@@ -186,35 +199,37 @@ export function HomePage() {
         </CardRow>
       )}
       {chart && (
-        <YearTable
-          months={yearData?.months ?? []}
-          currency={currency}
-          categories={categories}
-          series={twelve.series}
-          title={t("home.categoryTable.title")}
-          icon={PAGE_ICONS.expenses}
-          emptyText={t("home.categoryTable.empty", { year })}
-          actions={
-            <div className="flex items-center gap-1">
-              <IconButton
-                size="sm"
-                label={t("home.categoryTable.previous")}
-                icon={<ChevronLeft aria-hidden="true" className="h-4 w-4" />}
-                onClick={() => setYear(year - 1)}
-              />
-              <span className="min-w-12 text-center text-sm font-medium tabular-nums text-text">
-                {year}
-              </span>
-              <IconButton
-                size="sm"
-                label={t("home.categoryTable.next")}
-                icon={<ChevronRight aria-hidden="true" className="h-4 w-4" />}
-                disabled={year >= thisYear}
-                onClick={() => setYear(year + 1)}
-              />
-            </div>
-          }
-        />
+        <div data-tour={hasAccounts ? "dashboard.categories" : undefined}>
+          <YearTable
+            months={yearData?.months ?? []}
+            currency={currency}
+            categories={categories}
+            series={twelve.series}
+            title={t("home.categoryTable.title")}
+            icon={PAGE_ICONS.expenses}
+            emptyText={t("home.categoryTable.empty", { year })}
+            actions={
+              <div className="flex items-center gap-1">
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.previous")}
+                  icon={<ChevronLeft aria-hidden="true" className="h-4 w-4" />}
+                  onClick={() => setYear(year - 1)}
+                />
+                <span className="min-w-12 text-center text-sm font-medium tabular-nums text-text">
+                  {year}
+                </span>
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.next")}
+                  icon={<ChevronRight aria-hidden="true" className="h-4 w-4" />}
+                  disabled={year >= thisYear}
+                  onClick={() => setYear(year + 1)}
+                />
+              </div>
+            }
+          />
+        </div>
       )}
     </section>
   );

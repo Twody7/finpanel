@@ -3899,7 +3899,61 @@
       "welcomeReplay": "Welcome tour"
     },
     "welcome": {
-      "goToAccounts": "Go to Accounts"
+      "goToAccounts": "Go to Accounts",
+      "name": "Welcome tour",
+      "intro": {
+        "title": "Welcome to finpanel",
+        "body": "A quick look at where everything lives."
+      },
+      "home": {
+        "title": "Dashboard",
+        "body": "Your balances and your month at a glance, once accounts are in."
+      },
+      "expenses": {
+        "title": "Expenses",
+        "body": "Every entry from your accounts, month by month. Rules categorise them for you."
+      },
+      "plan": {
+        "title": "Monthly plan",
+        "body": "What's left after bills each month, split into savings. A checklist ticks off the transfers."
+      },
+      "investments": {
+        "title": "Investments",
+        "body": "What you hold, priced every day."
+      },
+      "networth": {
+        "title": "Net worth",
+        "body": "Everything you own, minus what you owe, in one figure."
+      },
+      "utilities": {
+        "title": "Utilities",
+        "body": "What electricity, water or gas use and cost, month by month."
+      },
+      "children": {
+        "title": "Children",
+        "body": "Each child's savings and investments, kept apart from yours."
+      },
+      "trackers": {
+        "title": "Trackers",
+        "body": "A project's money in and out, kept apart from living costs."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "body": "Reminders land here, such as a bank to reconnect or a backup that failed."
+      },
+      "notificationsPhone": {
+        "title": "Notifications",
+        "body": "Reminders land here, such as a bank to reconnect or a backup that failed."
+      },
+      "menu": {
+        "title": "Menu",
+        "body": "Every page is in here.",
+        "action": "Open the menu"
+      },
+      "admin": {
+        "title": "Start in Admin",
+        "body": "Connect a bank or add an account under Accounts. Each page shows you around the first time you open it."
+      }
     },
     "investments": {
       "name": "Investments tour",
@@ -4044,6 +4098,74 @@
       "later": {
         "title": "Once accounts are in",
         "body": "Sync all and each account's settings (⚙) appear here."
+      }
+    },
+    "dashboard": {
+      "name": "Dashboard tour",
+      "start": {
+        "title": "Start here",
+        "body": "Add your accounts and the Dashboard fills in."
+      },
+      "months": {
+        "title": "Last 12 months",
+        "body": "Your spending per month, once entries come in."
+      },
+      "categories": {
+        "title": "Spending by category",
+        "body": "Where the money went this year. The arrows change the year."
+      }
+    },
+    "expenses": {
+      "name": "Expenses tour",
+      "intro": {
+        "title": "Expenses",
+        "body": "Where your entries are categorised, month by month."
+      },
+      "month": {
+        "title": "One month at a time",
+        "body": "Expenses shows one month. Move between months here."
+      },
+      "empty": {
+        "title": "Bring in entries",
+        "body": "Connect a bank, or import past months from a spreadsheet."
+      },
+      "overview": {
+        "title": "Overview",
+        "body": "How this month compares with the months before and your usual spend.",
+        "action": "Open Overview"
+      },
+      "rules": {
+        "title": "Rules",
+        "body": "Rules categorise entries for you. You create one when you categorise an entry.",
+        "action": "Open Rules"
+      },
+      "import": {
+        "title": "Import",
+        "body": "Bring in past years from a spreadsheet.",
+        "action": "Open Import"
+      },
+      "startImport": {
+        "title": "Start import",
+        "body": "Choose a spreadsheet and match its columns, step by step."
+      }
+    },
+    "plan": {
+      "name": "Monthly plan tour",
+      "intro": {
+        "title": "Monthly plan",
+        "body": "How the monthly routine works."
+      },
+      "month": {
+        "title": "One plan per month",
+        "body": "Each month gets its own plan. Move between months here."
+      },
+      "roles": {
+        "title": "Give accounts a role",
+        "body": "Mark the account that pays the bills as Everyday, and your savings accounts as Savings or Investing."
+      },
+      "how": {
+        "title": "Each month",
+        "body": "finpanel works out what you can move after bills and buffers, and splits it by share. Transfers tick off as they arrive, then you close the month."
       }
     }
   }

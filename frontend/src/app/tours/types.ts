@@ -34,6 +34,18 @@ export type TourStep = {
   device?: "phone" | "desktop";
   /** Cut-out padding: 6 by default, 4 for rail and drawer entries. */
   pad?: 4 | 6;
+  /**
+   * An extra primary action on this step's card (the welcome's last card: Go to Accounts). The
+   * engine renders it as an `AppLink` styled `buttonClass("primary", "sm")` beside Done (which
+   * turns secondary); pressing it marks the tour seen, ends it, then navigates to `to`.
+   * `labelKey` is an i18n key.
+   */
+  extra?: { to: string; labelKey: string };
+  /**
+   * The card's title is the highlighted control's visible text (the menu's own label, which
+   * reads "Child" with exactly one child); falls back to the step's title key when empty.
+   */
+  titleFromTarget?: boolean;
 };
 
 export type TourDefinition = {

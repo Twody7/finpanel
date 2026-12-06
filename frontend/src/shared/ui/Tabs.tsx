@@ -7,6 +7,8 @@ type Tab = {
   icon?: ReactNode;
   /** A label that may be long (a person's name): cut at 12rem, whole in the tooltip. */
   truncate?: boolean;
+  /** A guided tour's `data-tour` hook for this tab. */
+  tour?: string;
 };
 type Props = {
   tabs: Tab[];
@@ -69,6 +71,7 @@ export function Tabs({ tabs, value, onChange, label }: Props) {
             id={tabId(t.key)}
             type="button"
             role="tab"
+            data-tour={t.tour}
             aria-selected={selected}
             aria-controls={tabPanelId(t.key)}
             tabIndex={selected ? 0 : -1}
