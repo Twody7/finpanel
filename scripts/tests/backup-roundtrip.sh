@@ -14,6 +14,11 @@
 # readable by the host user through the folder's group. The worker's pg_dump must also be the
 # db server's PostgreSQL minor version, which the restore image's psql shares.
 #
+# The api, the worker and the backup tool log in as finpanel's own database role, which is no
+# superuser (db-init makes it): checked here, with a backup from before that role (its tables
+# the superuser's) restoring into it, crafted backups that try a shell or COPY ... TO PROGRAM
+# refused, and an install from before switching on its next `docker compose up`.
+#
 # Everything runs in its own throwaway compose project (own env file, volumes and backups
 # folder, invented data only) and is torn down on exit. Needs Docker, bash and OpenSSL on the
 # host - only because the legacy scripts it compares against ran on the host.
@@ -35,6 +40,8 @@ backups="$sandbox/backups"
 env_file="$sandbox/.env"
 pg_user=finpanel
 pg_db=finpanel
+# finpanel's own role (docker-compose.yml's x-app-database-url), the owner of every table.
+app_user=finpanel_app
 
 compose() {
   docker compose -p "$project" --project-directory "$root" -f "$root/docker-compose.yml" \
@@ -96,7 +103,35 @@ cp "$root/scripts/tests/legacy/backup.sh" "$root/scripts/tests/legacy/restore.sh
 cp "$root/docker-compose.yml" "$sandbox/"
 legacy() { (cd "$sandbox" && COMPOSE_PROJECT_NAME="$project" bash "scripts/$1.sh" "${@:2}"); }
 
-psql_db() { compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" "$@"; }
+# As finpanel's own role, which owns every table, as the api does; psql_super as the superuser.
+psql_db() { compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U "$app_user" -d "$pg_db" "$@"; }
+psql_super() { compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U "$pg_user" -d "$pg_db" "$@"; }
+# Every relation, function and type in public, and the database, that finpanel's role doesn't own.
+not_the_apps() {
+  psql_super -c "SELECT count(*) FROM (
+    SELECT relowner AS o FROM pg_class WHERE relnamespace = 'public'::regnamespace
+    UNION ALL SELECT proowner FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+    UNION ALL SELECT typowner FROM pg_type WHERE typnamespace = 'public'::regnamespace
+    UNION ALL SELECT datdba FROM pg_database WHERE datname = current_database()) x
+    WHERE pg_get_userbyid(o) <> '$app_user'"
+}
+# Who the api's sessions log in as, "<role>:<superuser>": /ready queries the database, which
+# leaves its connection in pg_stat_activity.
+api_logs_in_as() {
+  compose exec -T api python -c \
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready')"
+  psql_super -c "SELECT DISTINCT a.usename || ':' || r.rolsuper FROM pg_stat_activity a
+    JOIN pg_roles r ON r.oid = a.usesysid WHERE a.datname = '$pg_db' AND a.pid <> pg_backend_pid()
+    AND a.backend_type = 'client backend'"
+}
+# Re-encrypts SQL under the generated key with a matching .hmac: what anyone who chose the key
+# can make.
+craft() {
+  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
+    -in "$1" -out "$backups/$2.sql.enc"
+  openssl dgst -sha256 -hmac "$gen_pass" -r "$backups/$2.sql.enc" |
+    cut -d' ' -f1 >"$backups/$2.sql.enc.hmac"
+}
 # One line that changes if any probe row, the number of tables or the schema version does.
 fingerprint() {
   psql_db -c "SELECT md5((SELECT string_agg(id || '|' || label || '|' || amount || '|'
@@ -192,6 +227,23 @@ ok "no container mounts the docker socket"
 compose up -d --build --wait db api >/dev/null
 compose run --rm -T --no-deps api test ! -e /backups || fail "the api must not see the backups folder"
 ok "the api has no backups folder: only the worker mounts it"
+api_roles=$(api_logs_in_as)
+[ "$api_roles" = "$app_user:false" ] || fail "the api logs in as: ${api_roles:-nobody}"
+psql_db -c "COPY (SELECT 1) TO PROGRAM 'true'" >/dev/null 2>&1 &&
+  fail "finpanel's database role may run programs on the database server"
+ok "the api logs in as $app_user, which is no superuser and can't COPY ... TO PROGRAM"
+# shellcheck disable=SC2016 # expanded by the api container's shell
+compose exec -T api sh -c 'test -z "${POSTGRES_PASSWORD:-}"' ||
+  fail "the api's environment holds the superuser's password"
+pg_password=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$env_file")
+no_leaks "$(compose ps -q api)" "$pg_password" ||
+  fail "the superuser's password shows in the api's inspect or logs"
+[ "$(compose exec -T api stat -c '%a' /data/database.password)" = 600 ] ||
+  fail "the database password file is not private"
+app_password=$(compose exec -T api cat /data/database.password | tr -d '\n')
+no_leaks "$(compose ps -a -q db-init)" "$app_password" ||
+  fail "the database role's password shows in db-init's inspect or logs"
+ok "the superuser's password stays out of the api; the role's is a private file only"
 # backend/Dockerfile pins the worker's pg_dump to the db image's PostgreSQL release: a newer
 # pg_dump can write SQL that the restore image's psql (the db image's own) can't run.
 dump_version=$(compose run --rm -T --no-deps worker /usr/lib/postgresql/16/bin/pg_dump --version 2>&1 |
@@ -302,14 +354,40 @@ mutate # the extra row shows whether the old contents survived
 refused "restore commits nothing when decryption fails at the end" "nothing was restored" \
   --replace truncated.sql.enc
 
-# A backup taken under another POSTGRES_USER: its OWNER TO names a role this server lacks.
-sed 's/OWNER TO finpanel;/OWNER TO someone_else;/' "$sandbox/plain.sql" >"$sandbox/other-user.sql"
-openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
-  -in "$sandbox/other-user.sql" -out "$backups/other-user.sql.enc"
-openssl dgst -sha256 -hmac "$gen_pass" -r "$backups/other-user.sql.enc" |
-  cut -d' ' -f1 >"$backups/other-user.sql.enc.hmac"
-refused "restore names POSTGRES_USER when the backup's role is missing" "POSTGRES_USER" \
-  --replace other-user.sql.enc
+# A backup taken before finpanel's own role, when the superuser owned every table (its
+# OWNER TO lines name POSTGRES_USER), and one from a machine with another POSTGRES_USER: both
+# load as finpanel's role, which then owns everything.
+grep -q "OWNER TO $app_user;" "$sandbox/plain.sql" || fail "the backup names no owner"
+for owner in "$pg_user" someone_else; do
+  sed "s/OWNER TO $app_user;/OWNER TO $owner;/" "$sandbox/plain.sql" >"$sandbox/owner.sql"
+  craft "$sandbox/owner.sql" "owner-$owner"
+  compose run --rm -T restore --replace "owner-$owner.sql.enc" >/dev/null
+  [ "$(fingerprint)" = "$expected" ] || fail "a backup owned by $owner -> new restore"
+  [ "$(not_the_apps)" = 0 ] || fail "a backup owned by $owner left objects $app_user doesn't own"
+  mutate
+done
+ok "backups whose tables belonged to the superuser or another user restore into $app_user"
+
+# Crafted backups: a shell in the restore container, a program on the database server, another
+# database. psql runs restricted and as finpanel's role, so each stops with nothing changed.
+mark="/tmp/finpanel-pwned-$(openssl rand -hex 4)"
+printf '\\! echo PWNED >&2\n' | cat - "$sandbox/plain.sql" >"$sandbox/shell.sql"
+craft "$sandbox/shell.sql" crafted-shell
+before=$(fingerprint)
+out=$(compose run --rm -T restore --replace crafted-shell.sql.enc 2>&1) && fail "a \\! backup restored"
+[ "$(fingerprint)" = "$before" ] || fail "a \\! backup changed the database"
+printf '%s' "$out" | grep -q restricted || fail "a \\! backup: unexpected message: $out"
+if printf '%s' "$out" | grep -q PWNED; then fail "a \\! backup ran a shell command"; fi
+printf "COPY (SELECT 1) TO PROGRAM 'touch %s';\n" "$mark" | cat - "$sandbox/plain.sql" >"$sandbox/program.sql"
+craft "$sandbox/program.sql" crafted-program
+refused "restore refuses a backup that runs a program on the database server" \
+  "nothing was restored" --replace crafted-program.sql.enc
+compose exec -T db test ! -e "$mark" || fail "COPY ... TO PROGRAM ran on the database server"
+printf '\\connect postgres\nCREATE TABLE stolen (x int);\n' | cat - "$sandbox/plain.sql" >"$sandbox/connect.sql"
+craft "$sandbox/connect.sql" crafted-connect
+refused "restore refuses a backup that connects to another database" \
+  "nothing was restored" --replace crafted-connect.sql.enc
+ok "crafted backups reach neither a shell, a program on the server nor another database"
 psql_db -c "DELETE FROM backup_probe WHERE id = 99" >/dev/null
 
 mutate
@@ -422,5 +500,21 @@ ok "neither key nor backup password shows in docker inspect, logs or image histo
 no_leaks "$(compose ps -a -q worker)" "$(derive "$env_key")" "$generated_key" "$(derive "$generated_key")" ||
   fail "a key shows in the worker's inspect/logs"
 ok "neither the generated key nor a backup password shows in the worker's inspect or logs"
+
+# --- 5. an install from before finpanel's own role ----------------------------------------------
+# What its database looks like: the superuser owns it and everything in it, there is no role of
+# finpanel's own, and the key-data volume holds no database password. Its next start switches.
+compose stop api worker >/dev/null
+psql_super -c "REASSIGN OWNED BY $app_user TO $pg_user" -c "DROP OWNED BY $app_user" >/dev/null
+compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U "$pg_user" -d postgres \
+  -c "DROP ROLE $app_user" >/dev/null
+compose run --rm -T --no-deps --entrypoint rm api /data/database.password
+[ "$(not_the_apps)" != 0 ] || fail "the install from before still belongs to $app_user"
+compose up -d --wait api >/dev/null
+[ "$(fingerprint)" = "$expected" ] || fail "the switch to $app_user lost data"
+[ "$(not_the_apps)" = 0 ] || fail "the switch left objects $app_user doesn't own"
+api_roles=$(api_logs_in_as)
+[ "$api_roles" = "$app_user:false" ] || fail "after the switch, the api logs in as: ${api_roles:-nobody}"
+ok "an install from before switches to $app_user on its next start, with all its data"
 
 echo "backup round-trip ok"

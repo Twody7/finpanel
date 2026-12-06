@@ -16,6 +16,9 @@ backups=/backups
 secrets=/run/finpanel/backup.env
 # The key finpanel generates on first start: the key-data volume, mounted read-only.
 generated_key=/data/master.key
+# The password of finpanel's own database role (PGUSER), which db-init writes on the same
+# volume. This tool never logs in as the database's superuser.
+database_password=/data/database.password
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -30,9 +33,13 @@ load_secrets() {
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in
       FINPANEL_MASTER_KEY=*) key=${line#FINPANEL_MASTER_KEY=} ;;
-      POSTGRES_PASSWORD=*) export PGPASSWORD="${line#POSTGRES_PASSWORD=}" ;;
     esac
   done <"$secrets"
+  [ -r "$database_password" ] || die "$database_password is missing: db-init writes it" \
+    "(docker compose run starts it first; see docs/guides/backups.md)"
+  IFS= read -r PGPASSWORD <"$database_password" || [ -n "$PGPASSWORD" ] ||
+    die "$database_password is empty"
+  export PGPASSWORD
   # The operator's own key from .env first, else the one finpanel generated.
   if [ -z "$key" ] && [ -f "$generated_key" ]; then
     key=$(tr -d '\n' <"$generated_key")
@@ -101,9 +108,24 @@ backup() {
   echo "wrote backups/$name and backups/$name.hmac (keep both; restoring needs the same encryption key)"
 }
 
+# The decrypted dump on stdin, as psql may run it (the in-app restore's DumpFilter, in awk):
+# outside COPY data, pg_dump's own `\restrict` / `\unrestrict` lines go (psql runs under a key
+# of this run's, which refuses a second one) and so do its `ALTER … OWNER TO …` lines (the
+# objects belong to the role that loads them, finpanel's own, whatever user the backup was
+# made with). COPY data passes untouched: there a line starting `\r` is a carriage return.
+filter_dump() {
+  awk '
+    copy { print; if ($0 == "\\." || $0 == "\\.\r") copy = 0; next }
+    /^\\(restrict|unrestrict) / { next }
+    /^ALTER [A-Z ]+ .+ OWNER TO [^;]+;\r?$/ { next }
+    /^COPY .+ FROM stdin;\r?$/ { copy = 1 }
+    { print }
+  '
+}
+
 restore() {
   # work is global: the EXIT trap that removes it runs after this function has returned.
-  local replace=0 name file expected actual others objects
+  local replace=0 name file expected actual others objects lock
   if [ "${1:-}" = "--replace" ]; then
     replace=1
     shift
@@ -144,25 +166,32 @@ restore() {
       "backup's (in one transaction: on any error nothing changes)"
   fi
 
+  # A backup is only as trustworthy as whoever chose its key, so its SQL runs with the same two
+  # locks as a restore from the browser: as finpanel's own role, which is no superuser (no
+  # `COPY … TO PROGRAM`, no other database), and in a restricted psql, where any backslash
+  # command in the stream (`\!`, a shell in this container) stops the load. The key is this
+  # run's own, so the dump can't know it.
+  lock=$(openssl rand -hex 32)
   # One transaction, opened and committed here: the old contents go only if the whole backup
   # goes in. (psql --single-transaction would commit at the end of its input even when the
   # decryption feeding it had failed.) If openssl fails, no COMMIT is sent and the transaction,
   # --replace's DROP SCHEMA included, rolls back when psql disconnects.
   if ! {
-    printf 'BEGIN;\n'
+    printf '\\restrict %s\nBEGIN;\n' "$lock"
     if [ "$replace" = 1 ]; then
       printf '%s\n' "SET client_min_messages = warning;" "DROP SCHEMA public CASCADE;" \
         "CREATE SCHEMA public AUTHORIZATION pg_database_owner;" \
         "GRANT USAGE ON SCHEMA public TO PUBLIC;"
     fi
+    # pipefail: a failed decryption fails this pipeline, and no COMMIT follows.
     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-      -pass env:FINPANEL_BACKUP_PASS -in "$work/backup.enc" || exit 1
+      -pass env:FINPANEL_BACKUP_PASS -in "$work/backup.enc" | filter_dump || exit 1
     printf '\nCOMMIT;\n'
   } | psql -X -q -v ON_ERROR_STOP=1 -f - >/dev/null 2>"$work/psql.err"; then
     cat -- "$work/psql.err" >&2
-    # The dump assigns its tables to the database user it was taken with.
+    # The dump grants something to a database user this server lacks.
     if grep -q 'role ".*" does not exist' "$work/psql.err"; then
-      die "nothing was restored: the backup belongs to another database user. Set" \
+      die "nothing was restored: the backup names a database user this server lacks. Set" \
         "POSTGRES_USER in .env to the one in use where the backup was made"
     fi
     die "nothing was restored: the backup could not be decrypted or applied"
