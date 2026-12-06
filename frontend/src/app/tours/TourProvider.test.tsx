@@ -102,6 +102,11 @@ beforeAll(() => {
           intro: { title: "K intro", body: "K body" },
           kone: { title: "K one", body: "K one body" },
         },
+        admin: {
+          name: "Routed tour",
+          intro: { title: "R intro", body: "R body" },
+          ra: { title: "RA", body: "RA body" },
+        },
         investments: {
           name: "Empty tour",
           intro: { title: "E intro", body: "E body" },
@@ -208,6 +213,16 @@ beforeEach(() => {
     opening: true,
     matches: (p) => p === "/e",
     steps: [intro, { id: "x", target: "t.absent", kind: "look" }],
+  });
+  registerTour({
+    id: "admin",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/r",
+    steps: [
+      intro,
+      { id: "ra", target: "t.ra-absent", kind: "look", route: "/r" },
+    ],
   });
   registerTour({
     id: "utilities",
@@ -372,6 +387,12 @@ function makeRouter(path: string) {
         </div>
       )),
       page("/p", DrawerPage),
+      page("/r", () => (
+        <div>
+          <ShowMeAround />
+          <p>Routed page</p>
+        </div>
+      )),
       page("/g", () => <div data-tour="t.g">G</div>),
       page("/h", () => (
         <div>
@@ -798,6 +819,28 @@ describe("TourProvider", () => {
     );
     await nav(router, "/c");
     await new Promise((r) => setTimeout(r, 300));
+    expect(puts).toEqual([]);
+    expect(overlay()).toBeNull();
+  });
+
+  it("while nothing is drawn yet, leaving a tour whose steps carry routes is a silent reset: no mark, no card", async () => {
+    const { router, puts } = setup("/r");
+    await screen.findByText("Routed page");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Show me around" }),
+      ).toBeNull(),
+    );
+    // Any frame showing its card would be caught here.
+    let flashed = false;
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('[aria-label="Routed tour"]')) flashed = true;
+    });
+    seen.observe(document.body, { subtree: true, childList: true });
+    await nav(router, "/c");
+    await new Promise((r) => setTimeout(r, 300));
+    seen.disconnect();
+    expect(flashed).toBe(false);
     expect(puts).toEqual([]);
     expect(overlay()).toBeNull();
   });

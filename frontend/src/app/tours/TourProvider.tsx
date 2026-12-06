@@ -219,8 +219,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
-  /** True while a tour runs with nothing drawn yet (its opening card has nothing to count). */
+  /** As of the last commit: a tour runs with nothing drawn yet (its opening card has nothing
+   *  to count). Written by an effect declared after the router's, so on a route change the
+   *  router reads what was on screen before it. */
   const nothingDrawn = useRef(false);
+  /** The page the tour began on: the opening card counts the steps absent there. */
+  const startPath = useRef("");
 
   // ---- The API ------------------------------------------------------------------------
 
@@ -228,6 +232,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (isRunning(stateRef.current)) return;
     const d = TOURS.get(id);
     if (!d) return;
+    startPath.current = pathRef.current;
     savedFocus.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -418,14 +423,22 @@ export function TourProvider({ children }: { children: ReactNode }) {
       const s = stepAt(running, i);
       return (
         !!s.target &&
-        (!s.route || trim(s.route) === pathname) &&
+        (!s.route || trim(s.route) === startPath.current) &&
         !findTarget(s.target)
       );
     });
-  }, [running, pathname, domTick]);
+  }, [running, domTick]);
   const openingCount = running ? visible(running).length - absent.length : 0;
   const emptyOpening = opening && openingCount === 0;
-  nothingDrawn.current = emptyOpening;
+  useEffect(() => {
+    nothingDrawn.current = emptyOpening;
+  }, [emptyOpening]);
+  /** The address moved and not by the tour's doing: nothing is drawn on the new page, not
+   *  even for the frame before the router effect ends or resets the tour. */
+  const strayed =
+    !!running &&
+    pathname !== lastPath.current &&
+    navigatingTo.current !== pathname;
   // Nothing to show yet: wait for the page, then give up without opening (or marking).
   useEffect(() => {
     if (!emptyOpening) return;
@@ -774,7 +787,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   // ---- Rendering ------------------------------------------------------------------------
 
   let overlay: ReactNode = null;
-  if (running && !emptyOpening) {
+  if (running && !emptyOpening && !strayed) {
     const tour: TourId = running.tour;
     const textOf = (s: TourStep, part: "title" | "body" | "action") =>
       t(`tours.${tour}.${s.id}.${part}`);
