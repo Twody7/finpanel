@@ -22,7 +22,6 @@ from finpanel.core.errors import Conflict, Forbidden
 from finpanel.core.master_key import MasterKey
 from finpanel.core.registry import child_dependents
 from finpanel.core.security import client_ip
-from finpanel.modules.auth import service as auth_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.schemas import LoginResponse
 from finpanel.modules.backup import slot as restore_slot
@@ -130,19 +129,19 @@ def _master_key(request: Request) -> MasterKey:
 
 
 # A generated key is shown only during the wizard: not after setup is finished, and not more
-# than this long after the household's first login was created. Past that, the owner reads it
-# on the server. The window runs from that one moment, never from whoever asks: a person added
-# later doesn't open it again.
+# than this long after the household was bootstrapped (`service.key_window_opened_at`). Past
+# that, the owner reads it on the server. The window runs from that one moment, never from
+# whoever asks or whoever is left: adding or removing people doesn't open it again.
 REVEAL_WINDOW = timedelta(hours=24)
 
 
-def _reveal_expired(h: Household, opened: datetime | None) -> bool:
-    return h.setup_completed or opened is None or opened < datetime.now(UTC) - REVEAL_WINDOW
+def _reveal_expired(h: Household, opened: datetime) -> bool:
+    return h.setup_completed or opened < datetime.now(UTC) - REVEAL_WINDOW
 
 
 async def _encryption_key_out(db: AsyncSession, mk: MasterKey, h: Household) -> EncryptionKeyOut:
     acknowledged = h.master_key_acknowledged_at is not None
-    opened = await auth_service.first_login_created_at(db, h.id)
+    opened = await service.key_window_opened_at(db, h)
     expired = mk.source == "generated" and not acknowledged and _reveal_expired(h, opened)
     # Only a key finpanel generated is ever sent to the browser, only until the owner has
     # confirmed saving a copy, and only inside the reveal window. Keys the operator provided

@@ -3,10 +3,11 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import exists, select, text
+from sqlalchemy import exists, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.audit import AuditLog
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
 from finpanel.core.errors import Conflict, NotFound
@@ -264,6 +265,24 @@ async def has_users(session: AsyncSession) -> bool:
     return bool((await session.execute(select(exists().where(User.id.is_not(None))))).scalar())
 
 
+BOOTSTRAPPED = "household.bootstrapped"
+
+
+async def key_window_opened_at(session: AsyncSession, household: Household) -> datetime:
+    """When the setup wizard's master-key window opened: the household's latest bootstrap,
+    as its audit row records it (append-only, so removing or adding people never moves it;
+    a reset-account and a new bootstrap open it afresh). A household with none on record
+    counts from its own creation."""
+    found: datetime | None = (
+        await session.execute(
+            select(func.max(AuditLog.created_at)).where(
+                AuditLog.action == BOOTSTRAPPED, AuditLog.target_id == str(household.id)
+            )
+        )
+    ).scalar_one()
+    return found or household.created_at
+
+
 async def bootstrap(
     session: AsyncSession,
     *,
@@ -294,7 +313,7 @@ async def bootstrap(
             user = await create_user(session, household.id, username, password)
             await audit(
                 session,
-                "household.bootstrapped",
+                BOOTSTRAPPED,
                 actor_user_id=user.id,
                 target_type="household",
                 target_id=str(household.id),

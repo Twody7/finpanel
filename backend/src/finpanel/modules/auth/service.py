@@ -133,17 +133,6 @@ async def get_user_by_username(session: AsyncSession, username: str) -> User | N
     ).scalar_one_or_none()
 
 
-async def first_login_created_at(session: AsyncSession, household_id: uuid.UUID) -> datetime | None:
-    """When the household's earliest login still there was created: the setup wizard's key
-    reveal window runs from it (a reset-account and a new bootstrap start it afresh)."""
-    found: datetime | None = (
-        await session.execute(
-            select(func.min(User.created_at)).where(User.household_id == household_id)
-        )
-    ).scalar_one()
-    return found
-
-
 async def create_user(
     session: AsyncSession, household_id: uuid.UUID, username: str, password: str
 ) -> User:
