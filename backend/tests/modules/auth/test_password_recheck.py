@@ -179,6 +179,8 @@ async def _waiting_on_locks(app: FastAPI, n: int) -> None:
             ).scalar_one()
             if waiting >= n:
                 return
+            # pg_stat_activity is a snapshot held for the transaction: end it to see anew.
+            await s.rollback()
             await asyncio.sleep(0.01)
     raise AssertionError(f"expected {n} requests waiting on the person's row lock")
 
