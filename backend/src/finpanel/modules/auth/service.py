@@ -27,7 +27,12 @@ _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
 _DUMMY_HASH = _ph.hash(secrets.token_urlsafe(16))
 MAX_FAILURES = 5
 LOCK_BASE = timedelta(minutes=15)
-LOCK_CAP = timedelta(hours=24)
+# The longest lock: a stranger who knows a username can keep it locked, so it stays short
+# (15, 30, then 60 minutes), and `python -m finpanel.cli unlock <username>` lifts it.
+LOCK_CAP = timedelta(hours=1)
+# The count only sets the lock's length, which stops growing well before this: it is never
+# stored higher, so no count can overflow the length's arithmetic.
+MAX_COUNTED = 100
 PRE_AUTH_TTL = timedelta(minutes=5)
 # A first sign-in (new password and 2FA both) must be finished within this many days of the
 # person being added or reset; `sign_in_deadline` holds the moment.
@@ -216,20 +221,47 @@ async def create_pre_auth(session: AsyncSession, user: User) -> TotpRequired:
     return TotpRequired(pre_auth_token=token)
 
 
-async def consume_pre_auth(session: AsyncSession, token: str) -> User | None:
+async def consume_pre_auth(session: AsyncSession, token: str) -> uuid.UUID | None:
+    """Spends the window and commits at once: two requests with one token can't both take it,
+    and nothing that fails after (a wrong code, an error, a rollback) brings it back. Returns
+    its person's id, or None when the token is unknown, already used or out of time."""
     row = (
-        await session.execute(select(PreAuth).where(PreAuth.token_hash == _hash_token(token)))
+        await session.execute(
+            delete(PreAuth)
+            .where(PreAuth.token_hash == _hash_token(token))
+            .returning(PreAuth.user_id, PreAuth.expires_at)
+        )
+    ).one_or_none()
+    await session.commit()
+    if row is None or row.expires_at < _now():
+        return None
+    return cast(uuid.UUID, row.user_id)
+
+
+async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """The person's row, read again and locked for the rest of the transaction: parallel
+    attempts then take turns, so each one counts and a recovery code is spent once."""
+    return (
+        await session.execute(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
-    if row is None:
-        return None
-    await session.delete(row)
-    if row.expires_at < _now():
-        return None
-    return await session.get(User, row.user_id)
+
+
+def lock_length(count: int) -> timedelta:
+    """15 minutes at MAX_FAILURES, doubling with each failure after, never past LOCK_CAP. The
+    exponent is bounded before multiplying, so no count overflows it."""
+    exp = min(max(count - MAX_FAILURES, 0), 8)
+    lock: timedelta = LOCK_BASE * (2**exp)
+    return min(lock, LOCK_CAP)
 
 
 async def _register_failure(session: AsyncSession, user: User, ip: str | None) -> None:
-    user.failed_login_count += 1
+    """A wrong password or code. `user` must be locked (`lock_user`)."""
+    user.failed_login_count = min(user.failed_login_count + 1, MAX_COUNTED)
     await audit(
         session,
         "login.failure",
@@ -240,9 +272,7 @@ async def _register_failure(session: AsyncSession, user: User, ip: str | None) -
         ip=ip,
     )
     if user.failed_login_count >= MAX_FAILURES:
-        exp = user.failed_login_count - MAX_FAILURES
-        lock = min(LOCK_BASE * (2**exp), LOCK_CAP)
-        user.locked_until = _now() + lock
+        user.locked_until = _now() + lock_length(user.failed_login_count)
         await audit(
             session,
             "login.locked",
@@ -255,11 +285,10 @@ async def _register_failure(session: AsyncSession, user: User, ip: str | None) -
 
 
 async def _register_blocked(session: AsyncSession, user: User, ip: str | None) -> None:
-    """An attempt while the lock holds. Count it (so the next lock, once this one expires,
-    escalates further) but never extend or recompute locked_until here: doing so on every
-    attempt would let an attacker keep the real user locked out indefinitely."""
+    """An attempt while the lock holds: audited, but neither counted nor extending the lock.
+    Counting it let a stranger escalate the next lock (and once overflow it) by sending
+    attempts nobody checks; extending it would keep the real person out for good."""
     assert user.locked_until is not None
-    user.failed_login_count += 1
     await audit(
         session,
         "login.blocked",
@@ -301,7 +330,16 @@ async def authenticate(
         return LoginFailed()
     # Verify unconditionally (even while locked) so a locked account fails in the same
     # time as a wrong password: the lock state itself must not leak through timing.
-    ok = await averify_password(user.password_hash, password)
+    verified_hash = user.password_hash
+    ok = await averify_password(verified_hash, password)
+    # Decided on the row locked only now (not across the slow hash): parallel attempts each
+    # count from the one before, so a burst of guesses reaches the lock like a sequence does.
+    locked_row = await lock_user(session, user.id)
+    if locked_row is None:
+        return LoginFailed()
+    user = locked_row
+    if user.password_hash != verified_hash:  # changed meanwhile: check the new one
+        ok = await averify_password(user.password_hash, password)
     if _locked(user):
         # Same answer as a wrong password: saying "locked" here would tell anyone who
         # guessed five times that the username exists.
@@ -477,7 +515,10 @@ async def complete_totp_login(
     settings: Settings,
     keys: DataKeyProvider,
 ) -> TotpOutcome:
-    user = await consume_pre_auth(session, pre_auth_token)
+    user_id = await consume_pre_auth(session, pre_auth_token)
+    # Locked until this request commits: a second code step of the same person waits, then
+    # sees the counter and recovery codes this one left.
+    user = await lock_user(session, user_id) if user_id is not None else None
     if user is None or not user.totp_enabled:
         return PreAuthExpired()
     if _locked(user):
