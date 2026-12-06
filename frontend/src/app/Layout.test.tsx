@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -16,6 +17,7 @@ import {
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
 import { Layout } from "./Layout";
+import { TourContext, type TourApi } from "./tours/TourContext";
 
 test("the section link is current on one of its pages", async () => {
   const rootRoute = createRootRoute({
@@ -589,5 +591,161 @@ describe("Trackers in the menu", () => {
     const footer = admin.closest(".shrink-0:not(a)")!;
     expect(footer.parentElement).toBe(column.parentElement);
     expect(footer.previousElementSibling).toBe(column);
+  });
+});
+
+describe("guided tours in the layout", () => {
+  const phone = () =>
+    ({
+      matches: false,
+      media: "",
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+
+  function api(over: Partial<TourApi> = {}): TourApi {
+    return {
+      running: null,
+      start: vi.fn(),
+      holdsRail: false,
+      drawerSlot: vi.fn(),
+      registerDrawer: vi.fn(),
+      ...over,
+    };
+  }
+
+  function showWith(value: TourApi) {
+    const rootRoute = createRootRoute({
+      component: () => (
+        <TestProviders>
+          <TourContext.Provider value={value}>
+            <Layout>
+              <p>content</p>
+            </Layout>
+          </TourContext.Provider>
+        </TestProviders>
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    return render(<RouterProvider router={router} />);
+  }
+
+  const nav = () => document.getElementById("main-nav") as HTMLElement;
+
+  test("the rail stays expanded while the tour holds it, and folds when it lets go", async () => {
+    const view = showWith(api({ holdsRail: true }));
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(nav()).toHaveClass("w-sidebar");
+    view.unmount();
+    showWith(api({ holdsRail: false }));
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(nav()).toHaveClass("w-rail");
+  });
+
+  test("the account menu's Welcome tour closes it and starts the welcome as a replay", async () => {
+    const value = api();
+    showWith(value);
+    const user = userEvent.setup();
+    const account = await screen.findByRole("button", { name: /^account/i });
+    await user.click(account);
+    await user.click(screen.getByRole("button", { name: "Welcome tour" }));
+    expect(value.start).toHaveBeenCalledWith("welcome", { replay: true });
+    expect(account).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("on a phone the drawer's footer has Welcome tour, which closes the drawer first", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = phone;
+    try {
+      const value = api();
+      showWith(value);
+      const user = userEvent.setup();
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      await user.click(menu);
+      await user.click(screen.getByRole("button", { name: "Welcome tour" }));
+      expect(value.start).toHaveBeenCalledWith("welcome", { replay: true });
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
+  });
+
+  test("every nav entry carries its welcome hook, once", async () => {
+    showWith(api());
+    await screen.findByRole("link", { name: "Dashboard" });
+    const hooks = [...document.querySelectorAll("[data-tour]")].map((el) =>
+      el.getAttribute("data-tour"),
+    );
+    expect(hooks).toEqual(
+      expect.arrayContaining([
+        "welcome.home",
+        "welcome.expenses",
+        "welcome.plan",
+        "welcome.investments",
+        "welcome.networth",
+        "welcome.utilities",
+        "welcome.notifications",
+        "welcome.admin",
+      ]),
+    );
+    expect(new Set(hooks).size).toBe(hooks.length);
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute(
+      "data-tour",
+      "welcome.admin",
+    );
+  });
+
+  test("on a phone the menu button, bell and drawer entries carry the hooks, once each", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = phone;
+    try {
+      showWith(api());
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      expect(menu).toHaveAttribute("data-tour", "welcome.menu");
+      const hooks = [...document.querySelectorAll("[data-tour]")].map((el) =>
+        el.getAttribute("data-tour"),
+      );
+      expect(hooks).toContain("welcome.notifications");
+      expect(hooks).toContain("welcome.home");
+      expect(new Set(hooks).size).toBe(hooks.length);
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
+  });
+
+  test("the drawer slot exists only while a tour runs", async () => {
+    const view = showWith(api({ running: "welcome" }));
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(nav().querySelector("[data-tour-slot]")).not.toBeNull();
+    view.unmount();
+    showWith(api());
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(nav().querySelector("[data-tour-slot]")).toBeNull();
+  });
+
+  test("Layout hands the engine a way to open and close the phone drawer", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = phone;
+    try {
+      const value = api();
+      showWith(value);
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      const [open, close] = (
+        value.registerDrawer as ReturnType<typeof vi.fn>
+      ).mock.calls.at(-1)!;
+      act(() => open());
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+      act(() => close());
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
   });
 });
