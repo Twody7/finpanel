@@ -59,8 +59,8 @@ gen-client:
 	$(FRONTEND) exec openapi-typescript openapi.json -o src/shared/api/schema.d.ts
 	$(FRONTEND) exec prettier --write src/shared/api/schema.d.ts
 
-# docs/guides/enable-banking.md, docs/legal/*.md and frontend/public/legal/* from the app's own
-# copy (frontend/src/docsgen/render.ts). Commit what it changes: CI's contract job fails on a
-# stale file, as it does for gen-client.
+# docs/guides/enable-banking.md, docs/guides/google-drive.md, docs/legal/*.md and
+# frontend/public/legal/* from the app's own copy (frontend/src/docsgen/render.ts). Commit what
+# it changes: CI's contract job fails on a stale file, as it does for gen-client.
 gen-docs:
 	pnpm --dir frontend gen:docs

@@ -1006,7 +1006,7 @@
       "onGithub": "Read this guide on GitHub",
       "finished": {
         "title": "Enable Banking is set up",
-        "body": "finpanel now updates your accounts on its own. Connect more banks from the Accounts tab at any time.",
+        "body": "finpanel now updates your accounts on its own, every hour. Connect more banks from Admin → Accounts at any time.",
         "addressChange": "If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose \"{{edit}}\".",
         "close": "Close guide"
       },
@@ -1105,12 +1105,12 @@
         },
         "connect": {
           "title": "Connect your banks in finpanel",
-          "do1": "On the Accounts tab, click \"Connect a bank\" and choose the same bank.",
-          "do1sandbox": "On the Accounts tab, click \"Connect a bank\" and choose one of the test banks.",
+          "do1": "In Admin → Accounts, click \"Connect a bank\" and choose the same bank.",
+          "do1sandbox": "In Admin → Accounts, click \"Connect a bank\" and choose one of the test banks.",
           "do2": "You sign in at your bank once more. This time finpanel gets read access.",
           "do2sandbox": "You sign in at the test bank and approve. That gives finpanel read access.",
           "goToAccounts": "Go to Accounts",
-          "done": "Your bank's accounts appear on the Accounts tab."
+          "done": "Your bank's accounts appear in Admin → Accounts."
         }
       },
       "troubleshoot": {

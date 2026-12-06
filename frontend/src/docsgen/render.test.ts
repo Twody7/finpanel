@@ -216,6 +216,25 @@ describe("the Enable Banking guide", () => {
     for (const s of STEPS)
       expect(guide).toContain(at(`settings.ebGuide.steps.${s.id}.title`));
   });
+
+  // Docked beside the card, the app needs no "where"; read on GitHub, the guide does.
+  test("says where finpanel's own button and box are, in both walkthroughs", () => {
+    for (const env of ["sandbox", "production"] as const) {
+      const text = section(env);
+      expect(text).toContain(
+        '1. In finpanel (Admin → Integrations → Enable Banking), click **"Generate key pair"**.',
+      );
+      expect(text).toContain(
+        '2. In finpanel (Admin → Integrations → Enable Banking), paste it into **"Application ID"**',
+      );
+    }
+  });
+
+  test("ends by pointing to the first month's set-up", () => {
+    expect(guide).toContain(
+      "Next: [Your first month](install.md#your-first-month)",
+    );
+  });
 });
 
 describe("the legal pages", () => {
@@ -300,6 +319,12 @@ describe("the Google Drive guide", () => {
     expect(drive).toContain(`# ${g("title")}\n\n${g("intro")}\n\n`);
     expect(drive).toContain(
       "finpanel shows this same guide under Admin → Integrations, beside the Google Drive card.",
+    );
+  });
+
+  test("says where the Google Drive card is before finpanel's own steps", () => {
+    expect(stepText(7)).toContain(
+      "In finpanel, open Admin → Integrations: the Google Drive card is there.",
     );
   });
 
