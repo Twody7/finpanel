@@ -24,6 +24,7 @@ import { categoryTracker, NO_FACTS, trackerFacts } from "./trackerRows";
 import { rawText } from "./rawText";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { WebSearchControl } from "./WebSearchControl";
+import { webSearchable } from "./webSearch";
 
 type Props = {
   /** Called for a click on the row's own surface (no control): puts keyboard focus on the row. */
@@ -300,7 +301,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             data-row-control
             className="cursor-default px-0.5 align-middle"
           >
-            {r.search_text && (
+            {webSearchable(r) && (
               <span className="flex">
                 <WebSearchControl
                   row={r}

@@ -36,3 +36,10 @@ export function useWebSearch(): {
     inApp: !!brave?.is_set,
   };
 }
+
+/** Whether a row has anything to look up on the web: a bank's text, never an entry a person
+ *  typed by hand (they wrote it, so there is nothing to decode). */
+export const webSearchable = (row: {
+  source: string;
+  search_text?: string | null;
+}) => row.source !== "manual" && !!row.search_text;
