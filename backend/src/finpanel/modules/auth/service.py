@@ -412,6 +412,39 @@ async def revoke_all_other_sessions(
             s.revoked_at = _now()
 
 
+async def _end_code_steps(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Every 2FA step still open for the person: each was opened with a password, or for a
+    2FA, that no longer stands."""
+    await session.execute(delete(PreAuth).where(PreAuth.user_id == user_id))
+
+
+async def recheck_password(
+    session: AsyncSession, user: User, password: str, ip: str | None = None
+) -> bool:
+    """A signed-in person's password, asked again before a change that needs it (their
+    password, 2FA set up again, the household's people). A wrong one counts toward the sign-in
+    lock like a failed sign-in, so a session alone never buys unlimited guesses; it is
+    committed at once, since the refusal that follows rolls the request back. While the lock
+    holds even the right password is refused (423). The session itself carries on."""
+    # Imported here: auth.errors imports core.deps, which imports this module.
+    from finpanel.modules.auth.errors import AccountLockedError
+
+    row = await lock_user(session, user.id)
+    if row is None:
+        return False
+    if _locked(row):
+        assert row.locked_until is not None
+        raise AccountLockedError(row.locked_until)
+    if await averify_password(row.password_hash, password):
+        return True
+    await _register_failure(session, row, ip)
+    await session.commit()
+    if _locked(row):
+        assert row.locked_until is not None
+        raise AccountLockedError(row.locked_until)
+    return False
+
+
 _TOTP_AAD = b"finpanel:totp"
 # A 2FA set up again but not yet confirmed lives in its own column, under its own AAD, so its
 # ciphertext can never stand in for the confirmed one.
@@ -423,15 +456,19 @@ def _aad(prefix: bytes, user: User) -> bytes:
 
 
 async def start_totp_enrolment(
-    session: AsyncSession, user: User, keys: DataKeyProvider, password: str | None
+    session: AsyncSession,
+    user: User,
+    keys: DataKeyProvider,
+    password: str | None,
+    ip: str | None = None,
 ) -> str:
     """A fresh secret, kept pending until a code from it is confirmed: a 2FA already on keeps
-    working meanwhile. Setting it up again asks for the password; a wrong one is refused but
-    not counted towards the lock (the session already proved who this is)."""
+    working meanwhile. Setting it up again asks for the password; a wrong one is refused and
+    counted towards the lock (`recheck_password`)."""
     if user.totp_enabled:
         if not password:
             raise Forbidden("Enter your password to set up 2FA again.")
-        if not await averify_password(user.password_hash, password):
+        if not await recheck_password(session, user, password, ip):
             raise Forbidden("That password wasn't accepted.")
     secret = totp_mod.generate_secret()
     dk = await keys.get(session)
@@ -451,10 +488,15 @@ async def _totp_secret(session: AsyncSession, user: User, keys: DataKeyProvider)
 
 
 async def confirm_totp(
-    session: AsyncSession, user: User, code: str, keys: DataKeyProvider
+    session: AsyncSession,
+    user: User,
+    code: str,
+    keys: DataKeyProvider,
+    keep_session_id: uuid.UUID,
 ) -> list[str] | None:
     """Checks `code` against the pending secret; on success it becomes the 2FA, with new
-    recovery codes. None when nothing is pending or the code is wrong."""
+    recovery codes. None when nothing is pending or the code is wrong. Replacing a 2FA (a
+    phone lost, say) signs out every other session and ends every open code step."""
     if user.totp_pending_secret_encrypted is None:
         return None
     dk = await keys.get(session)
@@ -477,6 +519,9 @@ async def confirm_totp(
     user.recovery_codes_hash = await run_in_threadpool(
         lambda: [totp_mod.hash_code(c) for c in codes]
     )
+    if replaced:
+        await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
+        await _end_code_steps(session, user.id)
     await audit(
         session,
         "totp.replaced" if replaced else "totp.enabled",
@@ -563,9 +608,16 @@ async def complete_totp_login(
 
 
 async def change_password(
-    session: AsyncSession, user: User, current: str, new: str, keep_session_id: uuid.UUID
+    session: AsyncSession,
+    user: User,
+    current: str,
+    new: str,
+    keep_session_id: uuid.UUID,
+    ip: str | None = None,
 ) -> bool:
-    if not await averify_password(user.password_hash, current):
+    """False for a wrong current password (counted, `recheck_password`). A change signs out
+    every other session and ends every open code step."""
+    if not await recheck_password(session, user, current, ip):
         return False
     if new == current:
         raise BadRequest(
@@ -576,6 +628,7 @@ async def change_password(
     user.password_hash = await ahash_password(new)
     user.must_change_password = False
     await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
+    await _end_code_steps(session, user.id)
     await audit(
         session,
         "password.changed",

@@ -209,9 +209,11 @@ async def test_a_username_breaking_the_rules_is_refused(
     assert (await _add(client, csrf, username)).status_code == 422
 
 
-async def test_a_wrong_password_is_refused_and_never_counts_toward_the_lock(
+async def test_a_wrong_password_is_refused_and_counts_toward_the_lock(
     app: FastAPI, client: httpx.AsyncClient, csrf: dict[str, str], user: User, household: Household
 ) -> None:
+    """A session alone mustn't buy unlimited guesses at the password: each wrong one counts
+    toward the same lock as signing in."""
     sam = await _sam(app, household)
     for r in (
         await _add(client, csrf, "alex", "Wrong-passw0rd"),
@@ -221,10 +223,10 @@ async def test_a_wrong_password_is_refused_and_never_counts_toward_the_lock(
         assert r.status_code == 403, r.text
         assert r.json()["detail"] == "Wrong password"
     me = await _row(app, user.id)
-    assert me.failed_login_count == 0 and me.locked_until is None
+    assert me.failed_login_count == 3 and me.locked_until is None
     assert await _user_count(app) == 2
     assert (await _row(app, sam.id)).totp_enabled is True
-    assert await _audits(app, "login.failure") == []
+    assert len(await _audits(app, "login.failure")) == 3
 
 
 async def test_resetting_someone_signs_them_out_and_starts_their_first_sign_in_again(

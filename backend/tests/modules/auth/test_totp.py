@@ -185,7 +185,8 @@ async def test_enrolling_again_needs_the_password(
         assert r.status_code == 403, (body, r.text)
     async with app.state.session_factory() as s:
         row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
-        assert row.failed_login_count == 0 and row.locked_until is None
+        # Only the wrong password counts toward the lock; a missing one asks nothing.
+        assert row.failed_login_count == 1 and row.locked_until is None
         assert row.totp_pending_secret_encrypted is None
     assert (await _fresh_sign_in(app, user, TOTP_SECRET)).status_code == 200
 

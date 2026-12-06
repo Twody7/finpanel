@@ -4,6 +4,18 @@ Lost your phone? On the sign-in page, enter one of your recovery codes instead o
 
 Each person in your household signs in with their own login. There is no "create account" on the sign-in page: anyone who could reach it could otherwise claim your data. People are added in Admin → General, by someone already signed in.
 
+## Locked out after too many attempts
+
+Five wrong passwords or codes in a row lock that login for 15 minutes. Each wrong attempt after the lock ends locks it again, for 30 minutes, then for an hour at most. The sign-in page then says "Too many failed attempts". Wrong passwords typed when finpanel asks for yours again count too: changing your password, setting up 2FA again, and adding, resetting or removing someone in the Household card. Waiting is enough. If someone else keeps locking it, for example by trying your username, lift the lock from the `finpanel` folder:
+
+```bash
+docker compose exec api python -m finpanel.cli unlock <username>
+```
+
+It changes nothing else: the password, 2FA and sessions stay as they were. The unlock is recorded in the audit log.
+
+## Start over
+
 If you lost your phone but another person in the household can still sign in, ask them to use **Reset sign-in** on your line in the Household card (Admin → General). It is gentler: it gives you a new temporary password and keeps everyone else. Use the command below when nobody can sign in.
 
 To replace every login without losing anything else, run this from the `finpanel` folder:
