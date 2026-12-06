@@ -48,8 +48,13 @@ restore:
 test-backup:
 	./scripts/tests/backup-roundtrip.sh
 
+# A new data key and every secret sealed again under it (docs/guides/backups.md, "Changing
+# the key"). Never takes a key on the command line: a key you set comes on stdin
+# (`make rotate-master-key < new.key`, or typed twice); a generated one is replaced for you.
 rotate-master-key:
-	$(BACKEND) python -m finpanel.core.rotate_key --old "$(OLD)" --new "$(NEW)"
+	docker compose stop api worker
+	docker compose run --rm $(if $(shell [ -t 0 ] || echo pipe),-T) api python -m finpanel.rotate_key
+	@echo "Then start finpanel again: docker compose up -d"
 
 check-secrets:
 	gitleaks detect --source . --no-banner

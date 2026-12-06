@@ -140,6 +140,7 @@ finpanel's web port listens on `127.0.0.1` (this computer) only, so the intended
 
 - `FINPANEL_HTTP_PORT` changes the port (default `8080`) if another program already uses it. Use the same port in `FINPANEL_PUBLIC_URL` while you open finpanel at `http://localhost`, and in your proxy's settings once you have one.
 - `FINPANEL_HTTP_BIND=0.0.0.0` makes the port listen on every network. Set it only when your HTTPS proxy runs on another machine, and never expose plain HTTP beyond that proxy.
+- `FINPANEL_ALLOWED_HOSTS` lists other names finpanel answers at, separated by commas. finpanel answers only at the address in `FINPANEL_PUBLIC_URL`, at IP addresses and at local names such as `localhost`; any other name gets the error 421. See [Trust your proxy](https.md#trust-your-proxy).
 
 ## Stop, start and update
 

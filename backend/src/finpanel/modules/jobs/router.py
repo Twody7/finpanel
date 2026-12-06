@@ -83,6 +83,6 @@ async def runs(
 async def run_now(
     name: str, _: User = Depends(current_user), db: AsyncSession = Depends(get_session)
 ) -> JobRunOut:
-    run = await service.enqueue(db, name)
+    run = await service.enqueue_once(db, name)
     await db.commit()
     return _run(run)

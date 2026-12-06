@@ -5,6 +5,7 @@ import base64
 import logging
 import secrets
 import stat
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -168,6 +169,29 @@ async def test_a_backup_comes_back_whole_in_place_of_the_live_database(
     left = await _databases(url)
     assert len(left) == 1 and "_old_" in left[0]
     assert await _roles(url) == []
+
+
+async def test_the_restored_audit_line_names_who_restored_and_from_where(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    # S3-9: backup.restore_started is written to the database the restore swaps away, so the
+    # live audit log must say who restored, and from which address, on its own line.
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    who = uuid.uuid4()
+    await _restore(
+        url, files, pg_tools, tmp_path / "data", by=restore.Actor(who, "dave", "203.0.113.9")
+    )
+    engine = make_engine(url)
+    async with make_session_factory(engine)() as s:
+        row = (
+            await s.execute(
+                select(AuditLog.actor_user_id, AuditLog.ip, AuditLog.metadata_).where(
+                    AuditLog.action == "backup.restored"
+                )
+            )
+        ).one()
+    await engine.dispose()
+    assert row[0] == who and str(row[1]) == "203.0.113.9" and row[2]["by"] == "dave"
 
 
 async def test_a_generated_key_is_replaced_by_the_backups(

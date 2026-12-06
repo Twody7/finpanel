@@ -47,7 +47,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.errors import AppError, Conflict, NotFound
 from finpanel.core.registry import TrackerFacts, tracker_facts
 from finpanel.modules.banking.models import Account, BankTransaction, is_wallet
 
@@ -771,6 +771,12 @@ class PendingTransaction(Conflict):
         super().__init__("Pending entries can be sorted once they are booked")
 
 
+class MonthOutOfReach(AppError):  # noqa: N818 - named like PendingTransaction
+    """An undo's month the entry could never have been set to count in (422)."""
+
+    status, type, title = 422, "unprocessable", "Unprocessable"
+
+
 @dataclass(frozen=True)
 class Snapshot:
     id: uuid.UUID
@@ -1086,6 +1092,7 @@ async def restore(
     rows, locked = await _lock(session, household_id, [s.id for s in snapshots])
     if any(t.status != "booked" for t in rows):
         raise PendingTransaction()
+    _check_restored_months(rows, snapshots, date.today())
     # A row paired since the snapshot (with a row this undo does not restore) must not leave
     # that row pointing at it.
     _release_peers(rows, locked, [])
@@ -1115,6 +1122,28 @@ async def restore(
             s.counts_in_source if month_rule_ok or s.counts_in_source is None else "manual"
         )
     await session.flush()
+
+
+def _check_restored_months(
+    rows: Sequence[BankTransaction], snapshots: Sequence[Snapshot], today: date
+) -> None:
+    """The client carries an undo back: a month it puts back must be one the entry could hold,
+    within MAX_MONTH_SHIFT of its booked month (where set_month and a rule's shift keep it),
+    and a person's own month never one still to come (set_month refuses those; a rule's next
+    month may be) unless it is no later than the entry's own booked month (an entry dated
+    ahead already counts there)."""
+    by_id = {t.id: t for t in rows}
+    this_month = today.replace(day=1)
+    for s in snapshots:
+        t = by_id.get(s.id)
+        if t is None or not t.date_known or s.counts_in_month is None:
+            continue
+        booked = t.effective_date.replace(day=1)
+        target = s.counts_in_month
+        if abs((target.year - booked.year) * 12 + target.month - booked.month) > MAX_MONTH_SHIFT:
+            raise MonthOutOfReach("Choose a month within a year of when it was booked")
+        if s.counts_in_source == "manual" and target > max(this_month, booked):
+            raise MonthOutOfReach("An entry can't count in a month that hasn't started")
 
 
 async def write_rule_states(

@@ -127,6 +127,13 @@ async def get_user_by_username(session: AsyncSession, username: str) -> User | N
     ).scalar_one_or_none()
 
 
+async def username_of(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """A person's username (a restore names who asked for it in the restored audit log)."""
+    return (
+        await session.execute(select(User.username).where(User.id == user_id))
+    ).scalar_one_or_none()
+
+
 async def create_user(
     session: AsyncSession, household_id: uuid.UUID, username: str, password: str
 ) -> User:

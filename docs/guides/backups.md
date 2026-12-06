@@ -167,6 +167,34 @@ finpanel encrypts every secret it stores (the bank private key, provider API key
 
 A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password derived from that key, plus the `.hmac` sidecar that restore verifies before any SQL reaches the database. The command-line backup and restore (`docker compose run … backup` and `restore`) use `FINPANEL_MASTER_KEY` from `.env` when it is set, else the generated key on the `key-data` volume. They don't read `FINPANEL_MASTER_KEY_FILE`: if you use that, also set the same key as `FINPANEL_MASTER_KEY`. A restore from the browser uses the key you paste.
 
+### Changing the key
+
+If you think someone saw your key, change it. finpanel then makes a new inner key, encrypts every stored secret again with it, and deletes what the old key could open, in one step: if anything fails before that step, nothing changes. In the `finpanel` folder, stop finpanel first:
+
+```bash
+docker compose stop api worker
+```
+
+- **finpanel generated your key** (you never set `FINPANEL_MASTER_KEY`): run
+
+  ```bash
+  docker compose run --rm api python -m finpanel.rotate_key
+  ```
+
+  It makes a new key in `/data/master.key` and keeps the old one beside it as `/data/master.key.before-rotate-<date>`. Start finpanel again with `docker compose up -d`, then save the new key where you keep the old one: `docker compose exec api cat /data/master.key` prints it.
+- **You set the key yourself**: run the same command, and type the new key twice when it asks (32 random bytes as base64). To make one, `docker compose run --rm -T api python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"` prints a new key; copy it into your password manager first. To pass it from a file instead, write the file so only you can read it, for example `(umask 077; docker compose run --rm -T api python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())" > new.key)`, then run `docker compose run --rm -T api python -m finpanel.rotate_key < new.key`. Put the new key in `.env` as `FINPANEL_MASTER_KEY` (or in the file `FINPANEL_MASTER_KEY_FILE` names), save a copy, delete `new.key`, then run `docker compose up -d`.
+
+With `make` installed, `make rotate-master-key` (or `make rotate-master-key < new.key`) stops finpanel and runs the same command.
+
+Once the change is done, finpanel can't read its stored secrets with the old key, so start it with the new one. The key never goes on a command line, so it doesn't show in your shell history or the computer's list of running processes. If the command stops after the database was told to save the change (a lost connection, Ctrl-C at the very end), it says so and keeps both keys: delete neither. A generated key sorts itself out at the next `docker compose up -d`, which keeps whichever key opens your data. A key you set: start with the new one, and if finpanel says the key doesn't match, with the old one.
+
+**Backups made before the change still need the old key.** Keep the old key as long as you keep those backups. Backups made after the change use the new key. To restore an older one:
+
+- **From the browser**, paste the old key ([The encryption key](#the-encryption-key)). If finpanel generated its key, it takes on the old key with the restore.
+- **On the command line**, the restore uses the key finpanel has now, so first set the old key as `FINPANEL_MASTER_KEY` in `.env`. Keep it set afterwards: finpanel then starts with the old key. To go back to a generated key instead, put the old key back in `/data/master.key` (the copy kept as `master.key.before-rotate-<date>` holds it: `docker compose run --rm api cp /data/master.key.before-rotate-<date> /data/master.key`), then remove `FINPANEL_MASTER_KEY` from `.env` before you start finpanel again.
+
+Either way, the restored finpanel uses the old key again, so change it once more afterwards.
+
 **Losing the key** keeps your transactions, categories and settings, but every stored secret (two-factor secrets, the bank private key, provider API keys, the Google Drive connection) becomes permanently unreadable, and existing backups can no longer be decrypted. Two-factor sign-in stops working too, recovery codes included: finpanel reads the two-factor secret before it checks a recovery code. To get back in, [start over with a new login](reset-login.md). Keep the key backed up somewhere other than the database backups themselves.
 
 ## Restore on a new machine

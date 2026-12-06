@@ -17,6 +17,7 @@ from finpanel.core import bootstrap_token, master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
+from finpanel.core.hosts import HostCheckMiddleware
 from finpanel.core.logging import RequestIdMiddleware, configure_logging
 from finpanel.core.models_registry import import_all_models
 from finpanel.core.registry import settings_registry
@@ -238,6 +239,12 @@ def create_app() -> FastAPI:
                 RateLimiter(settings.rate_limit_api_per_minute),
             ),
         ],
+    )
+    # Outside the rate limits and the restore guard: an unknown name is turned away first.
+    app.add_middleware(
+        HostCheckMiddleware,
+        public_url=settings.public_url,
+        allowed_hosts=settings.allowed_hosts,
     )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)

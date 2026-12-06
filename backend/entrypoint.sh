@@ -7,7 +7,7 @@ case "${1:-api}" in
     # (modules/backup/startup.py; best effort, it never fails the start itself).
     python -m finpanel.modules.backup.startup
     python -c "from finpanel.core.config import get_settings; from finpanel.core.migrations import run_migrations; run_migrations(get_settings().database_url.get_secret_value())"
-    exec uvicorn finpanel.main:create_app --factory --host 0.0.0.0 --port 8000 ;;
+    exec uvicorn finpanel.main:create_app --factory --host 0.0.0.0 --port 8000 --no-proxy-headers ;;
   worker)
     exec python -m finpanel.worker ;;
   reset-account)

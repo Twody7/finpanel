@@ -305,8 +305,9 @@ async def unlink(
     if not (wanted | set(merged.category_ids if merged else [])) <= known:
         raise NotFound("Category not found")
 
-    # Nor does an undo leave an entry without a date in no tracker.
-    await service.keep_dateless_tracked_after(
+    # Nor does an undo put a category where the account's tracker refuses it, or leave an
+    # entry without a date in no tracker (the triage undo's checks).
+    await service.check_undo_fits(
         session, household_id, [tx.Snapshot(**s.model_dump()) for s in body.entries]
     )
     # The rules first: the entries' months are refreshed below by the shift each had.
