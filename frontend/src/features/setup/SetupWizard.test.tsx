@@ -614,6 +614,32 @@ test("Skip the rest on People saves it done once someone else can sign in", asyn
   );
 });
 
+test("Continue on People with nobody added saves it done: a household of one has nobody to add", async () => {
+  const saved: unknown[] = [];
+  server.use(...peopleStepHandlers(saved));
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  await screen.findByRole("heading", { name: "Who else signs in?" });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^continue$/i }));
+  await screen.findByRole("heading", { name: /^integrations$/i });
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { encryption: "done", household: "done", people: "done" },
+    ]),
+  );
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
+  await screen.findByRole("heading", { name: /^review$/i });
+  expect(screen.getByRole("row", { name: /people/i })).not.toHaveTextContent(
+    /skipped/i,
+  );
+});
+
 test("Skip on People saves it skipped, and Review lists it", async () => {
   const saved: unknown[] = [];
   server.use(...peopleStepHandlers(saved));

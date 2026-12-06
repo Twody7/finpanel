@@ -14,8 +14,9 @@ type Props = {
 
 /**
  * Who else signs in: the Household card's people list and dialogs. Each person is added on
- * the spot, so Continue saves nothing; the step is done once someone else can sign in, whether
- * the person leaves by Continue or by Skip the rest.
+ * the spot, so Continue saves nothing. Continue marks the step done even with nobody added (a
+ * household of one has nobody to add); Skip the rest marks it done once someone else can sign
+ * in, and Skip this step leaves it skipped.
  */
 export function PeopleStep({ onDone, onSkip, onFinishLater, onBack }: Props) {
   const { t } = useTranslation();
@@ -36,7 +37,7 @@ export function PeopleStep({ onDone, onSkip, onFinishLater, onBack }: Props) {
         onSkip={others ? undefined : onSkip}
         onFinishLater={() => onFinishLater(others)}
         primary={
-          <Button type="button" onClick={others ? onDone : onSkip}>
+          <Button type="button" onClick={onDone}>
             {t("common.continueOnly")}
           </Button>
         }
