@@ -542,3 +542,40 @@ async def test_ending_sessions_skips_those_the_app_role_may_not_end(
             ).scalar_one() == pid
     finally:
         await held.dispose()
+
+
+def test_an_empty_database_message_still_ends_in_a_plain_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def failing(*args: object, **kwargs: object) -> dbrole.Switched:
+        raise DBAPIError("ALTER ROLE x PASSWORD 'SCRAM-SHA-256$4096:a$b:c'", None, Exception(""))
+
+    monkeypatch.setattr(dbrole, "ensure", failing)
+    _db_init_env(monkeypatch, tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        dbrole.main()
+    assert "refused a step" in str(stopped.value)
+    assert stopped.value.__suppress_context__
+
+
+def test_a_deadlock_during_the_hand_over_is_tried_again() -> None:
+    class DeadlockError(Exception):
+        sqlstate = "40P01"
+
+    assert dbrole._retryable(DBAPIError("ALTER TABLE x", None, DeadlockError("deadlock detected")))
+    assert not dbrole._retryable(DBAPIError("ALTER TABLE x", None, Exception("syntax error")))
+
+
+def test_a_password_file_finpanel_cant_read_says_how_to_fix_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    secret = tmp_path / "database.password"
+    secret.write_text("x\n")
+    secret.chmod(0o000)
+    _db_init_env(monkeypatch, tmp_path, secret)
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            dbrole.main()
+    finally:
+        secret.chmod(0o600)
+    assert str(secret) in str(stopped.value) and "chown" in str(stopped.value)

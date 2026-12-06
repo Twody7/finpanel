@@ -145,6 +145,8 @@ def read_or_make_password(path: Path) -> str:
         password = path.read_text().strip()
     except FileNotFoundError:
         password = ""
+    except OSError as exc:
+        raise _not_writable(path, exc, "read") from None
     if password:
         return password
     password = secrets.token_hex(32)
@@ -173,18 +175,23 @@ def read_or_make_password(path: Path) -> str:
     return password
 
 
-def _not_writable(path: Path, exc: OSError) -> KeyDataNotWritable:
+def _not_writable(path: Path, exc: OSError, verb: str = "write") -> KeyDataNotWritable:
     return KeyDataNotWritable(
-        f"can't write {path} ({exc.strerror or exc}). The key-data volume must belong to "
+        f"can't {verb} {path} ({exc.strerror or exc}). The key-data volume must belong to "
         "finpanel's own user; give it back with: docker compose run --rm --no-deps --user root "
         f"--entrypoint chown db-init -R finpanel:finpanel {path.parent}"
     )
 
 
 def _check_writable(path: Path) -> None:
-    """Before any database work: a missing file must be one this user can create."""
-    if not path.exists() and not os.access(path.parent, os.W_OK | os.X_OK):
-        raise _not_writable(path, PermissionError(13, "Permission denied"))
+    """Before any database work: the file must be one this user can read, or, missing, can
+    create."""
+    denied = PermissionError(13, "Permission denied")
+    if path.exists():
+        if not os.access(path, os.R_OK):
+            raise _not_writable(path, denied, "read")
+    elif not os.access(path.parent, os.W_OK | os.X_OK):
+        raise _not_writable(path, denied)
 
 
 def _ident(name: str) -> str:
@@ -254,8 +261,11 @@ async def _take_back_memberships(c: AsyncConnection, role: str, live: str) -> No
         )
 
 
-def _lock_not_available(exc: DBAPIError) -> bool:
-    return getattr(exc.orig, "sqlstate", None) == "55P03" or "lock timeout" in str(exc.orig)
+def _retryable(exc: DBAPIError) -> bool:
+    """A lock not granted within LOCK_TIMEOUT (55P03), or a deadlock with the old api (40P01)."""
+    state = getattr(exc.orig, "sqlstate", None)
+    text_ = str(exc.orig)
+    return state in ("55P03", "40P01") or "lock timeout" in text_ or "deadlock detected" in text_
 
 
 async def _hand_over_objects(url: str, role: str) -> int:
@@ -277,7 +287,7 @@ async def _hand_over_objects(url: str, role: str) -> int:
                         await c.execute(text(f"ALTER {kind} {name} OWNER TO {_ident(role)}"))
                     return len(owned)
             except DBAPIError as exc:
-                if not _lock_not_available(exc):
+                if not _retryable(exc):
                     raise
                 log.warning(
                     "a table is in use: waiting to hand the database over",
@@ -426,7 +436,8 @@ def main() -> None:
     except DBAPIError as exc:
         # SQLAlchemy's own text carries the statement, and ALTER ROLE's holds the verifier:
         # only the server's answer, verifiers masked, goes out.
-        reason = _VERIFIER.sub("SCRAM-SHA-256$…", str(exc.orig).splitlines()[0] if exc.orig else "")
+        lines = str(exc.orig).splitlines() if exc.orig is not None else []
+        reason = _VERIFIER.sub("SCRAM-SHA-256$…", (lines or [""])[0])
         state = getattr(exc.orig, "sqlstate", None) or "unknown"
         raise SystemExit(f"db-init: the database refused a step ({state}): {reason}") from None
     except OSError as exc:
