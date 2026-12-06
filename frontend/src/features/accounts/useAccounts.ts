@@ -8,6 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { isHttpsUrl, UnsafeUrlError } from "@/shared/url";
 import { useToast } from "@/shared/ui/Toast";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import { investmentsKeys } from "@/features/investments/api";
@@ -305,6 +306,12 @@ export function useAccountMutations() {
   };
 }
 
+/** The browser is sent to the bank's page next: only ever an https one. */
+function httpsOnly<T extends { url: string }>(result: T): T {
+  if (!isHttpsUrl(result.url)) throw new UnsafeUrlError();
+  return result;
+}
+
 export function useConnectionMutations() {
   const qc = useQueryClient();
   const invalidateAll = () => invalidateEverything(qc);
@@ -319,15 +326,17 @@ export function useConnectionMutations() {
   return {
     authorize: useMutation({
       mutationFn: async (body: AuthorizationIn) =>
-        unwrap(await api.POST("/banking/authorizations", { body })),
+        httpsOnly(unwrap(await api.POST("/banking/authorizations", { body }))),
       onError,
     }),
     reconnect: useMutation({
       mutationFn: async (id: string) =>
-        unwrap(
-          await api.POST("/banking/connections/{connection_id}/reconnect", {
-            params: { path: { connection_id: id } },
-          }),
+        httpsOnly(
+          unwrap(
+            await api.POST("/banking/connections/{connection_id}/reconnect", {
+              params: { path: { connection_id: id } },
+            }),
+          ),
         ),
       // The recovery action for an expired consent must never fail silently: a household
       // that clicks Reconnect and sees nothing has no way to know whether to click again.

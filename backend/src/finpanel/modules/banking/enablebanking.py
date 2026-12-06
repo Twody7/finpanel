@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from cryptography.hazmat.primitives import hashes
@@ -48,6 +49,14 @@ from finpanel.modules.settings.keypair import load_rsa_private_key
 
 HOST = "api.enablebanking.com"
 BASE_URL = f"https://{HOST}"
+
+
+def _https_page(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
 
 
 class _QuietEnableBankingRequests(logging.Filter):
@@ -343,7 +352,6 @@ class EnableBankingProvider:
             name=str(entry.get("name") or ""),
             country=str(entry.get("country") or ""),
             bic=_text(entry.get("bic")),
-            logo=_text(entry.get("logo")),
             psu_types=tuple(str(p) for p in psu_types) if isinstance(psu_types, list) else (),
             beta=bool(entry.get("beta")),
             max_consent_days=days,
@@ -365,6 +373,11 @@ class EnableBankingProvider:
         url = _text(body.get("url"))
         if url is None:
             raise ProviderUnavailable("Enable Banking did not return an authorisation URL")
+        # The browser is sent wherever this says: an https page with a host, nothing else.
+        if not _https_page(url):
+            raise ProviderUnavailable(
+                "Enable Banking returned an authorisation URL that isn't https"
+            )
         return AuthorizationStart(url=url)
 
     async def create_session(self, code: str) -> ProviderSession:

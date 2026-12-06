@@ -14,7 +14,6 @@ class BankOut(BaseModel):
     name: str
     country: str
     bic: str | None
-    logo: str | None
     psu_types: list[str]
     beta: bool
     max_consent_days: int

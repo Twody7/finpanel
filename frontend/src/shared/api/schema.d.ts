@@ -2933,8 +2933,6 @@ export interface components {
       country: string;
       /** Bic */
       bic: string | null;
-      /** Logo */
-      logo: string | null;
       /** Psu Types */
       psu_types: string[];
       /** Beta */

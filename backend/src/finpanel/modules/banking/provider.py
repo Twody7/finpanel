@@ -66,7 +66,8 @@ class ProviderBank:
     name: str
     country: str
     bic: str | None
-    logo: str | None
+    # No logo: its URL is a third party's image, which the browser would fetch from Enable
+    # Banking's CDN (finpanel's CSP blocks it). A bank is shown by its initial.
     psu_types: tuple[str, ...]
     beta: bool
     # DAYS. The provider reports seconds; the adapter converts at its boundary so nothing

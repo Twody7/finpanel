@@ -503,3 +503,15 @@ test("Reconnect after the folder went says a new one is made", () => {
     ),
   ).toBeInTheDocument();
 });
+
+test("a page that isn't https is never linked", async () => {
+  serve([{ state: "pending", interval: 5 }], {
+    ...CODE,
+    verification_url: "javascript:alert(1)",
+  });
+  await toCode();
+  expect(
+    screen.queryByRole("link", { name: /open google's page/i }),
+  ).not.toBeInTheDocument();
+  expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+});

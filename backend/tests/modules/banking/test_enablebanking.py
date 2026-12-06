@@ -576,3 +576,40 @@ async def test_an_answer_too_large_once_decoded_is_unavailable(private_key_pem: 
 
     with pytest.raises(ProviderUnavailable):
         await _provider(private_key_pem, bomb).list_banks("PT")
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["javascript:alert(1)", "http://bank.example/authorize", "data:text/html,x", "//bank.example"],
+)
+async def test_an_authorisation_url_that_isnt_https_is_refused(
+    private_key_pem: str, url: str
+) -> None:
+    """The browser is sent wherever this URL says (O-5): only an https page is one."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"url": url})
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, handler).start_authorization(
+            AuthorizationRequest(
+                aspsp_name="Mock ASPSP",
+                aspsp_country="PT",
+                psu_type="personal",
+                valid_until=datetime(2026, 12, 12, tzinfo=UTC),
+                state="state-token",
+                redirect_url="http://localhost:8080/api/v1/banking/callback",
+            )
+        )
+
+
+async def test_a_banks_logo_url_is_never_passed_on(private_key_pem: str) -> None:
+    """A third party's image URL would make the browser ask Enable Banking's CDN (and the
+    CSP blocks it anyway): banks are shown by their initial."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        bank = {"name": "Mock ASPSP", "country": "PT", "logo": "https://logo.example/m.png"}
+        return httpx.Response(200, json={"aspsps": [bank]})
+
+    (bank,) = await _provider(private_key_pem, handler).list_banks("PT")
+    assert not hasattr(bank, "logo")

@@ -796,3 +796,26 @@ async def test_an_upload_session_off_googles_https_host_is_never_used(
     with pytest.raises(DriveUnreachable):
         await _provider(handler).upload("folder-1", path.name, path)
     assert puts == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["javascript:alert(1)", "http://www.google.com/device", "https://phish.example/device"],
+)
+async def test_a_verification_page_off_googles_https_site_is_replaced(url: str) -> None:
+    """The page is a link the person opens (O-5): only Google's own https page is one."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "device_code": "dev-1",
+                "user_code": "ABCD-EFGH",
+                "verification_url": url,
+                "expires_in": 1800,
+                "interval": 5,
+            },
+        )
+
+    code = await _provider(handler, refresh=None).start_device_flow()
+    assert code.verification_url == "https://www.google.com/device"

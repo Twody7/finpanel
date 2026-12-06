@@ -15,6 +15,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
+import { isHttpsUrl } from "@/shared/url";
 import {
   usePollConnect,
   useStartConnect,
@@ -400,7 +401,8 @@ export function ConnectDialog({ mode, folderName, problem, onClose }: Props) {
               {t("gdrive.connect.continue")}
             </Button>
           )}
-          {waiting && (
+          {/* Only Google's https page is ever linked (the server checks it too). */}
+          {waiting && isHttpsUrl(waiting.code.verification_url) && (
             <a
               href={waiting.code.verification_url}
               target="_blank"

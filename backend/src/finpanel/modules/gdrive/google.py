@@ -194,6 +194,23 @@ def _next_offset(response: httpx.Response) -> int:
     return int(match.group(1)) + 1 if match else 0
 
 
+def _verification_page(value: object) -> str:
+    """The page the person opens to approve: Google's own https site, else its usual page."""
+    url = str(value) if value else ""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return DEFAULT_VERIFICATION_URL
+    ok = (
+        parts.scheme == "https"
+        and parts.hostname in ("www.google.com", "google.com")
+        and port in (None, 443)
+        and not parts.username
+    )
+    return url if ok else DEFAULT_VERIFICATION_URL
+
+
 class GoogleDriveProvider:
     """A `DriveProvider` backed by Google. A client the caller hands in (every test injects an
     `httpx.MockTransport` one) belongs to that caller and survives `aclose()`."""
@@ -272,10 +289,8 @@ class GoogleDriveProvider:
         try:
             return DeviceCode(
                 user_code=str(body["user_code"]),
-                verification_url=str(
-                    body.get("verification_url")
-                    or body.get("verification_uri")
-                    or DEFAULT_VERIFICATION_URL
+                verification_url=_verification_page(
+                    body.get("verification_url") or body.get("verification_uri")
                 ),
                 device_code=str(body["device_code"]),
                 interval=int(body.get("interval", 5)),

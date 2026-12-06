@@ -53,7 +53,6 @@ async def banks(
             name=b.name,
             country=b.country,
             bic=b.bic,
-            logo=b.logo,
             psu_types=list(b.psu_types),
             beta=b.beta,
             max_consent_days=b.max_consent_days,
