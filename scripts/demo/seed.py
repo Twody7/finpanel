@@ -532,6 +532,8 @@ def setup() -> None:
     """What the setup wizard does: the account, the household and its categories."""
     api = Api()
     secret = api.bootstrap()
+    # Tours are on for a new person: off, so no screenshot catches an overlay.
+    api.put("/auth/tours", {"off": True})
     api.post("/setup/encryption-key/ack")
     # en-GB: day-first dates, which read plainly to a European household (a EUR demo).
     api.patch("/household", {"name": HOUSEHOLD, "base_currency": "EUR", "locale": "en-GB"})

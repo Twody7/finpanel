@@ -1,0 +1,92 @@
+import { test, expect, type Page } from "@playwright/test";
+
+// Guided tours against the real stack. The saved session belongs to a person with tours off
+// (setup-and-login.spec.ts stopped them), so this spec turns them on through the API first
+// and back off at the end, leaving no overlay for the specs that run after it.
+test.describe.configure({ mode: "serial" });
+
+async function setTours(page: Page, off: boolean) {
+  const session = (await (
+    await page.request.get("/api/v1/auth/session")
+  ).json()) as { csrf_token: string };
+  const res = await page.request.put("/api/v1/auth/tours", {
+    data: { off },
+    headers: { "X-CSRF-Token": session.csrf_token },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+test.afterAll(async ({ browser }) => {
+  const ctx = await browser.newContext({
+    storageState: "e2e/user-storage-state.json",
+  });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await setTours(page, true);
+  await ctx.close();
+});
+
+test("a first visit offers the tour; Start, Next, a click step, then End tour is not offered again", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await setTours(page, false);
+
+  await page.goto("/expenses");
+  const opening = page.getByRole("dialog", { name: "Expenses tour" });
+  await expect(opening).toBeVisible();
+  await opening.getByRole("button", { name: "Start" }).click();
+
+  const card = page.getByRole("dialog", { name: "Expenses tour" });
+  const step = (name: string) => card.getByRole("heading", { name });
+  await expect(step("One month at a time")).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+  // The Bring in entries step shows only while the month has none: this stack has entries
+  // from the specs before, so the next card is the Overview tab's.
+  await expect(step("Overview")).toBeVisible();
+
+  // A click step: the person presses the tab itself.
+  await page.getByRole("tab", { name: "Overview" }).click();
+  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(step("Rules")).toBeVisible();
+
+  await page
+    .getByRole("dialog", { name: "Expenses tour" })
+    .getByRole("button", { name: "End tour" })
+    .click();
+  await expect(step("Rules")).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Expenses" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Expenses tour" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "End tour" })).toHaveCount(0);
+});
+
+test("Show me around replays the page's tour from its first step", async ({
+  page,
+}) => {
+  await page.goto("/expenses");
+  await page.getByRole("button", { name: "Show me around" }).click();
+  // A replay skips the opening card and lands on the first step.
+  const card = page.getByRole("dialog", { name: "Expenses tour" });
+  await expect(
+    card.getByRole("heading", { name: "One month at a time" }),
+  ).toBeVisible();
+  await expect(card.getByText(/^1 of \d+$/)).toBeVisible();
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(card).toBeHidden();
+});
+
+test("the account menu's Welcome tour starts the welcome", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Welcome tour" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Welcome tour" }),
+  ).toBeVisible();
+});

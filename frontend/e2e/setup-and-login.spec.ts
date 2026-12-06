@@ -95,6 +95,13 @@ test("fresh instance: bootstrap + TOTP -> wizard -> TOTP set up again -> login -
   await page.getByRole("button", { name: /finish setup/i }).click();
   await expect(page).toHaveURL(/\/$/);
 
+  // The first person starts with tours on: the welcome opens by itself. Stopping them here
+  // means the saved session, and every spec built on it, meets no overlay.
+  const welcome = page.getByRole("dialog", { name: "Welcome tour" });
+  await expect(welcome).toBeVisible();
+  await welcome.getByRole("button", { name: "Stop showing tours" }).click();
+  await expect(welcome).toBeHidden();
+
   // 2FA can't be turned off, only set up again: the password, then a new QR code.
   await page.goto("/admin/security");
   await expect(page.getByRole("button", { name: /disable/i })).toHaveCount(0);
