@@ -241,7 +241,11 @@ def create_app() -> FastAPI:
         ],
     )
     # Outside the rate limits and the restore guard: an unknown name is turned away first.
-    app.add_middleware(HostCheckMiddleware, public_url=settings.public_url)
+    app.add_middleware(
+        HostCheckMiddleware,
+        public_url=settings.public_url,
+        allowed_hosts=settings.allowed_hosts,
+    )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
 

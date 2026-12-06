@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from finpanel.core.hosts import host_allowed, host_name, public_host
+from finpanel.core.hosts import host_allowed, host_name, parse_allowed_hosts, public_host
 
 
 async def _get(app: FastAPI, host: str, path: str = "/api/v1/setup/status") -> httpx.Response:
@@ -75,3 +75,35 @@ def test_host_name_parsing() -> None:
     assert not host_allowed("finpanel.example.com.evil.example", public)
     assert not host_allowed("evil.example", public)
     assert host_allowed("10.0.0.5", public) and host_allowed("::1", public)
+
+
+def test_extra_names_are_allowed_only_when_listed() -> None:
+    # FINPANEL_ALLOWED_HOSTS: a LAN name under a real TLD (a router's .fritz.box) or a
+    # second proxy's name.
+    public = public_host("https://finpanel.example.com")
+    extra = parse_allowed_hosts(" NAS.fritz.box , proxy.example.org:8443,,")
+    assert extra == frozenset({"nas.fritz.box", "proxy.example.org"})
+    assert host_allowed("nas.fritz.box", public, extra)
+    assert host_allowed("proxy.example.org", public, extra)
+    assert not host_allowed("nas.fritz.box", public)
+    assert not host_allowed("other.fritz.box", public, extra)
+
+
+def test_an_international_public_name_is_compared_in_its_ascii_form() -> None:
+    # Browsers send an IDN host as punycode.
+    public = public_host("https://finanças.example")
+    assert public == "xn--finanas-yxa.example"
+    assert host_allowed(host_name("xn--finanas-yxa.example:443"), public)
+    assert parse_allowed_hosts("büro.example") == frozenset({"xn--bro-hoa.example"})
+
+
+async def test_the_setting_reaches_the_app(monkeypatch: pytest.MonkeyPatch, pg_url: str) -> None:
+    from finpanel.core.config import reset_settings_cache
+    from finpanel.main import create_app
+
+    monkeypatch.setenv("FINPANEL_ALLOWED_HOSTS", "nas.fritz.box")
+    reset_settings_cache()
+    application = create_app()
+    async with application.router.lifespan_context(application):
+        assert (await _get(application, "nas.fritz.box")).status_code == 200
+        assert (await _get(application, "other.fritz.box")).status_code == 421

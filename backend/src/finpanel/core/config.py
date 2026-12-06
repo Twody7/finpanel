@@ -13,6 +13,9 @@ class Settings(BaseSettings):
 
     env: Literal["production", "development"] = "production"
     public_url: str
+    # Extra Host names the API answers for beside public_url's, comma-separated
+    # (core/hosts.py): a LAN name under a real TLD, a second proxy's name.
+    allowed_hosts: str = ""
     master_key: SecretStr | None = None
     master_key_file: Path | None = None
     # Where finpanel keeps a master key it generated itself (see core/master_key.py).
