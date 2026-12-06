@@ -22,7 +22,7 @@ from finpanel.core.errors import Unauthorized
 from finpanel.modules.auth import people
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
-from finpanel.modules.auth.service import create_user
+from finpanel.modules.auth.service import create_session, create_user
 from finpanel.modules.household.models import Household
 from tests.conftest import PASSWORD, enable_totp, login, sign_in, totp_code
 
@@ -552,7 +552,10 @@ async def test_someone_reset_while_their_request_waited_can_not_act(
     async with app.state.session_factory() as s:
         me = await s.get(User, user.id)
         assert me is not None
-        await people.reset_sign_in(s, me, PASSWORD, sam.id, session_id=uuid.uuid4())
+        await create_session(s, me, None, None, app.state.settings, app.state.data_keys)
+        await s.commit()
+        mine = (await s.execute(select(Session.id).where(Session.user_id == me.id))).scalar_one()
+        await people.reset_sign_in(s, me, PASSWORD, sam.id, session_id=mine)
         await s.commit()
     before = await _row(app, sam.id)
     for write in (

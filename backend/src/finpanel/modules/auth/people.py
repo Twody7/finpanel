@@ -23,6 +23,7 @@ from finpanel.modules.auth.service import (
     ahash_password,
     get_user_by_username,
     recheck_password,
+    set_lock_timeout,
     sign_in_expired,
 )
 
@@ -58,6 +59,7 @@ async def _lock_people(session: AsyncSession, actor: User) -> dict[uuid.UUID, Us
     writes at once (two people removing or resetting each other, say) take turns and the
     second sees what the first did. The actor's row is read again under the lock: someone
     removed, or reset (so no longer signed in), while their request waited can't act."""
+    await set_lock_timeout(session)
     rows = (
         await session.execute(
             select(User)

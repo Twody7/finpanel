@@ -5,11 +5,11 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import CursorResult, delete, func, select
+from sqlalchemy import CursorResult, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -17,7 +17,7 @@ from finpanel.core import crypto
 from finpanel.core.audit import AuditLog
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
-from finpanel.core.errors import BadRequest, Forbidden, Unauthorized
+from finpanel.core.errors import BadRequest, Forbidden
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -253,9 +253,21 @@ async def _spend_pre_auth(session: AsyncSession, token: str) -> uuid.UUID | None
     return cast(uuid.UUID, row.user_id)
 
 
+# How long a request waits for a person's or a session's row lock before failing: a
+# lock-order mistake then answers an error in seconds instead of hanging that person's
+# sign-ins. Far above any real wait (one Argon2 check).
+LOCK_TIMEOUT = "10s"
+
+
+async def set_lock_timeout(session: AsyncSession) -> None:
+    """For the rest of the transaction (SET LOCAL ends with it)."""
+    await session.execute(text(f"set local lock_timeout = '{LOCK_TIMEOUT}'"))
+
+
 async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
     """The person's row, read again and locked for the rest of the transaction: parallel
     attempts then take turns, so each one counts and a recovery code is spent once."""
+    await set_lock_timeout(session)
     return (
         await session.execute(
             select(User)
@@ -436,7 +448,53 @@ async def _end_code_steps(session: AsyncSession, user_id: uuid.UUID) -> None:
 # Wrong passwords a session may give when asked for it again before it is signed out.
 MAX_RECHECK_FAILURES = 5
 RECHECK_FAILED = "auth.recheck_failed"
-TOO_MANY_RECHECKS = "Too many wrong passwords: this browser was signed out. Sign in again."
+
+
+async def _session_for_update(session: AsyncSession, session_id: uuid.UUID) -> Session | None:
+    await set_lock_timeout(session)
+    return (
+        await session.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+async def _recheck_failures(session: AsyncSession, session_id: uuid.UUID) -> int:
+    return int(
+        (
+            await session.execute(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == RECHECK_FAILED, AuditLog.target_id == str(session_id))
+            )
+        ).scalar_one()
+    )
+
+
+async def _end_session(
+    session: AsyncSession, sess: Session | None, user: User, ip: str | None
+) -> NoReturn:
+    """Signs the session out for too many wrong passwords, commits, and refuses (401
+    `session-ended`, which sends the page to sign-in at once)."""
+    # Imported here: auth.errors imports core.deps, which imports this module.
+    from finpanel.modules.auth.errors import SessionEndedError
+
+    if sess is not None and sess.revoked_at is None:
+        sess.revoked_at = _now()
+        await audit(
+            session,
+            "session.revoked",
+            actor_user_id=user.id,
+            target_type="session",
+            target_id=str(sess.id),
+            metadata={"reason": "wrong_passwords"},
+            ip=ip,
+        )
+    await session.commit()
+    raise SessionEndedError()
 
 
 async def recheck_password(
@@ -452,17 +510,21 @@ async def recheck_password(
     from an open session. Instead each wrong one is counted against the session (an
     `auth.recheck_failed` audit row, committed at once since the refusal rolls the request
     back), and the fifth signs that session out (401): the person signs in again, which the
-    sign-in lock governs. `user` should be the row as read under its lock."""
+    sign-in lock governs.
+
+    Everything happens under the session's row lock, taken first: requests of one session
+    that passed `current_session` together take turns here, and one that finds the session
+    signed out, or its five spent, gets no guess at all. `user` must be the row as read under
+    its own lock (callers take it before this one: person, then session)."""
+    sess = await _session_for_update(session, session_id)
+    if (
+        sess is None
+        or sess.revoked_at is not None
+        or await _recheck_failures(session, session_id) >= MAX_RECHECK_FAILURES
+    ):
+        await _end_session(session, sess, user, ip)
     if await averify_password(user.password_hash, password):
         return True
-    sess = (
-        await session.execute(
-            select(Session)
-            .where(Session.id == session_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
     await audit(
         session,
         RECHECK_FAILED,
@@ -473,28 +535,9 @@ async def recheck_password(
         ip=ip,
     )
     await session.flush()
-    failures = (
-        await session.execute(
-            select(func.count())
-            .select_from(AuditLog)
-            .where(AuditLog.action == RECHECK_FAILED, AuditLog.target_id == str(session_id))
-        )
-    ).scalar_one()
-    signed_out = sess is not None and failures >= MAX_RECHECK_FAILURES
-    if signed_out and sess is not None:
-        sess.revoked_at = _now()
-        await audit(
-            session,
-            "session.revoked",
-            actor_user_id=user.id,
-            target_type="session",
-            target_id=str(session_id),
-            metadata={"reason": "wrong_passwords"},
-            ip=ip,
-        )
+    if await _recheck_failures(session, session_id) >= MAX_RECHECK_FAILURES:
+        await _end_session(session, sess, user, ip)
     await session.commit()
-    if signed_out:
-        raise Unauthorized(TOO_MANY_RECHECKS)
     return False
 
 
@@ -522,6 +565,11 @@ async def start_totp_enrolment(
     if user.totp_enabled:
         if not password:
             raise Forbidden("Enter your password to set up 2FA again.")
+        # The hash read under the person's row lock, as every re-check does.
+        locked = await lock_user(session, user.id)
+        if locked is None:
+            raise Forbidden("That password wasn't accepted.")
+        user = locked
         if not await recheck_password(session, user, password, session_id, ip):
             raise Forbidden("That password wasn't accepted.")
     secret = totp_mod.generate_secret()

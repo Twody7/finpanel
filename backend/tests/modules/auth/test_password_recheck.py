@@ -202,3 +202,63 @@ async def test_a_code_step_waiting_on_a_password_change_never_outlives_it(
         await change.commit()
     r = await step
     assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/totp-expired"
+
+
+@pytest.mark.parametrize(("route", "refused"), [("password", 400), ("enroll", 403)])
+async def test_rechecks_already_in_flight_stop_at_the_cap(
+    app: FastAPI, client: httpx.AsyncClient, user: User, route: str, refused: int
+) -> None:
+    """Requests past the session check before the cap is reached still get no guess once it
+    is: five wrong ones queue, then the right one, all held at the person's row lock; the
+    right one, checked after the fifth wrong, is refused and the session is ended."""
+    csrf = await sign_in(app, client, user.id)
+    h = {"X-CSRF-Token": csrf}
+
+    def call(password: str) -> "asyncio.Task[httpx.Response]":
+        if route == "password":
+            body = {"current_password": password, "new_password": NEW}
+            return asyncio.create_task(client.post("/api/v1/auth/password", json=body, headers=h))
+        return asyncio.create_task(
+            client.post("/api/v1/auth/totp/enroll", json={"password": password}, headers=h)
+        )
+
+    async with app.state.session_factory() as holder:
+        await holder.execute(select(User).where(User.id == user.id).with_for_update())
+        wrong = []
+        for i in range(5):
+            wrong.append(call(WRONG))
+            await _waiting_on_locks(app, i + 1)
+        right = call(PASSWORD)
+        await _waiting_on_locks(app, 6)
+        await holder.rollback()
+    statuses = [(await t).status_code for t in wrong]
+    assert statuses == [refused] * 4 + [401]
+    r = await right
+    assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/session-ended", r.text
+
+
+async def test_a_signed_out_session_names_why(
+    app: FastAPI, client: httpx.AsyncClient, user: User
+) -> None:
+    csrf = await sign_in(app, client, user.id)
+    for _ in range(4):
+        await _change(client, csrf, WRONG)
+    r = await _change(client, csrf, WRONG)
+    assert r.status_code == 401 and r.json()["type"] == f"{PROBLEMS}/session-ended"
+
+
+async def test_row_locks_give_up_instead_of_hanging(
+    app: FastAPI, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock-order mistake must fail fast, not hang every sign-in of that person."""
+    from sqlalchemy.exc import DBAPIError
+
+    from finpanel.modules.auth import service
+
+    monkeypatch.setattr(service, "LOCK_TIMEOUT", "200ms")
+    async with app.state.session_factory() as holder:
+        await holder.execute(select(User).where(User.id == user.id).with_for_update())
+        async with app.state.session_factory() as s:
+            with pytest.raises(DBAPIError):
+                await asyncio.wait_for(service.lock_user(s, user.id), timeout=5)
+        await holder.rollback()
