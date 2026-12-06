@@ -1,0 +1,775 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import { useIsFetching } from "@tanstack/react-query";
+import { useRouter, useRouterState } from "@tanstack/react-router";
+import { buttonClass, Spinner } from "@/shared/ui/Button";
+import { TourCard } from "@/shared/ui/tour/TourCard";
+import { TourOverlay } from "@/shared/ui/tour/TourOverlay";
+import {
+  clipToScrollParents,
+  holeFor,
+  placeCard,
+  type Placement,
+  type Rect,
+} from "@/shared/ui/tour/placement";
+import { useMediaQuery } from "@/shared/useMediaQuery";
+import { AppLink } from "../AppLink";
+import { useGuide } from "../guide";
+import { useMarkTourSeen, useSetToursOff, useToursState } from "./api";
+import {
+  IDLE,
+  counter,
+  firstStep,
+  forDevice,
+  isFirst,
+  isLast,
+  isRunning,
+  next,
+  stepAt,
+  visible,
+  type EndReason,
+  type RunningState,
+} from "./engine";
+import { TOURS, tourForPath } from "./registry";
+import { TourContext, type TourApi } from "./TourContext";
+import type { TourDefinition, TourId, TourStep } from "./types";
+
+/** How long a step waits for its control after a route change before it is skipped. */
+const WAIT_MS = 2000;
+/** A wait longer than this shows a spinner. */
+const SPINNER_MS = 400;
+/** A page must stay settled this long (nothing fetching, no dialog, no panel) before a tour
+ *  starts on it, so its controls have rendered. */
+const SETTLE_MS = 150;
+/** The held-open rail's width (240px) plus the 12px gap: where a rail step's card sits. */
+const RAIL_LEFT = 252;
+const DESKTOP = "(min-width: 768px)";
+const FOCUSABLE =
+  'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const trim = (path: string) =>
+  path.length > 1 ? path.replace(/\/+$/, "") : path;
+
+/** Whether the element has a layout box: one hidden by CSS at this width (the phone's Menu
+ *  button on a desktop) counts as missing. */
+const laidOut = (el: Element) => el.getClientRects().length > 0;
+
+/** The step's control: the first element carrying its hook that is laid out. */
+export function findTarget(target: string): HTMLElement | null {
+  for (const el of document.querySelectorAll<HTMLElement>(
+    `[data-tour="${target}"]`,
+  ))
+    if (laidOut(el)) return el;
+  return null;
+}
+
+const reducedMotion = () => {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+};
+
+/** Fully on screen, and not cut by a scrolled strip around it. */
+function inView(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  const clipped = clipToScrollParents(el, rectOf(r));
+  return (
+    r.top >= 16 &&
+    r.bottom <= window.innerHeight - 16 &&
+    r.left >= 0 &&
+    r.right <= window.innerWidth &&
+    clipped.width >= r.width &&
+    clipped.height >= r.height
+  );
+}
+
+const rectOf = (r: DOMRect): Rect => ({
+  top: r.top,
+  left: r.left,
+  width: r.width,
+  height: r.height,
+});
+
+/** Watches the page until `check` says yes (it is also asked on resizes and at the end of
+ *  animations, which a MutationObserver doesn't see). Returns the cleanup. */
+function watch(check: () => boolean): () => void {
+  const run = () => {
+    if (check()) stop();
+  };
+  const mo = new MutationObserver(run);
+  mo.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+  });
+  window.addEventListener("resize", run);
+  document.addEventListener("animationend", run, true);
+  document.addEventListener("transitionend", run, true);
+  function stop() {
+    mo.disconnect();
+    window.removeEventListener("resize", run);
+    document.removeEventListener("animationend", run, true);
+    document.removeEventListener("transitionend", run, true);
+  }
+  return stop;
+}
+
+/** Focus back where it was when the tour began, if that is still usable; else the page. */
+function restoreFocus(saved: HTMLElement | null) {
+  const usable =
+    saved &&
+    saved !== document.body &&
+    saved.isConnected &&
+    !saved.closest("[inert]") &&
+    (typeof saved.checkVisibility !== "function" || saved.checkVisibility());
+  if (usable) saved.focus({ preventScroll: true });
+  else document.getElementById("content")?.focus({ preventScroll: true });
+}
+
+type Found = { key: string; el: HTMLElement | null };
+type Layout = {
+  key: string;
+  hole: (Rect & { radius: number }) | null;
+  placement: Placement;
+};
+
+const keyOf = (s: RunningState) => `${s.tour}:${s.phase}:${s.index}`;
+
+/**
+ * The tour engine's effects, around the pure logic in `engine.ts`: it starts a page's tour on
+ * a first visit, follows the router, finds and measures each step's control, moves the focus,
+ * traps Tab, and renders the overlay and card (into the open phone drawer's slot, else the
+ * body). Mounted inside the signed-in shell (router.tsx), so it never runs on the setup
+ * wizard, sign-in or first sign-in screens.
+ */
+export function TourProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const pathname = trim(useRouterState({ select: (s) => s.location.pathname }));
+  const tours = useToursState();
+  const markSeen = useMarkTourSeen();
+  const setToursOff = useSetToursOff();
+  const guide = useGuide();
+  const desktop = useMediaQuery(DESKTOP);
+  const fetching = useIsFetching();
+
+  const [state, dispatch] = useReducer(next, IDLE);
+  const running = isRunning(state) ? state : null;
+  const key = running ? keyOf(running) : "";
+  const step: TourStep | null =
+    running?.phase === "step" ? stepAt(running) : null;
+  const def: TourDefinition | undefined = running
+    ? TOURS.get(running.tour)
+    : undefined;
+
+  // Read inside listeners and timers, which must see the latest values.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const pathRef = useRef(pathname);
+  pathRef.current = pathname;
+  const desktopRef = useRef(desktop);
+  desktopRef.current = desktop;
+
+  /** Where focus was when the tour began. */
+  const savedFocus = useRef<HTMLElement | null>(null);
+  /** No tour starts on its own on this path (a tour just ended or gave up here). */
+  const blocked = useRef<string | null>(null);
+  /** The path the tour itself is moving to; any other route change ends it. */
+  const navigatingTo = useRef<string | null>(null);
+  /** A click step's `to`: the tour moves on once it has rendered. */
+  const advanceOn = useRef<string | null>(null);
+  const clock = useRef({ startedAt: 0, movedAt: 0 });
+  const drawer = useRef<{ open: () => void; close: () => void } | null>(null);
+  const drawerByTour = useRef(false);
+  /** Set the moment a tour is told to end, before its state has re-rendered: effects still
+   *  running in that commit must not move it on (or navigate back to its page). */
+  const ending = useRef(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // ---- The API ------------------------------------------------------------------------
+
+  const start = useCallback<TourApi["start"]>((id, opts) => {
+    if (isRunning(stateRef.current)) return;
+    const d = TOURS.get(id);
+    if (!d) return;
+    savedFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    clock.current = { startedAt: Date.now(), movedAt: clock.current.movedAt };
+    drawerByTour.current = false;
+    navigatingTo.current = null;
+    advanceOn.current = null;
+    ending.current = false;
+    dispatch({
+      type: "start",
+      def: d,
+      replay: !!opts?.replay,
+      phone: !desktopRef.current,
+    });
+  }, []);
+
+  const end = useCallback((reason: EndReason) => {
+    blocked.current = pathRef.current;
+    ending.current = true;
+    dispatch({ type: "end", reason });
+  }, []);
+
+  const drawerSlot = useCallback((el: HTMLElement | null) => setSlot(el), []);
+  const registerDrawer = useCallback<TourApi["registerDrawer"]>(
+    (open, close) => {
+      drawer.current = { open, close };
+    },
+    [],
+  );
+
+  const holdsRail = !!step && !!step.target && !!def?.holdsRail && desktop;
+
+  const api = useMemo<TourApi>(
+    () => ({
+      running: running?.tour ?? null,
+      start,
+      holdsRail,
+      drawerSlot,
+      registerDrawer,
+    }),
+    [running?.tour, start, holdsRail, drawerSlot, registerDrawer],
+  );
+
+  // ---- Ending ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    if (state.phase !== "ended") return;
+    // A tour that comes due here now waits for a later visit (one at a time). Go to Accounts
+    // is on its way to the page whose tour comes due on arrival.
+    if (state.reason !== "goToAccounts") blocked.current = pathRef.current;
+    if (state.markSeen) markSeen(state.tour);
+    if (state.setOff) setToursOff(true);
+    navigatingTo.current = null;
+    advanceOn.current = null;
+    // The tour opened the phone drawer: closing it gives the focus back to the Menu button.
+    const closeDrawer = drawerByTour.current && slot !== null;
+    drawerByTour.current = false;
+    if (closeDrawer) drawer.current?.close();
+    else restoreFocus(savedFocus.current);
+    savedFocus.current = null;
+    dispatch({ type: "reset" });
+  }, [state, markSeen, setToursOff, slot]);
+
+  // ---- The router ---------------------------------------------------------------------
+
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    clock.current.movedAt = Date.now();
+    if (blocked.current !== pathname) blocked.current = null;
+    if (ending.current || !isRunning(stateRef.current)) {
+      navigatingTo.current = null;
+      return;
+    }
+    if (navigatingTo.current === pathname) {
+      navigatingTo.current = null;
+      if (advanceOn.current === pathname) {
+        advanceOn.current = null;
+        dispatch({ type: "next" });
+      }
+      return;
+    }
+    // Back, a link or a typed address: the tour ends quietly (and is marked seen).
+    end("external-navigation");
+  }, [pathname, end]);
+
+  const go = useCallback(
+    (path: string) => {
+      navigatingTo.current = path;
+      void router.navigate({ href: path });
+    },
+    [router],
+  );
+
+  // ---- Auto start ---------------------------------------------------------------------
+
+  const seenKey = tours.seen.join(",");
+  const [holdTick, setHoldTick] = useState(0);
+  useEffect(() => {
+    if (running || tours.off || fetching > 0 || guide.open) return;
+    if (blocked.current === pathname) return;
+    const id = tourForPath(pathname);
+    if (!id || seenKey.split(",").includes(id)) return;
+    const d = TOURS.get(id);
+    if (!d) return;
+    if (document.querySelector("dialog[open]")) {
+      // Held: look again once every dialog has closed. A route change cancels it.
+      return watch(() => {
+        if (document.querySelector("dialog[open]")) return false;
+        setHoldTick((n) => n + 1);
+        return true;
+      });
+    }
+    const timer = setTimeout(() => {
+      if (document.querySelector("dialog[open]")) {
+        setHoldTick((n) => n + 1);
+        return;
+      }
+      if (forDevice(d.steps, !desktopRef.current).length <= firstStep(d)) {
+        blocked.current = pathname;
+        return;
+      }
+      start(id);
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [
+    running,
+    tours.off,
+    fetching,
+    guide.open,
+    pathname,
+    seenKey,
+    holdTick,
+    start,
+  ]);
+
+  // ---- The opening card -----------------------------------------------------------------
+
+  const [domTick, setDomTick] = useState(0);
+  const opening = running?.phase === "opening";
+  useEffect(() => {
+    if (!opening) return;
+    let raf = 0;
+    const mo = new MutationObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setDomTick((n) => n + 1));
+    });
+    mo.observe(document.body, { subtree: true, childList: true });
+    return () => {
+      mo.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [opening]);
+  /** The steps on this page whose control isn't there: the opening card doesn't count them,
+   *  and Start skips them. */
+  const absent = useMemo(() => {
+    if (!running || running.phase !== "opening") return [];
+    void domTick;
+    return visible(running).filter((i) => {
+      const s = stepAt(running, i);
+      return (
+        !!s.target &&
+        (!s.route || s.route === pathname) &&
+        !findTarget(s.target)
+      );
+    });
+  }, [running, pathname, domTick]);
+  const openingCount = running ? visible(running).length - absent.length : 0;
+  const emptyOpening = opening && openingCount === 0;
+  // Nothing to show yet: wait for the page, then give up without opening (or marking).
+  useEffect(() => {
+    if (!emptyOpening) return;
+    const timer = setTimeout(() => {
+      blocked.current = pathRef.current;
+      dispatch({ type: "reset" });
+    }, WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [emptyOpening]);
+
+  // ---- Finding the step's control ---------------------------------------------------------
+
+  const [found, setFound] = useState<Found | null>(null);
+  const [spinKey, setSpinKey] = useState("");
+  useEffect(() => {
+    const s = stateRef.current;
+    if (ending.current || !isRunning(s) || s.phase !== "step") return;
+    const k = keyOf(s);
+    const st = stepAt(s);
+    if (st.route && st.route !== pathname) {
+      // Back, Next or the first step of a replay on another page: go there first, unless a
+      // click is already on its way.
+      if (advanceOn.current === null && navigatingTo.current !== st.route)
+        go(st.route);
+      return;
+    }
+    if (advanceOn.current !== null) return;
+    if (!st.target) {
+      setFound({ key: k, el: null });
+      return;
+    }
+    const target = st.target;
+    const now = findTarget(target);
+    if (now) {
+      setFound({ key: k, el: now });
+      return;
+    }
+    const wait =
+      Math.max(clock.current.startedAt, clock.current.movedAt) +
+      WAIT_MS -
+      Date.now();
+    const skip = () => dispatch({ type: "missing", index: s.index });
+    if (wait <= 0) {
+      skip();
+      return;
+    }
+    const spinner =
+      wait > SPINNER_MS
+        ? setTimeout(() => setSpinKey(k), SPINNER_MS)
+        : undefined;
+    const giveUp = setTimeout(skip, wait);
+    const stop = watch(() => {
+      const el = findTarget(target);
+      if (!el) return false;
+      clearTimeout(giveUp);
+      clearTimeout(spinner);
+      setFound({ key: k, el });
+      return true;
+    });
+    return () => {
+      stop();
+      clearTimeout(giveUp);
+      clearTimeout(spinner);
+    };
+  }, [key, pathname, go]);
+
+  const ready = running
+    ? running.phase === "opening"
+      ? !emptyOpening
+      : found?.key === key
+    : false;
+  const targetEl = ready ? (found?.el ?? null) : null;
+
+  // ---- Measuring ------------------------------------------------------------------------
+
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const s = stateRef.current;
+    if (!isRunning(s) || !ready) return;
+    const st = stepAt(s);
+    let hole: Layout["hole"] = null;
+    let el = targetEl;
+    if (s.phase === "step" && st.target) {
+      if (!el?.isConnected || !laidOut(el)) el = findTarget(st.target) ?? el;
+      if (el) {
+        const box = clipToScrollParents(el, rectOf(el.getBoundingClientRect()));
+        const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+        hole = holeFor(box, st.pad ?? 6, Number.isFinite(radius) ? radius : 0);
+      }
+    }
+    const card = cardRef.current;
+    const placement = placeCard(
+      hole,
+      { width: card?.offsetWidth ?? 0, height: card?.offsetHeight ?? 0 },
+      { width: window.innerWidth, height: window.innerHeight },
+      {
+        side: st.side,
+        phone: !desktop,
+        railLeft:
+          hole && holdsRail && el?.closest("#main-nav") ? RAIL_LEFT : undefined,
+      },
+    );
+    const k = keyOf(s);
+    setLayout((prev) =>
+      prev &&
+      prev.key === k &&
+      JSON.stringify(prev.hole) === JSON.stringify(hole) &&
+      JSON.stringify(prev.placement) === JSON.stringify(placement)
+        ? prev
+        : { key: k, hole, placement },
+    );
+  };
+  const docked = layout?.placement.docked ?? null;
+  useLayoutEffect(() => {
+    measure.current();
+  }, [key, ready, desktop, slot, holdsRail, docked]);
+
+  // Scroll the control into view first, then follow it: resizes, scrolls, the end of the
+  // rail's and the drawer's animations, and the control's own size.
+  useEffect(() => {
+    if (!targetEl || inView(targetEl)) return;
+    targetEl.scrollIntoView({
+      block: "center",
+      inline: "nearest",
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
+  }, [targetEl]);
+  useEffect(() => {
+    if (!ready) return;
+    let raf = 0;
+    const again = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => measure.current());
+    };
+    window.addEventListener("resize", again);
+    window.addEventListener("scroll", again, true);
+    document.addEventListener("transitionend", again, true);
+    document.addEventListener("animationend", again, true);
+    const ro =
+      targetEl && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(again)
+        : null;
+    if (targetEl) ro?.observe(targetEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", again);
+      window.removeEventListener("scroll", again, true);
+      document.removeEventListener("transitionend", again, true);
+      document.removeEventListener("animationend", again, true);
+      ro?.disconnect();
+    };
+  }, [ready, targetEl]);
+
+  const shown = ready && layout?.key === key;
+
+  // ---- Focus and keys -------------------------------------------------------------------
+
+  const isClick = step?.kind === "click";
+  useEffect(() => {
+    if (!shown) return;
+    if (isClick && targetEl) {
+      targetEl.focus({ preventScroll: true });
+      if (document.activeElement === targetEl) return;
+    }
+    const card = cardRef.current;
+    (
+      card?.querySelector<HTMLElement>("[data-tour-focus]") ??
+      card?.querySelector<HTMLElement>("button")
+    )?.focus({ preventScroll: true });
+    // `slot`: the card moves into the drawer as it opens, a new element to focus.
+  }, [shown, key, isClick, targetEl, slot]);
+
+  const active = !!running;
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        end(stateRef.current.phase === "opening" ? "notNow" : "escape");
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // One trap: the card, plus the control on a click step. Stopped here so the phone
+      // drawer's own trap never sees it.
+      e.preventDefault();
+      e.stopPropagation();
+      const items: HTMLElement[] = [];
+      if (isClick && targetEl) items.push(targetEl);
+      const card = cardRef.current;
+      if (card) items.push(...card.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const n = items.length;
+      const to =
+        at < 0
+          ? e.shiftKey
+            ? n - 1
+            : 0
+          : (at + (e.shiftKey ? -1 : 1) + n) % n;
+      items[to]?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active, end, isClick, targetEl]);
+
+  // ---- Click steps ----------------------------------------------------------------------
+
+  /** After a click step without `to` (the phone's Menu): move on once the next step's
+   *  control is on screen, or after the usual wait. */
+  const advanceWhenNextShows = useCallback(() => {
+    const s = stateRef.current;
+    if (!isRunning(s)) return;
+    const k = keyOf(s);
+    const nextIndex = visible(s).find((i) => i > s.index);
+    const target = nextIndex === undefined ? null : stepAt(s, nextIndex).target;
+    let done = false;
+    const advance = () => {
+      if (done) return;
+      done = true;
+      stop();
+      clearTimeout(timer);
+      if (isRunning(stateRef.current) && keyOf(stateRef.current) === k) {
+        clock.current.movedAt = Date.now();
+        dispatch({ type: "next" });
+      }
+    };
+    const timer = setTimeout(advance, WAIT_MS);
+    const stop = watch(() => {
+      if (target && !findTarget(target)) return false;
+      advance();
+      return true;
+    });
+    if (!target || findTarget(target)) advance();
+  }, []);
+
+  const followClick = useCallback(
+    (viaNext: boolean) => {
+      const s = stateRef.current;
+      if (!isRunning(s) || s.phase !== "step") return;
+      const st = stepAt(s);
+      if (st.to) {
+        if (pathRef.current === st.to) {
+          dispatch({ type: "next" });
+          return;
+        }
+        advanceOn.current = st.to;
+        navigatingTo.current = st.to;
+        if (viaNext) void router.navigate({ href: st.to });
+        return;
+      }
+      drawerByTour.current = true;
+      if (viaNext) drawer.current?.open();
+      advanceWhenNextShows();
+    },
+    [router, advanceWhenNextShows],
+  );
+
+  useEffect(() => {
+    if (!shown || !isClick || !targetEl) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.target instanceof Node && targetEl.contains(e.target))
+        followClick(false);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [shown, isClick, targetEl, followClick]);
+
+  // ---- The card's buttons -----------------------------------------------------------------
+
+  const onNext = () => {
+    const s = stateRef.current;
+    if (!isRunning(s)) return;
+    if (s.phase === "opening") {
+      dispatch({ type: "begin", missing: absent });
+      return;
+    }
+    if (stepAt(s).kind === "click") return followClick(true);
+    if (isLast(s)) end("done");
+    else dispatch({ type: "next" });
+  };
+  const onBack = () => {
+    const s = stateRef.current;
+    if (!isRunning(s) || s.phase !== "step") return;
+    const back = [...visible(s)].reverse().find((i) => i < s.index);
+    const to = back === undefined ? null : stepAt(s, back);
+    // Back onto the Menu step: the drawer the tour opened closes again.
+    if (to?.kind === "click" && !to.to && drawerByTour.current) {
+      drawerByTour.current = false;
+      drawer.current?.close();
+    }
+    dispatch({ type: "back" });
+  };
+
+  // ---- Rendering ------------------------------------------------------------------------
+
+  let overlay: ReactNode = null;
+  if (running && !emptyOpening) {
+    const tour: TourId = running.tour;
+    const textOf = (s: TourStep, part: "title" | "body" | "action") =>
+      t(`tours.${tour}.${s.id}.${part}`);
+    let card: ReactNode = null;
+    if (ready) {
+      const placement = shown
+        ? layout.placement
+        : { top: 0, left: 0, docked: null };
+      if (running.phase === "opening") {
+        const intro = stepAt(running, 0);
+        card = (
+          <TourCard
+            ref={cardRef}
+            mode="opening"
+            tourName={t(`tours.${tour}.name`)}
+            title={textOf(intro, "title")}
+            body={textOf(intro, "body")}
+            icon={def?.icon}
+            stepsLabel={t("tours.common.steps", { count: openingCount })}
+            onNext={onNext}
+            nextLabel="next"
+            nextVariant="primary"
+            onEnd={() => end("notNow")}
+            onStopAll={() => end("stopAll")}
+            placement={placement}
+          />
+        );
+      } else if (step) {
+        const last = isLast(running);
+        const fromTarget =
+          step.titleFromTarget && targetEl
+            ? targetEl.textContent?.trim() ||
+              targetEl.getAttribute("aria-label")?.trim() ||
+              ""
+            : "";
+        card = (
+          <TourCard
+            ref={cardRef}
+            mode="step"
+            tourName={t(`tours.${tour}.name`)}
+            title={fromTarget || textOf(step, "title")}
+            body={textOf(step, "body")}
+            count={counter(running)}
+            action={isClick ? textOf(step, "action") : undefined}
+            onBack={isFirst(running) ? undefined : onBack}
+            onNext={onNext}
+            nextLabel={last ? "done" : "next"}
+            nextVariant={isClick || step.extra ? "secondary" : "primary"}
+            onEnd={() => end("close")}
+            extra={
+              step.extra ? (
+                <AppLink
+                  to={step.extra.to}
+                  className={buttonClass("primary", "sm")}
+                  onClick={() => end("goToAccounts")}
+                >
+                  {t(step.extra.labelKey)}
+                </AppLink>
+              ) : undefined
+            }
+            placement={placement}
+          />
+        );
+      }
+    }
+    overlay = (
+      <>
+        <TourOverlay
+          hole={shown ? layout.hole : null}
+          clickThrough={shown && isClick}
+          ring={shown && isClick}
+        />
+        {!ready && spinKey === key && (
+          <div
+            role="status"
+            className="pointer-events-none fixed inset-0 z-[71] flex items-center justify-center text-on-primary"
+          >
+            <Spinner className="h-6 w-6" />
+            <span className="sr-only">{t("common.loading")}</span>
+          </div>
+        )}
+        {card && (
+          // Laid out unseen first, so the card can be measured before it is placed.
+          <div className={shown ? undefined : "invisible"}>{card}</div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <TourContext.Provider value={api}>
+      {children}
+      {/* Inside the open drawer's slot, both layers share its stacking context: the drawer
+          (z-40) would otherwise sit the card under a body-level overlay. */}
+      {overlay && createPortal(overlay, slot ?? document.body)}
+    </TourContext.Provider>
+  );
+}

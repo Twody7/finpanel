@@ -22,6 +22,7 @@ import { AuthGuard } from "./AuthGuard";
 import { SessionGate } from "./SessionUnavailable";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
 import { GuideProvider, GuideRouteSync } from "./guide";
+import { TourProvider } from "./tours/TourProvider";
 
 // Pages load on demand, so the first visit fetches the shell and the page it asked for, not
 // all of them. The setup wizard and Admin carry the password-strength dictionaries, which
@@ -97,16 +98,20 @@ const rootRoute = createRootRoute({
 // it. When each route rendered its own <Layout>, every click on the sidebar tore the shell
 // down and rebuilt it collapsed, under a pointer that was still hovering it. Bank syncs are
 // followed here too, above the pages, so Home and Accounts share them. While the session
-// can't be read, SessionGate shows why on a page of its own instead of the shell.
+// can't be read, SessionGate shows why on a page of its own instead of the shell. The guided
+// tours sit inside it too, under the guide panel's state, so they run only once signed in and
+// past the first sign-in's screens, never on the setup wizard or sign-in.
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
   component: () => (
     <SessionGate>
       <SyncTrackingProvider>
-        <Layout>
-          <Outlet />
-        </Layout>
+        <TourProvider>
+          <Layout>
+            <Outlet />
+          </Layout>
+        </TourProvider>
       </SyncTrackingProvider>
     </SessionGate>
   ),
