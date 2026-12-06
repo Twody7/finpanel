@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Drives the Expenses additions against the real stack:
-// - an entry added by hand, and its web search;
+// - an entry added by hand, which offers no web search (only a bank's text is looked up;
+//   this stack has no bank entries, so the search link itself is the unit tests');
 // - an edit from its view, and a named rule with an exact amount;
 // - a delete with undo, and the household's search engine.
 // It runs last (project "expenses" in playwright.config.ts) and in serial, on its own
@@ -10,8 +11,6 @@ test.describe.configure({ mode: "serial" });
 
 const WALLET = "E2E Wallet";
 const SHOP = "E2E Corner Bakery";
-// "E2E" carries a digit, so the web search leaves it out.
-const SEARCHED = "Corner Bakery";
 
 const thisMonth = () => {
   const d = new Date();
@@ -21,8 +20,12 @@ const expenses = (page: Page) =>
   page.goto(`/expenses?month=${thisMonth()}&view=all`);
 const row = (page: Page) => page.getByRole("row", { name: new RegExp(SHOP) });
 
-// The web search is the row's own control, before its description: never a menu item.
-async function expectNoSearchInMenu(page: Page) {
+// An entry typed by hand has nothing to look up: no search on its row, none in its menu.
+async function expectNoWebSearch(page: Page) {
+  await expect(row(page).getByRole("link", { name: /^Search/ })).toHaveCount(0);
+  await expect(row(page).getByRole("button", { name: /^Search/ })).toHaveCount(
+    0,
+  );
   await row(page)
     .getByRole("button", { name: `More actions for ${SHOP}` })
     .click();
@@ -102,19 +105,10 @@ test("adds a transaction by hand, categorised", async ({ page }) => {
   await expect(row(page)).toContainText("Added by hand");
 });
 
-test("searches it on the web with only its cleaned text", async ({ page }) => {
+test("offers no web search on an entry added by hand", async ({ page }) => {
   await expenses(page);
-  // No Brave key is set, so the control is a link to the engine, never opened here.
-  const link = row(page).getByRole("link", {
-    name: `Search Google for “${SEARCHED}”`,
-  });
-  await expect(link).toHaveAttribute(
-    "href",
-    "https://www.google.com/search?q=Corner%20Bakery",
-  );
-  await expect(link).toHaveAttribute("target", "_blank");
-  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  await expectNoSearchInMenu(page);
+  await expect(row(page)).toContainText("Added by hand");
+  await expectNoWebSearch(page);
 });
 
 test("edits it from its view", async ({ page }) => {
@@ -176,19 +170,21 @@ test("deletes it, then undoes the delete", async ({ page }) => {
   await expect(row(page)).toContainText("Food");
 });
 
-test("uses the household's search engine", async ({ page }) => {
+test("keeps the household's search engine", async ({ page }) => {
   await page.goto("/admin/integrations");
   const card = page.getByRole("region", { name: "Web search" });
   await card.getByLabel("Search engine").selectOption("duckduckgo");
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByLabel("Search engine")).toHaveValue("duckduckgo");
-  await expenses(page);
+  await page.reload();
   await expect(
-    row(page).getByRole("link", {
-      name: `Search DuckDuckGo for “${SEARCHED}”`,
-    }),
-  ).toHaveAttribute("href", "https://duckduckgo.com/?q=Corner%20Bakery");
-  await expectNoSearchInMenu(page);
+    page
+      .getByRole("region", { name: "Web search" })
+      .getByLabel("Search engine"),
+  ).toHaveValue("duckduckgo");
+  // Still nothing to look up on the entry typed by hand, whatever the engine.
+  await expenses(page);
+  await expectNoWebSearch(page);
 });
 
 test("the rule's matched count opens the entries it counted, and Back returns to the month", async ({

@@ -485,10 +485,12 @@ export function MobileList({
         }
         // Left of the description, as in the table, never among the actions. The results
         // open over the sheet, which stays: closing them comes back here to pick the
-        // category just looked up. A pending entry offers this alone.
+        // category just looked up. A pending entry offers this alone; an entry typed by
+        // hand has nothing to look up.
         leading={
           sheetRow &&
-          onSearch && (
+          onSearch &&
+          sheetRow.source !== "manual" && (
             <WebSearchControl
               row={sheetRow}
               size="md"

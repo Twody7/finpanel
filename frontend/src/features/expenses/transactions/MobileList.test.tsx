@@ -760,10 +760,15 @@ describe("searching an entry on the web", () => {
       await screen.findByRole("button", { name: /Corner Bakery/ }),
     );
     const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
-    await within(sheet).findByRole("link", { name: LINK });
-    const grid = within(sheet).getByRole("button", {
-      name: "Count in another month",
-    }).parentElement;
+    const grid = (
+      await within(sheet).findByRole("button", {
+        name: "Count in another month",
+      })
+    ).parentElement;
+    // An entry typed by hand has nothing to look up: no search beside its description.
+    expect(
+      within(sheet).queryByRole("link", { name: LINK }),
+    ).not.toBeInTheDocument();
     expect(grid).toHaveClass("grid", "grid-cols-2");
     const actions = Array.from(grid?.children ?? []);
     // Edit is the pencil in the header now, not one of the actions.

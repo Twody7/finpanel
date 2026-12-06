@@ -141,3 +141,34 @@ test("Enter on the search link is the link's: the category picker stays shut", a
   fireEvent.keyDown(link.closest("td")!, { key: "Enter" });
   expect(await screen.findByRole("listbox")).toBeInTheDocument();
 });
+
+test("an entry added by hand has nothing to look up: no search, the empty cell kept", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t1",
+            description: "Corner Bakery",
+            search_text: "Corner Bakery",
+          }),
+          txn({
+            id: "t3",
+            description: "Window cleaner",
+            search_text: "Window cleaner",
+            source: "manual",
+          }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  await within(grid).findByRole("link", { name: LINK });
+  const typed = within(grid).getByText("Window cleaner").closest("tr")!;
+  expect(
+    within(typed).queryByRole("link", { name: /^Search/ }),
+  ).not.toBeInTheDocument();
+  // Its cell stays, so its description starts where the others do.
+  expect(within(typed).getAllByRole("gridcell")[2]).toBeEmptyDOMElement();
+});

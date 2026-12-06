@@ -145,6 +145,26 @@ export const TABLE_COLUMNS =
   "grid-cols-[2.5rem_7rem_2.25rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]";
 
 /**
+ * The toolbar's placements over those columns, with the web search column (Expenses) and
+ * without it (a tracker's page: its entries are mostly typed by hand, so there is nothing to
+ * look up). Literal strings, so Tailwind finds every class.
+ */
+const GRID = {
+  search: {
+    columns: TABLE_COLUMNS,
+    left: "col-span-4",
+    description: "col-start-4",
+    category: "col-start-6",
+  },
+  plain: {
+    columns: "grid-cols-[2.5rem_7rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]",
+    left: "col-span-3",
+    description: "col-start-3",
+    category: "col-start-5",
+  },
+} as const;
+
+/**
  * The card width (rem) from which the toolbar is one row; below it, two rows. Measured with
  * Hide categorised showing, in Inter at 14px:
  *   pl-4 16 + views 344 + gap 12 + Hide 180 + gap 12 + search 184 (its placeholder whole)
@@ -246,6 +266,9 @@ export function TriageTable({
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const trackerId = tracker?.id;
+  // Web search is Expenses': a tracker's page lists entries a person mostly typed.
+  const webSearch = !tracker;
+  const cols = GRID[webSearch ? "search" : "plain"];
   const categoryData = useCategories(true, { includeTrackers: true }).data;
   const trackerList = useAllTrackers();
   // Named on the rows only in Expenses: a tracker's page is the tracker.
@@ -1400,7 +1423,7 @@ export function TriageTable({
             canLinkBill={linkable}
             onLinkBill={setLinkRow}
             onCountMonth={setMonthRow}
-            onSearch={setSearchRow}
+            onSearch={webSearch ? setSearchRow : undefined}
             focusRow={listed ? focusTarget : undefined}
             onRowFocused={() => entryFocused.current?.()}
             renderEditor={(row, ends) => (
@@ -1503,7 +1526,7 @@ export function TriageTable({
       onRemember={() => rememberFromMenu(r)}
       onLinkBill={linkable(r) ? () => setLinkRow(r) : undefined}
       onCountIn={() => setMonthRow(r)}
-      onSearch={setSearchRow}
+      onSearch={webSearch ? setSearchRow : undefined}
       onDeleteEntry={() => removeEntry(r)}
       onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
     />
@@ -1541,7 +1564,7 @@ export function TriageTable({
               The filters leave with the table when the sorted card stands in for it. */}
           <div
             data-testid="table-toolbar"
-            className={`grid ${TABLE_COLUMNS} items-center gap-y-3 py-3`}
+            className={`grid ${cols.columns} items-center gap-y-3 py-3`}
           >
             {bulk && (
               <div className="col-span-full row-start-1 flex min-h-10 items-center px-4">
@@ -1549,7 +1572,7 @@ export function TriageTable({
               </div>
             )}
             <div
-              className={`contents col-span-4 min-w-0 items-center gap-3 pl-4 pr-3 ${bulk ? one.hidden : one.flex}`}
+              className={`contents ${cols.left} min-w-0 items-center gap-3 pl-4 pr-3 ${bulk ? one.hidden : one.flex}`}
             >
               {!bulk && (
                 <div
@@ -1560,10 +1583,10 @@ export function TriageTable({
                   {!oneRow && addEntry}
                 </div>
               )}
-              {/* col-start-4 is TABLE_COLUMNS' Description column. */}
+              {/* cols.description is the Description column. */}
               {!allSorted && (
                 <div
-                  className={`col-start-4 row-start-2 flex min-w-0 flex-col gap-3 px-3 [@container(min-width:74.5rem)]:flex-row ${one.contents}`}
+                  className={`${cols.description} row-start-2 flex min-w-0 flex-col gap-3 px-3 [@container(min-width:74.5rem)]:flex-row ${one.contents}`}
                 >
                   {searchFilter}
                   {accountFilter}
@@ -1575,11 +1598,11 @@ export function TriageTable({
               className={`contents col-span-3 min-w-0 items-center justify-end gap-2 pl-2 pr-3 ${bulk ? one.hidden : one.flex}`}
             >
               {!allSorted && (
-                // col-start-6 is TABLE_COLUMNS' Category column. px-2 on two rows, like the
+                // cols.category is the Category column. px-2 on two rows, like the
                 // Category header; on one row the cell's pl-2. Either way level with the
                 // pickers' left edge.
                 <div
-                  className={`col-start-6 row-start-2 min-w-0 flex-1 self-start px-2 ${one.px0}`}
+                  className={`${cols.category} row-start-2 min-w-0 flex-1 self-start px-2 ${one.px0}`}
                 >
                   {categoryFilter}
                 </div>
@@ -1665,10 +1688,14 @@ export function TriageTable({
                   )}
                 </button>
               </th>
-              {/* The rows' web search, before their description. */}
-              <th scope="col" className={`${HEAD} w-9 px-0.5`}>
-                <span className="sr-only">{t("expenses.table.webSearch")}</span>
-              </th>
+              {/* The rows' web search, before their description (Expenses only). */}
+              {webSearch && (
+                <th scope="col" className={`${HEAD} w-9 px-0.5`}>
+                  <span className="sr-only">
+                    {t("expenses.table.webSearch")}
+                  </span>
+                </th>
+              )}
               <th scope="col" className={TH}>
                 {t("expenses.table.description")}
               </th>
@@ -1703,7 +1730,7 @@ export function TriageTable({
                 <tr className="border-t border-border">
                   <th
                     scope="rowgroup"
-                    colSpan={8}
+                    colSpan={webSearch ? 8 : 7}
                     className="h-10 bg-surface-subtle px-4 text-left text-xs font-medium text-text-muted"
                   >
                     {t("trackers.entries.noDate")}
