@@ -9,6 +9,8 @@ import { buttonClass } from "@/shared/ui/Button";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
+import "./tour";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import {
   readLastTracker,
@@ -58,7 +60,7 @@ export function TrackersPage() {
   if (found)
     return (
       <div className={PAGE}>
-        <PageHeader title={found.name} />
+        <PageHeader title={found.name} actions={<ShowMeAround />} />
         <EmptyState
           icon={<Layers />}
           title={t("trackers.archivedPage.title", { name: found.name })}
@@ -79,7 +81,7 @@ export function TrackersPage() {
   if (trackers.isError)
     return (
       <div className={PAGE}>
-        <PageHeader title={t("trackers.title")} />
+        <PageHeader title={t("trackers.title")} actions={<ShowMeAround />} />
         <Alert tone="danger" role="alert">
           {errorMessage(trackers.error, t)}
         </Alert>
@@ -88,7 +90,7 @@ export function TrackersPage() {
   if (all && !target)
     return (
       <div className={PAGE}>
-        <PageHeader title={t("trackers.title")} />
+        <PageHeader title={t("trackers.title")} actions={<ShowMeAround />} />
         <EmptyState
           icon={<Layers />}
           title={t("trackers.none.title")}

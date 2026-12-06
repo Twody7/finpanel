@@ -5,6 +5,8 @@ type Props = {
   title: string;
   body?: string;
   action?: ReactNode;
+  /** `data-*` attributes for the action's wrapper (the guided tours' hooks). */
+  actionProps?: Record<`data-${string}`, string>;
   /** Heading level for the title; a page with no other heading passes "h1". */
   titleAs?: "h1" | "h2" | "h3";
   /** "card" stands alone on a page; "inline" sits inside a card that already has a border. */
@@ -21,6 +23,7 @@ export function EmptyState({
   title,
   body,
   action,
+  actionProps,
   titleAs: Title = "h2",
   variant = "card",
   titleRef,
@@ -54,7 +57,11 @@ export function EmptyState({
           {body}
         </p>
       )}
-      {action && <div className="mt-3">{action}</div>}
+      {action && (
+        <div className="mt-3" {...actionProps}>
+          {action}
+        </div>
+      )}
     </div>
   );
 }

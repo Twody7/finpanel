@@ -148,6 +148,7 @@ export function ItemsCard({
             size="sm"
             icon={<Plus aria-hidden="true" className="h-4 w-4" />}
             onClick={() => show({ kind: "add" })}
+            data-tour="networth.items"
           >
             {t("networth.items.add")}
           </Button>

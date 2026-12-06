@@ -176,7 +176,11 @@ export function UtilityTable(props: Props) {
   const errorMonths = utility.months.filter((m) => m.month in errors);
 
   return (
-    <section aria-labelledby={headingId} className={`${CARD} pb-2`}>
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} pb-2`}
+      data-tour="utilities.table"
+    >
       <SectionHeader
         titleId={headingId}
         title={t("utilities.table.title")}

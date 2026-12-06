@@ -13,6 +13,7 @@ import { Button, buttonClass } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useUtilities, type UtilityOut } from "./api";
@@ -24,6 +25,7 @@ import type { UtilitiesSearch } from "./search";
 import { UtilityTable } from "./UtilityTable";
 import { WIDE_TIER_QUERY, WIDE_TIER_REM } from "./across";
 import { YEAR_SWITCHER_BOX, YearSwitcher } from "./YearSwitcher";
+import "./tour";
 
 /** Wide: one column, months across. Split: summary and chart beside a months-down table. */
 type Tier = "wide" | "split" | "narrow";
@@ -167,7 +169,9 @@ export function UtilitiesPage() {
       {body}
     </section>
   );
-  const plainHeader = <PageHeader title={t("utilities.title")} />;
+  const plainHeader = (
+    <PageHeader title={t("utilities.title")} actions={<ShowMeAround />} />
+  );
 
   if (!data && query.isError)
     return page(
@@ -193,6 +197,7 @@ export function UtilitiesPage() {
         titleAs="h2"
         title={t("utilities.empty.title")}
         body={t("utilities.empty.body")}
+        actionProps={{ "data-tour": "utilities.categories" }}
         action={
           <AppLink to="/admin/categories" className={buttonClass("primary")}>
             {t("utilities.empty.action")}
@@ -215,6 +220,7 @@ export function UtilitiesPage() {
       size="sm"
       icon={<Upload aria-hidden="true" className="h-4 w-4" />}
       onClick={() => setImportOpen(true)}
+      data-tour="utilities.import"
     >
       {t("utilities.table.import")}
     </Button>
@@ -273,6 +279,7 @@ export function UtilitiesPage() {
               to="/admin/categories"
               search={{ category: selected.category_id }}
               className="link"
+              data-tour="utilities.unit"
             >
               {t("utilities.noUnit.link")}
             </AppLink>
@@ -306,38 +313,43 @@ export function UtilitiesPage() {
     <PageHeader
       title={t("utilities.title")}
       actions={
-        <YearSwitcher
-          year={year ?? data.year}
-          min={data.years[0] ?? data.year}
-          max={data.years.at(-1) ?? data.year}
-          onChange={goYear}
-        />
+        <>
+          <YearSwitcher
+            year={year ?? data.year}
+            min={data.years[0] ?? data.year}
+            max={data.years.at(-1) ?? data.year}
+            onChange={goYear}
+          />
+          <ShowMeAround />
+        </>
       }
     />,
     // The strip and its panel are one block, as on Expenses.
     <div className="flex flex-col gap-4">
-      <Tabs
-        label={t("utilities.tabs")}
-        tabs={utilities.map((u) => ({
-          key: u.category_id,
-          label: u.name,
-          icon: (
-            <span aria-hidden="true" className="emoji">
-              {u.emoji}
-            </span>
-          ),
-          truncate: true,
-        }))}
-        value={selected.category_id}
-        onChange={(id) =>
-          void navigate({
-            to: ROUTE,
-            params: { tab: id },
-            search: (prev: UtilitiesSearch) => prev,
-            replace: true,
-          })
-        }
-      />
+      <div data-tour="utilities.tabs">
+        <Tabs
+          label={t("utilities.tabs")}
+          tabs={utilities.map((u) => ({
+            key: u.category_id,
+            label: u.name,
+            icon: (
+              <span aria-hidden="true" className="emoji">
+                {u.emoji}
+              </span>
+            ),
+            truncate: true,
+          }))}
+          value={selected.category_id}
+          onChange={(id) =>
+            void navigate({
+              to: ROUTE,
+              params: { tab: id },
+              search: (prev: UtilitiesSearch) => prev,
+              replace: true,
+            })
+          }
+        />
+      </div>
       <div
         role="tabpanel"
         id={tabPanelId(selected.category_id)}

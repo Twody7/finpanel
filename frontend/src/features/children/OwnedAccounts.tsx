@@ -90,6 +90,7 @@ export function OwnedAccounts({ overview }: { overview: Overview }) {
     <section
       aria-labelledby={titleId}
       className={`${CARD} ${CARD_PADDING} flex flex-col gap-2`}
+      data-tour="children.accounts"
     >
       <SectionHeader titleId={titleId} title={t("children.accounts.title")} />
       {owned.length === 0 ? (
