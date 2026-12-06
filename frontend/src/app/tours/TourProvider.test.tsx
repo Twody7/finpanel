@@ -129,6 +129,8 @@ beforeAll(() => {
             action: "Open the menu",
           },
           entry: { title: "Entry title", body: "Entry body" },
+          unlisted: { title: "Unlisted title", body: "Unlisted body" },
+          entry2: { title: "Entry two title", body: "Entry two body" },
         },
         trackers: {
           name: "Guide tour",
@@ -252,6 +254,14 @@ beforeEach(() => {
       { id: "first", target: "t.pfirst", kind: "look" },
       { id: "menu", target: "t.menu", kind: "click" },
       { id: "entry", target: "t.entry", kind: "look" },
+      // A drawer entry for a page the drawer doesn't list: never in the page.
+      {
+        id: "unlisted",
+        target: "t.unlisted",
+        kind: "look",
+        optional: true,
+      },
+      { id: "entry2", target: "t.entry2", kind: "look" },
     ],
   });
   registerTour({
@@ -299,8 +309,10 @@ function DrawerPage() {
       <button type="button" data-tour="t.menu" onClick={() => setOpen(true)}>
         Menu
       </button>
+      {/* As in Layout: the drawer's entries are in the page while it is closed, hidden. */}
       <nav aria-label="Drawer" style={open ? undefined : { display: "none" }}>
-        {open && <div data-tour="t.entry">Entry</div>}
+        <div data-tour="t.entry">Entry</div>
+        <div data-tour="t.entry2">Entry two</div>
         <button type="button" onClick={() => setOpen(false)}>
           Close drawer
         </button>
@@ -1014,15 +1026,82 @@ describe("TourProvider", () => {
     expect(within(card).getByRole("button", { name: "Done" })).toBeVisible();
   });
 
-  it("a replay doesn't count steps behind a click step as missing (the drawer's entries)", async () => {
+  it("a replay counts the closed drawer's entries that are in the page, not the ones it doesn't list", async () => {
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
     await user.click(
       await screen.findByRole("button", { name: "Show me around" }),
     );
     expect(
-      within(await tourCard("Drawer tour")).getByText("1 of 3"),
+      within(await tourCard("Drawer tour")).getByText("1 of 4"),
     ).toBeInTheDocument();
+  });
+
+  it("on a phone, the opening card leaves out drawer entries not in the page, and no step waits for them", async () => {
+    wide = false;
+    const user = userEvent.setup();
+    const { puts } = setup("/p");
+    const opening = await tourCard("Drawer tour");
+    expect(within(opening).getByText("4 steps")).toBeInTheDocument();
+    await user.click(within(opening).getByRole("button", { name: "Start" }));
+    const card = () => screen.getByRole("dialog", { name: "Drawer tour" });
+    await waitFor(() => expect(within(card()).getByText("D first")));
+    expect(within(card()).getByText("1 of 4")).toBeInTheDocument();
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(within(card()).getByText("Open the menu")));
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(within(card()).getByText("Entry title")));
+    expect(within(card()).getByText("3 of 4")).toBeInTheDocument();
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    // Straight on: the unlisted entry was known missing from the start (no 2 s wait).
+    await waitFor(() => expect(within(card()).getByText("Entry two title")), {
+      timeout: 300,
+    });
+    expect(within(card()).getByText("4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText("Unlisted title")).toBeNull();
+    // Done in the drawer: it closes, the tour is marked once, the Menu button has the focus.
+    await user.click(within(card()).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus(),
+    );
+    expect(puts).toEqual(["children"]);
+  });
+
+  it("a phone tour that ends in the drawer closes it and gives the focus to the Menu button", async () => {
+    wide = false;
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    const card = () => screen.getByRole("dialog", { name: "Drawer tour" });
+    await tourCard("Drawer tour");
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(within(card()).getByText("Open the menu")));
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(within(card()).getByText("Entry title")));
+    await user.click(within(card()).getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(within(card()).getByText("Entry two title")));
+    expect(card().closest("[data-tour-slot]")).not.toBeNull();
+    await user.click(within(card()).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Drawer tour" })).toBeNull(),
+    );
+    expect(screen.getByText("Entry")).not.toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus(),
+    );
+  });
+
+  it("a tour registered after the page has settled (its module loaded late) still starts", async () => {
+    const def = TOURS.get("trackers");
+    TOURS.delete("trackers");
+    setup("/g");
+    await screen.findByText("G");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("dialog", { name: "Guide tour" })).toBeNull();
+    act(() => registerTour(def!));
+    expect(await tourCard("Guide tour")).toBeInTheDocument();
   });
 
   it("when a replay ends, the focus goes back to Show me around", async () => {

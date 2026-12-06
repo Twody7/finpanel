@@ -6,6 +6,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -38,9 +39,10 @@ import {
   stepAt,
   visible,
   type EndReason,
+  type EngineState,
   type RunningState,
 } from "./engine";
-import { TOURS, tourForPath } from "./registry";
+import { TOURS, subscribeTours, tourForPath, toursVersion } from "./registry";
 import { TourContext, type TourApi } from "./TourContext";
 import type { TourDefinition, TourId, TourStep } from "./types";
 // The welcome belongs to no page module, so the engine registers it.
@@ -166,16 +168,27 @@ function restoreFocus(saved: HTMLElement | null, replay: boolean) {
 
 /**
  * The steps from `from` on that are on this page (no `route`, or `path`) and whose control
- * isn't there, up to the first click step: what follows a click (a drawer it opens) isn't on
- * screen yet.
+ * isn't there, up to the first click step that moves to another page. The steps after a click
+ * without `to` (the phone's Menu) are in the drawer it opens, not laid out yet: their control
+ * counts as there when it is in the page at all (a page the drawer doesn't list has no entry).
  */
 function absentHere(steps: TourStep[], from: number, path: string): number[] {
   const out: number[] = [];
+  let inDrawer = false;
   for (let i = from; i < steps.length; i++) {
     const s = steps[i] as TourStep;
     if (s.route && trim(s.route) !== path) break;
-    if (s.target && !findTarget(s.target)) out.push(i);
-    if (s.kind === "click") break;
+    if (
+      s.target &&
+      !(inDrawer
+        ? document.querySelector(`[data-tour="${s.target}"]`)
+        : findTarget(s.target))
+    )
+      out.push(i);
+    if (s.kind === "click") {
+      if (s.to) break;
+      inDrawer = true;
+    }
   }
   return out;
 }
@@ -240,6 +253,8 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const clock = useRef({ startedAt: 0, movedAt: 0 });
   const drawer = useRef<{ open: () => void; close: () => void } | null>(null);
   const drawerByTour = useRef(false);
+  /** The hook of the click step that opened the drawer (the phone's Menu button). */
+  const drawerOpener = useRef<string | null>(null);
   /** Set the moment a tour is told to end, before its state has re-rendered: effects still
    *  running in that commit must not move it on (or navigate back to its page). */
   const ending = useRef(false);
@@ -276,6 +291,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
         : null;
     clock.current = { startedAt: Date.now(), movedAt: clock.current.movedAt };
     drawerByTour.current = false;
+    drawerOpener.current = null;
     navigatingTo.current = null;
     advanceOn.current = null;
     ending.current = false;
@@ -327,8 +343,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   // ---- Ending ---------------------------------------------------------------------------
 
+  /** The ended state already handled: closing the drawer drops its slot, which runs this
+   *  effect again before the reset has rendered, and that second run must change nothing (it
+   *  would mark the tour again and send the focus to the page instead of the Menu button). */
+  const handledEnd = useRef<EngineState | null>(null);
   useEffect(() => {
-    if (state.phase !== "ended") return;
+    if (state.phase !== "ended" || handledEnd.current === state) return;
+    handledEnd.current = state;
     // A tour that comes due here now waits for a later visit (one at a time). Go to Accounts
     // is on its way to the page whose tour comes due on arrival.
     if (state.reason !== "goToAccounts") blocked.current = pathRef.current;
@@ -337,12 +358,18 @@ export function TourProvider({ children }: { children: ReactNode }) {
     navigatingTo.current = null;
     advanceOn.current = null;
     stopAdvanceWatch.current?.();
-    // The tour opened the phone drawer: closing it gives the focus back to the Menu button.
+    // The tour opened the phone drawer: it closes, and the focus goes to the Menu button.
     const closeDrawer = drawerByTour.current && slot !== null;
     drawerByTour.current = false;
     if (closeDrawer) drawer.current?.close();
-    else
-      pendingFocus.current = { el: savedFocus.current, replay: state.replay };
+    const opener =
+      closeDrawer && drawerOpener.current
+        ? findTarget(drawerOpener.current)
+        : null;
+    pendingFocus.current = {
+      el: opener ?? savedFocus.current,
+      replay: state.replay,
+    };
     savedFocus.current = null;
     dispatch({ type: "reset" });
   }, [state, markSeen, setToursOff, slot]);
@@ -415,6 +442,9 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   const seenKey = tours.seen.join(",");
   const [holdTick, setHoldTick] = useState(0);
+  // A page's tour registers when its lazy module loads, possibly after everything else here
+  // has settled (all its data cached): look again then.
+  const registered = useSyncExternalStore(subscribeTours, toursVersion);
   useEffect(() => {
     if (running || tours.off || fetching > 0 || guide.open) return;
     if (blocked.current === pathname) return;
@@ -450,6 +480,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     pathname,
     seenKey,
     holdTick,
+    registered,
     start,
   ]);
 
@@ -787,6 +818,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
         return;
       }
       drawerByTour.current = true;
+      drawerOpener.current = st.target;
       if (viaNext) drawer.current?.open();
       advanceWhenNextShows();
     },
