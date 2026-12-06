@@ -97,7 +97,9 @@ services:
     # FINPANEL_HTTP_BIND=0.0.0.0 only when the TLS proxy runs on another host.
     ports: ["${FINPANEL_HTTP_BIND:-127.0.0.1}:${FINPANEL_HTTP_PORT:-8080}:8080"]
     read_only: true
-    tmpfs: [/tmp, /var/cache/nginx, /var/run]
+    # nginx buffers request bodies over 16 KB in /var/cache/nginx: a size, so slow uploads fail
+    # there rather than take the host's memory (four of DEGIRO's 11m previews fit).
+    tmpfs: [/tmp, "/var/cache/nginx:size=64m", /var/run]
     volumes:
       # The image renders its template into /etc/nginx/conf.d at start-up, as the unprivileged
       # nginx user, so that one directory needs to be a writable scratch mount.

@@ -193,3 +193,13 @@ async def test_archived_refused(
 
 async def test_unknown_category_404(logged_in: httpx.AsyncClient) -> None:
     assert (await _put(logged_in, uuid.uuid4(), "2026-03", "5")).status_code == 404
+
+
+@pytest.mark.parametrize("month", ["0000-01", "9999-12"])
+async def test_a_month_no_calendar_reaches_is_a_422(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient, month: str
+) -> None:
+    async with committed(app) as s:
+        cat = await _utility(s, household, "Power", "kWh")
+    r = await _put(logged_in, cat, month, "1")
+    assert r.status_code == 422

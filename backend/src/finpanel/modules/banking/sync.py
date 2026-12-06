@@ -188,7 +188,15 @@ async def sync_account(
         # before the error, which is correct: a sync that didn't finish shouldn't leave partial
         # writes committed, and the window is re-read on the next run regardless.
         await session.rollback()
-        return await _record_failure(session, account, result, "error", exc)
+        # The text is fixed: an exception's own (an IntegrityError's statement and parameters,
+        # a dropped connection's host) would reach every member's Accounts page. The detail
+        # goes to the log only, redacted.
+        log.warning(
+            "account sync crashed",
+            exc_info=True,
+            extra={"account_id": result.account_id, "error_type": type(exc).__name__},
+        )
+        return await _record_failure(session, account, result, "error", CRASHED)
     account.last_synced_at = moment
     account.last_sync_status = "ok"
     account.last_sync_error = None
@@ -196,12 +204,15 @@ async def sync_account(
     return result
 
 
+CRASHED = "finpanel couldn't finish syncing this account: it will try again at the next sync."
+
+
 async def _record_failure(
     session: AsyncSession,
     account: Account,
     result: SyncResult,
     status: str,
-    exc: Exception,
+    exc: Exception | str,
 ) -> SyncResult:
     """Record the failure on the account and leave `last_synced_at` where it was.
 
@@ -214,7 +225,8 @@ async def _record_failure(
     `result.account_id` rather than `account.id` for exactly that reason - `account.id` could
     be expired too, and reading it outside of an awaited call would raise, not reload.
     """
-    result.status, result.error = status, str(exc)
+    error = str(exc)
+    result.status, result.error = status, error
     # Identifiers only. No provider payload, no account number, no session id.
     log.warning(
         "account sync failed",
@@ -222,7 +234,7 @@ async def _record_failure(
     )
     try:
         account.last_sync_status = status
-        account.last_sync_error = str(exc)
+        account.last_sync_error = error
         await session.flush()
     except (StaleDataError, ObjectDeletedError):
         # The account was deleted while it synced: there is no row left to record this on,

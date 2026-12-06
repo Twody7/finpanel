@@ -16,16 +16,19 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
+from finpanel.core.http import request
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     AuthorizationStart,
@@ -44,12 +47,38 @@ from finpanel.modules.banking.provider import (
 )
 from finpanel.modules.settings.keypair import load_rsa_private_key
 
-BASE_URL = "https://api.enablebanking.com"
+HOST = "api.enablebanking.com"
+BASE_URL = f"https://{HOST}"
+
+
+def _https_page(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+class _QuietEnableBankingRequests(logging.Filter):
+    """httpx logs every request line at INFO: a disconnect's carries the bank session id (a
+    credential, stored encrypted), a sync's the account uid and the dates read. Drop them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return HOST not in record.getMessage()
+
+
+# addFilter ignores a filter it already holds, so re-importing this module adds nothing.
+_QUIET = _QuietEnableBankingRequests()
+logging.getLogger("httpx").addFilter(_QUIET)
 # The provider's ceiling is 86400; a short token limits the damage if one ever leaks.
 TOKEN_TTL_SECONDS = 3600
 _REFRESH_MARGIN_SECONDS = 60
 _SECONDS_PER_DAY = 86400
 _REQUEST_TIMEOUT_SECONDS = 30.0
+# One call in all, and its decoded answer: httpx's timeout is per read, and it would inflate a
+# gzip bomb whole. A transactions page is a few hundred KB.
+_DEADLINE_SECONDS = 60.0
+_MAX_BODY_BYTES = 10_000_000
 # Enable Banking's error codes are upper-case words joined by underscores
 # ("REDIRECT_URI_NOT_ALLOWED"). Only something of that shape is ever repeated in a message;
 # the underscore is required because an IBAN is otherwise upper-case alphanumerics too.
@@ -109,6 +138,22 @@ def _as_datetime(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+_MAX_AMOUNT = Decimal("1e14")
+_MIN_AMOUNT_EXPONENT = -18
+# A consent lasts at most a few years: a longer one, a negative one or no number is no answer.
+_MAX_CONSENT_SECONDS = 10 * 365 * _SECONDS_PER_DAY
+
+
+def _consent_days(seconds: Any) -> int:
+    """`maximum_consent_validity` (SECONDS) in whole days; 0 when it isn't a sane number
+    (JSON's 1e400 is a float infinity, and int() of it raises)."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float):
+        return 0
+    if not 0 <= seconds <= _MAX_CONSENT_SECONDS:  # NaN fails this too
+        return 0
+    return int(seconds) // _SECONDS_PER_DAY
+
+
 def _amount(node: Any) -> tuple[Decimal, str]:
     """Amount and currency, or `ProviderUnavailable`.
 
@@ -122,6 +167,14 @@ def _amount(node: Any) -> tuple[Decimal, str]:
         value = Decimal(str(node["amount"]))
     except (KeyError, TypeError, InvalidOperation) as exc:
         raise ProviderUnavailable("The bank sent an unreadable amount") from exc
+    # Stored as Numeric(18, 4): NaN would be kept (and turn every total it reaches into NaN),
+    # 1e14 or more overflows, and an exponent like 1e-99999999 can't even be sent.
+    if (
+        not value.is_finite()
+        or abs(value) >= _MAX_AMOUNT
+        or int(value.as_tuple().exponent) < _MIN_AMOUNT_EXPONENT
+    ):
+        raise ProviderUnavailable("The bank sent an amount no account holds")
     return value, str(node.get("currency") or "")
 
 
@@ -281,9 +334,12 @@ class EnableBankingProvider:
         json_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            response = await self._client.request(
+            response = await request(
+                self._client,
                 method,
                 f"{self._base_url}{path}",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_SECONDS,
                 params=params,
                 json=json_body,
                 headers=self._headers(),
@@ -313,14 +369,12 @@ class EnableBankingProvider:
         # `maximum_consent_validity` is SECONDS: banks report 15552000, meaning 180 days.
         # Converting here is the single most important thing this adapter does; treating the
         # number as days would ask for a 180-year consent and break every connection.
-        validity = entry.get("maximum_consent_validity")
-        days = int(validity) // _SECONDS_PER_DAY if isinstance(validity, int | float) else 0
+        days = _consent_days(entry.get("maximum_consent_validity"))
         psu_types = entry.get("psu_types")
         return ProviderBank(
             name=str(entry.get("name") or ""),
             country=str(entry.get("country") or ""),
             bic=_text(entry.get("bic")),
-            logo=_text(entry.get("logo")),
             psu_types=tuple(str(p) for p in psu_types) if isinstance(psu_types, list) else (),
             beta=bool(entry.get("beta")),
             max_consent_days=days,
@@ -342,6 +396,11 @@ class EnableBankingProvider:
         url = _text(body.get("url"))
         if url is None:
             raise ProviderUnavailable("Enable Banking did not return an authorisation URL")
+        # The browser is sent wherever this says: an https page with a host, nothing else.
+        if not _https_page(url):
+            raise ProviderUnavailable(
+                "Enable Banking returned an authorisation URL that isn't https"
+            )
         return AuthorizationStart(url=url)
 
     async def create_session(self, code: str) -> ProviderSession:

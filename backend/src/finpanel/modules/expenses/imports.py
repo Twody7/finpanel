@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections import defaultdict
 from collections.abc import Mapping
@@ -57,8 +58,14 @@ async def preview(
     household = await household_service.require_household(session)
     sep = decimal_separator or default_separator(household.locale, household.number_format)
     try:
-        parsed = importer.parse_upload(
-            file_name, data, decimal_separator=sep, orientations=orientations, quantum=quantum
+        # CPU work: off the event loop, so other requests keep being answered meanwhile.
+        parsed = await asyncio.to_thread(
+            importer.parse_upload,
+            file_name,
+            data,
+            decimal_separator=sep,
+            orientations=orientations,
+            quantum=quantum,
         )
     except importer.ImportFileError as exc:
         raise Unprocessable(str(exc)) from exc

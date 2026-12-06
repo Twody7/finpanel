@@ -294,3 +294,19 @@ async def test_a_failed_download_logs_its_cause_and_is_retried_after_a_minute(
     clock[0] += 120
     assert await fx.load_on_demand(factory, today=TODAY) is True
     assert calls == ["history"]
+
+
+async def test_an_answer_too_large_once_decoded_is_unavailable() -> None:
+    import gzip
+
+    def bomb(_request: httpx.Request) -> httpx.Response:
+        # The daily file is a few KB: a valid one padded past 5 MB is refused.
+        padded = DAILY.replace(b"<Cube>", b"<!--" + b"0" * 6_000_000 + b"--><Cube>", 1)
+        assert padded != DAILY
+        return httpx.Response(
+            200, content=gzip.compress(padded), headers={"Content-Encoding": "gzip"}
+        )
+
+    source = fx.EcbSource(client=httpx.AsyncClient(transport=httpx.MockTransport(bomb)))
+    with pytest.raises(fx.FxUnavailable):
+        await source.daily()

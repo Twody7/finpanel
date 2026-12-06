@@ -9,11 +9,13 @@ What is kept is an image a browser can show from finpanel's own origin, and noth
   SVG (a document that can carry script), never anything the bytes don't prove;
 - at most `MAX_BYTES`, counted as they arrive, with no compression to unpack;
 - from an https host the adapter names (`hosts`), with no redirect followed, within
-  `TIMEOUT_S`.
+  `TIMEOUT_S` a read and `DEADLINE_S` in all (a byte sent each few seconds never trips the
+  first).
 """
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -21,6 +23,7 @@ from urllib.parse import urlsplit
 import httpx
 
 TIMEOUT_S = 10.0
+DEADLINE_S = 20.0
 MAX_BYTES = 200 * 1024
 # What a logo is stored as, by its first bytes.
 CONTENT_TYPES = ("image/png", "image/jpeg", "image/webp")
@@ -111,13 +114,16 @@ async def download(
         return None
     body = bytearray()
     try:
-        async with client.stream(
-            "GET",
-            url,
-            headers={"Accept": ", ".join(CONTENT_TYPES), "Accept-Encoding": "identity"},
-            timeout=TIMEOUT_S,
-            follow_redirects=False,
-        ) as response:
+        async with (
+            asyncio.timeout(DEADLINE_S),
+            client.stream(
+                "GET",
+                url,
+                headers={"Accept": ", ".join(CONTENT_TYPES), "Accept-Encoding": "identity"},
+                timeout=TIMEOUT_S,
+                follow_redirects=False,
+            ) as response,
+        ):
             if transient(response.status_code):
                 raise LogoUnavailable(f"{source} answered {response.status_code}")
             if response.status_code != 200:
@@ -135,6 +141,6 @@ async def download(
                 body += chunk
                 if len(body) > MAX_BYTES:
                     return None
-    except httpx.HTTPError:
+    except (httpx.HTTPError, TimeoutError):
         raise LogoUnavailable(f"{source} did not answer") from None
     return image_of(bytes(body))

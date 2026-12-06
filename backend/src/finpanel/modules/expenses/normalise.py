@@ -57,9 +57,15 @@ _EDGE_PUNCTUATION = "()[]{}<>\"'.,:;!?"
 _MASK = re.compile(r"^[xX*\u2022]{3,}$")
 SEARCH_WORDS = 8
 SEARCH_CHARS = 100
+# Only the first few words are ever kept, and `_LABELLED_VALUE` is quadratic on one long word:
+# a bank text is looked at up to its last space within this many characters.
+_SEARCH_SCAN = 1000
 
 
 def _search_words(text: str) -> list[str]:
+    if len(text) > _SEARCH_SCAN:
+        head = text[:_SEARCH_SCAN]
+        text = head[: max(head.rfind(" "), 0)]
     words: list[str] = []
     for raw in _SEARCH_SEPARATORS.split(_LABELLED_VALUE.sub(" ", text)):
         word = raw.strip(_EDGE_PUNCTUATION)

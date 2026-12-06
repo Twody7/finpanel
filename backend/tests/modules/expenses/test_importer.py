@@ -280,3 +280,39 @@ def test_quantum_keeps_four_decimals() -> None:
     assert parse_upload("a.xlsx", data, decimal_separator=",").sheets[0].lines[0].values == {
         1: Decimal("12.35")
     }
+
+
+def test_a_long_run_of_digits_is_read_in_linear_time() -> None:
+    """The numeric-looking check once tried every split of a digit run before failing on the
+    letter after it: 50,000 digits took seconds, a 1 MB xlsx cell hours. Now it is text."""
+    import time
+
+    cell = b"1" * 50_000 + b"x"
+    started = time.perf_counter()
+    parsed = parse_upload("a.csv", b"x,Jan\nFood," + cell + b"\n", decimal_separator=".")
+    assert time.perf_counter() - started < 0.5
+    assert _row(parsed.sheets[0], "Food").values == {}
+
+
+def test_a_number_too_long_for_a_cell_is_unreadable_not_a_crash() -> None:
+    """openpyxl's int() refuses more than 4,300 digits while it walks the rows."""
+    with pytest.raises(ImportFileError):
+        parse_upload("a.xlsx", long_number_xlsx(), decimal_separator=".")
+
+
+def long_number_xlsx() -> bytes:
+    """A sheet whose B1 is a 5,000-digit number (openpyxl itself won't write one)."""
+
+    def build(wb: openpyxl.Workbook) -> None:
+        wb.active.append(["Food", 1])
+
+    source = zipfile.ZipFile(io.BytesIO(_xlsx(build)))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>1</v>", b"<v>" + b"1" * 5000 + b"</v>")
+                assert b"1" * 5000 in data
+            target.writestr(info, data)
+    return out.getvalue()

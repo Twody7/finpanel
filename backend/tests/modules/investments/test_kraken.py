@@ -161,6 +161,13 @@ async def test_rate_limits_say_when_kraken_does() -> None:
             await client.balances()
     assert throttled.value.retry_at == datetime.fromtimestamp(1793361600, UTC)
 
+    # A time no clock reaches (or 5,000 digits, past int()'s limit) says nothing.
+    for stamp in ("9" * 5000, "999999999999999"):
+        async with _client(lambda request, s=stamp: _refused(f"EService:Throttled: {s}")) as c:
+            with pytest.raises(ExchangeRateLimited) as far:
+                await c.balances()
+        assert far.value.retry_at is None
+
     async with _client(lambda request: httpx.Response(429)) as client:
         with pytest.raises(ExchangeRateLimited):
             await client.balances()
@@ -243,4 +250,18 @@ async def test_a_crossed_nonce_is_its_own_error_not_kraken_being_down() -> None:
     """Two signed requests on one key crossing: nothing is wrong, the next try passes."""
     async with _client(lambda request: _refused("EAPI:Invalid nonce")) as client:
         with pytest.raises(ExchangeNonceRejected):
+            await client.balances()
+
+
+async def test_an_answer_too_large_once_decoded_is_unavailable() -> None:
+    import gzip
+
+    def bomb(_request: httpx.Request) -> httpx.Response:
+        payload = b'{"error": [], "result": {"pad": "' + b"0" * 60_000_000 + b'"}}'
+        return httpx.Response(
+            200, content=gzip.compress(payload), headers={"Content-Encoding": "gzip"}
+        )
+
+    async with _client(bomb) as client:
+        with pytest.raises(ExchangeUnavailable):
             await client.balances()

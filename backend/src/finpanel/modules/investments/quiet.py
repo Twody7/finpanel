@@ -1,6 +1,7 @@
 """Keep the household's holdings out of the logs.
 
-httpx logs every request line at INFO (httpcore at DEBUG), URL and query string included. A
+httpx logs every request line at INFO, URL and query string included (httpcore, at DEBUG only,
+is held at INFO by `core.logging.configure_logging`, so it logs nothing). A
 request to a price or logo source names what is held: a Yahoo search carries an ISIN, a ticker
 or a name (a broker import sends a whole portfolio of them), a chart or price call the ticker,
 CoinGecko's calls a coin's id, a logo URL its symbol. Each adapter registers its hosts here;
@@ -23,7 +24,6 @@ class _QuietHoldingRequests(logging.Filter):
 # One instance: addFilter ignores a filter it already holds, so re-importing adds nothing.
 _QUIET = _QuietHoldingRequests()
 logging.getLogger("httpx").addFilter(_QUIET)
-logging.getLogger("httpcore").addFilter(_QUIET)
 
 
 def quiet(*hosts: str) -> None:

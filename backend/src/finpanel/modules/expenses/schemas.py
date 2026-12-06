@@ -7,7 +7,10 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
-MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+from finpanel.core.decimals import exact
+
+# Years 1000 to 2999: year 0 is no date, and a month after 9999-12 none either.
+MONTH_PATTERN = r"^[12]\d{3}-(0[1-9]|1[0-2])$"
 # A tracker page's period: all time, or a year from 2000 to 2100.
 PERIOD_PATTERN = r"^(all|20\d\d|2100)$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
@@ -99,7 +102,7 @@ class Schedule(BaseModel):
 
 
 BillLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-BillAmount = Annotated[Decimal, Field(gt=0, lt=MAX_ENTRY_AMOUNT, decimal_places=2)]
+BillAmount = Annotated[Decimal, Field(gt=0, lt=MAX_ENTRY_AMOUNT, decimal_places=2), exact(2)]
 
 
 class PlannedBillIn(BaseModel):
@@ -634,7 +637,7 @@ class ImportLineIn(BaseModel):
     sheet: str = Field(min_length=1, max_length=100)
     label: str = Field(min_length=1, max_length=200)
     category_id: uuid.UUID
-    values: dict[int, Decimal]
+    values: dict[int, Annotated[Decimal, exact(2)]]
 
     @model_validator(mode="after")
     def _values(self) -> ImportLineIn:

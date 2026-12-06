@@ -464,3 +464,23 @@ async def test_a_kraken_account_is_listed_with_its_cash_like_any_other(
     )
     assert listed["balance"]["amount"] == "12.5000"
     assert listed["balance"]["source"] == "provider"
+
+
+@pytest.mark.parametrize("amount", ["1e20", "-1e20", "1e-999999999", "NaN"])
+async def test_a_balance_no_account_can_hold_is_a_422_not_a_500(
+    banking_client: httpx.AsyncClient, csrf_token: str, amount: str
+) -> None:
+    """Numeric(18, 4): 1e20 overflowed in Postgres; a typed figure is bounded to it."""
+    r = await banking_client.post(
+        "/api/v1/accounts",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "Cash", "manual_kind": "cash", "currency": "EUR", "amount": amount},
+    )
+    assert r.status_code == 422
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.put(
+        f"/api/v1/accounts/{account['id']}/balance",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"amount": amount},
+    )
+    assert r.status_code == 422

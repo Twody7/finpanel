@@ -35,12 +35,24 @@ SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorizat
 # (Bearer/Basic) plus everything up to the next whitespace, so a whole bearer token or a value
 # containing its own "=" (e.g. "token=a=b") is fully redacted rather than just its first
 # fragment.
+#
+# A few prefixes may also be glued to the keyword with no separator ("apikey", "accesstoken"),
+# and the key may be quoted ('"access_token": "..."', "{'secret': '...'}"): a closing quote
+# after it is allowed, and a quoted value is redacted up to its closing quote (spaces and all,
+# at most 1,024 characters on one line).
 _SECRET_WORD_PATTERN = r"(?:password|passwd|secret|token|key|iban|pan|card|authorization|cookie)"  # noqa: S105
+_GLUED_PREFIX = r"(?:api|access|refresh|auth|client|private|session)?"
 _KV_RE = re.compile(
-    r"((?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,32}[-_]){0,4}" + _SECRET_WORD_PATTERN + r"s?\s*[:=]\s*)"
-    r"(?:(?:Bearer|Basic)\s+)?\S+",
+    r"((?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,32}[-_]){0,4}"
+    + _GLUED_PREFIX
+    + _SECRET_WORD_PATTERN
+    + r"s?[\"']?\s*[:=]\s*)"
+    r"(?:\"[^\"\n]{0,1024}\"|'[^'\n]{0,1024}'|(?:(?:Bearer|Basic)\s+)?\S+)",
     re.I,
 )
+# SQLAlchemy's error text ends with the statement's bound values, and PostgreSQL's DETAIL line
+# quotes the row: an entry's description, an amount, an account. Both go whole.
+_SQL_VALUES_RE = re.compile(r"(\[parameters: |DETAIL: +)[^\n]*")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 CARD_RE = re.compile(r"\b\d{13,19}\b")
 REDACTED = "[REDACTED]"
@@ -48,17 +60,21 @@ _STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"messa
 
 
 def redact_text(s: str) -> str:
+    s = _SQL_VALUES_RE.sub(lambda m: m.group(1) + REDACTED, s)
     s = CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
     return _KV_RE.sub(lambda m: m.group(1) + REDACTED, s)
 
 
 class RedactionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = redact_text(str(record.msg))
-        if record.args:
-            # Only touch string args: other loggers (e.g. httpx's) format with typed
-            # directives like %d, and stringifying every arg would break those.
-            record.args = tuple(redact_text(a) if isinstance(a, str) else a for a in record.args)
+        # The message is formatted first and the result redacted, so a secret in any arg (an
+        # exception, a dict, a mapping's value) is caught, and typed directives (%d) still
+        # format. A message that doesn't format is left for the handler to report.
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001
+            message = str(record.msg)
+        record.msg, record.args = redact_text(message), None
         for k in list(vars(record)):
             if k in _STANDARD:
                 continue
@@ -96,6 +112,12 @@ def configure_logging(level: str) -> None:
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
     logging.getLogger("uvicorn.access").disabled = True
+    # httpcore (and hpack, under HTTP/2) log only at DEBUG: each connection's host and every
+    # response header (a Drive upload URL, a provider's cookie), on child loggers that no host
+    # filter reaches. They stay silent whatever the level; httpx's INFO request line, which
+    # the adapters' host filters do drop, is the one HTTP line logged.
+    for name in ("httpcore", "hpack"):
+        logging.getLogger(name).setLevel(max(root.level, logging.INFO))
 
 
 access_log = logging.getLogger("finpanel.access")

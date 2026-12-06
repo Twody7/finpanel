@@ -484,6 +484,11 @@ async def test_a_database_error_rolls_back_before_recording_the_failure(
     reloaded = (await db.execute(select(Account).where(Account.id == account_id))).scalar_one()
     assert reloaded.last_sync_status == "error"
     assert reloaded.last_synced_at == was_synced_at
+    # Fixed copy, never the exception's text: an IntegrityError's carries the statement, its
+    # parameters (the entry's description, amount) and the database's host.
+    assert reloaded.last_sync_error == sync.CRASHED
+    assert result.error == sync.CRASHED
+    assert "SQL" not in (reloaded.last_sync_error or "")
 
     # The session must still be usable for the next account in a real sweep - this is the
     # assertion that would have caught the missing rollback.

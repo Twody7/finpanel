@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import zipfile
 from datetime import date
 from decimal import Decimal
 
 import httpx
 import openpyxl
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
+from finpanel.modules.expenses import importer
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category, committed, csrf
 
@@ -341,3 +344,25 @@ async def test_importing_a_month_deletes_its_bank_transactions(
             .one()
         )
     assert audit.metadata_["deleted_transactions"] == 2
+
+
+async def test_preview_parses_off_the_event_loop(
+    logged_in: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parsing a sheet is CPU work: on the event loop it stalled every request meanwhile."""
+    real = importer.parse_upload
+    threads: list[threading.Thread] = []
+
+    def spy(*args: object, **kwargs: object) -> importer.ParsedFile:
+        threads.append(threading.current_thread())
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(importer, "parse_upload", spy)
+    h = await csrf(logged_in)
+    r = await logged_in.post(
+        "/api/v1/expenses/import/preview",
+        headers=h,
+        files={"file": ("2026.xlsx", _workbook(), "application/octet-stream")},
+    )
+    assert r.status_code == 200
+    assert threads and threads[0] is not threading.main_thread()

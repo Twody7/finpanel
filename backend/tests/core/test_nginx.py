@@ -15,7 +15,9 @@ LOGGED_VARIABLES = {
     "$remote_addr",
     "$remote_user",
     "$time_local",
-    "$request",
+    "$request_method",
+    "$request_path",
+    "$server_protocol",
     "$status",
     "$body_bytes_sent",
     "$http_referer",
@@ -231,9 +233,53 @@ def test_no_proxy_limit_can_block_a_restore() -> None:
     """The api's guard and slot let one restore body through and refuse the rest from their
     headers alone. A proxy-wide connection limit would add nothing, and an early answer keeps
     nginx's count held while the client goes on sending: a stranger could block every
-    restore."""
+    restore. Only the buffered upload locations carry one."""
     conf = TEMPLATE.read_text()
-    assert "limit_conn" not in conf
+    for path in ("/api/v1/backup/restore", "/api/v1/setup/restore"):
+        assert "limit_conn" not in _nested(conf, f"location = {path}")
+    outside = re.sub(r"\n        location = [^{]*\{.*?\n        \}", "", conf, flags=re.S)
+    assert not re.search(r"^\s*limit_conn ", outside, flags=re.M)
+
+
+UPLOADS = [
+    "/api/v1/expenses/import/preview",
+    "/api/v1/utilities/import/preview",
+    "/api/v1/investments/imports/xtb/preview",
+    "/api/v1/investments/imports/degiro/preview",
+    "/api/v1/investments/imports/commit",
+]
+
+
+@pytest.mark.parametrize("path", UPLOADS)
+def test_a_buffered_upload_takes_a_few_connections_per_address(path: str) -> None:
+    """nginx buffers these bodies (up to 11m) before the api sees a session: without a
+    per-address cap, one client could hold hundreds of slow uploads (I-4)."""
+    conf = TEMPLATE.read_text()
+    assert re.search(r"^limit_conn_zone \$binary_remote_addr zone=uploads:\S+;$", conf, flags=re.M)
+    limit = re.search(r"limit_conn uploads (\d+);", _nested(conf, f"location = {path}"))
+    assert limit and 1 <= int(limit.group(1)) <= 8
+
+
+def test_a_body_that_stops_arriving_is_dropped_soon() -> None:
+    """nginx's default waits 60 s between two reads of a body; a slow upload holds its buffer
+    that long each time (I-4)."""
+    found = re.search(r"^    client_body_timeout (\d+)s;$", TEMPLATE.read_text(), flags=re.M)
+    assert found and int(found.group(1)) <= 20
+
+
+def test_the_access_log_never_carries_a_query_string() -> None:
+    """A query string holds the bank's one-time code and state on /banking/callback, the
+    search text on /transactions and an account's name on a delete (S3-6): the log keeps the
+    path alone."""
+    conf = TEMPLATE.read_text()
+    fmt = re.search(r"log_format finpanel (.*?);\n", conf, flags=re.S)
+    assert fmt
+    used = set(re.findall(r"\$\w+", fmt.group(1)))
+    assert not used & {"$request", "$request_uri", "$args", "$query_string", "$is_args"}
+    path = re.search(r"map \$request_uri \$request_path \{(.*?)\}", conf, flags=re.S)
+    assert path, "the path-only map is missing"
+    # The map's one rule keeps what comes before the first "?".
+    assert re.search(r"~\^\(\?<\w+>\[\^\?\]\*\)", path.group(1)), path.group(1)
 
 
 def test_the_utilities_preview_takes_what_the_importer_accepts_and_no_more_than_8m() -> None:

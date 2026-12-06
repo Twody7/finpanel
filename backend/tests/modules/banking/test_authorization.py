@@ -25,6 +25,7 @@ async def test_banks_are_listed_for_a_country(banking_client: httpx.AsyncClient)
     assert r.status_code == 200
     (bank,) = r.json()
     assert bank["name"] == "Mock ASPSP" and bank["country"] == "PT"
+    assert "logo" not in bank
     # Days, not the seconds the provider reports.
     assert bank["max_consent_days"] == 180
 
