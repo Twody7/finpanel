@@ -79,7 +79,7 @@ docker compose up -d
 
 The first start builds finpanel's images, which takes a few minutes. Later starts take seconds.
 
-Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). If the page doesn't load, see [Troubleshooting](#troubleshooting). finpanel's first screen asks how you want to start:
+Open `http://localhost:8080` (or the port you set, or your `https://` address once HTTPS is set up). If the page doesn't load, see [Troubleshooting](#troubleshooting). finpanel's first screen asks how you want to start:
 
 - **Set up a new finpanel** opens the setup wizard, which creates your login and sets up its two-factor sign-in. Follow the steps below.
 - **Restore from a backup** brings back a finpanel you had, from a backup and your encryption key. See [Restore on a new machine](backups.md#restore-on-a-new-machine).
@@ -116,7 +116,7 @@ The wizard has seven steps. Have your authenticator app ready before you start.
 2. **Encryption**: save your encryption key (below).
 3. **Household**: its name, base currency, region and number format. **Track children's savings separately** is off unless you turn it on; you can change it later in Admin → General ([Children's savings](investments.md#childrens-savings)).
 4. **People**: optional. Add the others in your household, each with a temporary password they replace at first sign-in, when they also set up their own two-factor. You can add people later in Admin → General.
-5. **Integrations**: Enable Banking and the price providers. Skip it for now unless you're trying test banks: real banks need HTTPS first. The same cards are in Admin → Integrations.
+5. **Integrations**: Enable Banking and the price providers. Enable Banking with real banks needs HTTPS first, so skip it for now unless you're trying test banks; price keys can go in now or later. The same cards are in Admin → Integrations.
 6. **Categories**: a starter set. Rename, remove or add your own; you can change them any time in Admin → Categories.
 7. **Review**: what each step ended up as. **Finish setup** opens the Dashboard.
 
@@ -172,6 +172,8 @@ finpanel has no numbered releases yet: `git pull` brings the newest version. Whe
    docker image rm finpanel-api finpanel-web finpanel-backup
    ```
 
+   `finpanel-backup` exists only if you ran the command-line backup or restore: "No such image" for it is harmless. If you set `FINPANEL_IMAGE_PREFIX`, the names start with it instead of `finpanel`.
+
 3. Delete the `finpanel` folder, `backups` included.
 
 ## Troubleshooting
@@ -180,7 +182,7 @@ Start with what Docker says:
 
 - `docker compose ps` lists finpanel's containers: `db`, `api`, `worker` and `web` should all be running, the api `healthy`.
 - `docker compose logs -f api worker web` shows their logs as they come (Ctrl+C stops following). Most problems are named in the api's.
-- `curl http://localhost:8080/api/v1/health` (`curl.exe` in PowerShell) answers `{"status":"ok"}` while the api runs.
+- `curl http://localhost:8080/api/v1/health` (or the port you set; `curl.exe` in PowerShell) answers `{"status":"ok"}` while the api runs.
 
 Common problems:
 
