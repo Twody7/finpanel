@@ -6,6 +6,7 @@ import {
   isFirst,
   isLast,
   next,
+  stepAt,
   type EngineEvent,
   type EngineState,
 } from "./engine";
@@ -178,5 +179,40 @@ describe("tour engine", () => {
 
   it("a tour with no step for this device never opens", () => {
     expect(start(tour([look("m", { device: "phone" })]))).toBe(IDLE);
+  });
+
+  it("crossing the breakpoint refilters the steps and keeps the current one", () => {
+    const def = tour([
+      look("a"),
+      look("p", { device: "phone" }),
+      look("d", { device: "desktop" }),
+      look("z"),
+    ]);
+    let s = run(start(def), { type: "begin" });
+    if (s.phase !== "step") throw new Error();
+    expect(counter(s)).toEqual({ current: 1, total: 3 });
+    s = next(s, { type: "device", def, phone: true });
+    if (s.phase !== "step") throw new Error();
+    expect(s.steps.map((x) => x.id)).toEqual(["intro", "a", "p", "z"]);
+    expect(stepAt(s).id).toBe("a");
+    expect(counter(s)).toEqual({ current: 1, total: 3 });
+  });
+
+  it("crossing away from a device-only step lands on the next step that shows", () => {
+    const def = tour([look("a"), look("d", { device: "desktop" }), look("z")]);
+    let s = run(start(def), { type: "begin" }, { type: "next" });
+    expect(s).toMatchObject({ index: 2 });
+    s = next(s, { type: "device", def, phone: true });
+    if (s.phase !== "step") throw new Error();
+    expect(stepAt(s).id).toBe("z");
+  });
+
+  it("missing steps stay missing across a crossing", () => {
+    const def = tour([look("a"), look("b"), look("p", { device: "phone" })]);
+    let s = run(start(def), { type: "begin" }, { type: "missing", index: 2 });
+    s = next(s, { type: "device", def, phone: true });
+    if (s.phase !== "step") throw new Error();
+    expect(s.steps[s.missing[0] ?? -1]?.id).toBe("b");
+    expect(counter(s)).toEqual({ current: 1, total: 2 });
   });
 });

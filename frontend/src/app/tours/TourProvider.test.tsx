@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
@@ -12,25 +12,72 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import i18n from "@/shared/i18n";
+import { useGuide } from "@/app/guide";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
 import { resetPendingTours } from "./api";
 import { TOURS, registerTour } from "./registry";
 import { ShowMeAround } from "./ShowMeAround";
 import { TourProvider } from "./TourProvider";
+import { useTour } from "./TourContext";
 import type { TourStep } from "./types";
 
-// jsdom lays nothing out, so every element has no client rects. The engine treats an element
-// without a layout box as missing (a control hidden by CSS at this width): here, an element
-// has one unless it or an ancestor is display:none.
+// jsdom lays nothing out, so every element has no box. The engine treats an element without a
+// layout box as missing (a control hidden by CSS at this width): here, an element has a box
+// unless it or an ancestor is display:none, or it is marked desktop-only on a phone.
+let wide = true;
+const widthListeners = new Set<() => void>();
+/** Crosses the 768px breakpoint, as resizing the window would. */
+function setWide(value: boolean) {
+  wide = value;
+  act(() => widthListeners.forEach((l) => l()));
+}
+const hasBox = (el: Element) => {
+  for (let e: Element | null = el; e; e = e.parentElement)
+    if (
+      getComputedStyle(e).display === "none" ||
+      (!wide && e.hasAttribute("data-desktop-only"))
+    )
+      return false;
+  return true;
+};
 const realRects = Element.prototype.getClientRects;
+const realBox = Element.prototype.getBoundingClientRect;
+const realMatchMedia = window.matchMedia;
 beforeAll(() => {
-  Element.prototype.getClientRects = function (this: Element) {
-    for (let e: Element | null = this as Element; e; e = e.parentElement)
-      if (getComputedStyle(e).display === "none")
-        return [] as unknown as DOMRectList;
-    return [this.getBoundingClientRect()] as unknown as DOMRectList;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    return (
+      hasBox(this)
+        ? {
+            top: 100,
+            left: 100,
+            width: 120,
+            height: 32,
+            bottom: 132,
+            right: 220,
+          }
+        : { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 }
+    ) as DOMRect;
   };
+  Element.prototype.getClientRects = function (this: Element) {
+    return (hasBox(this)
+      ? [this.getBoundingClientRect()]
+      : []) as unknown as DOMRectList;
+  };
+  window.matchMedia = (query: string) =>
+    ({
+      get matches() {
+        return /min-width/.test(query) ? wide : false;
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, l: () => void) => widthListeners.add(l),
+      removeEventListener: (_: string, l: () => void) =>
+        widthListeners.delete(l),
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as unknown as MediaQueryList;
   i18n.addResourceBundle(
     "en",
     "translation",
@@ -50,6 +97,39 @@ beforeAll(() => {
           never: { title: "Never title", body: "Never body" },
           last: { title: "Last title", body: "Last body" },
         },
+        accounts: {
+          name: "K tour",
+          intro: { title: "K intro", body: "K body" },
+          kone: { title: "K one", body: "K one body" },
+        },
+        investments: {
+          name: "Empty tour",
+          intro: { title: "E intro", body: "E body" },
+          x: { title: "X", body: "X body" },
+        },
+        utilities: {
+          name: "Width tour",
+          intro: { title: "W intro", body: "W body" },
+          rail: { title: "Rail title", body: "Rail body" },
+          phone: { title: "Phone title", body: "Phone body" },
+          wlast: { title: "W last", body: "W last body" },
+        },
+        children: {
+          name: "Drawer tour",
+          intro: { title: "D intro", body: "D body" },
+          first: { title: "D first", body: "D first body" },
+          menu: {
+            title: "Menu title",
+            body: "Menu body",
+            action: "Open the menu",
+          },
+          entry: { title: "Entry title", body: "Entry body" },
+        },
+        trackers: {
+          name: "Guide tour",
+          intro: { title: "G intro", body: "G body" },
+          gone: { title: "G one", body: "G one body" },
+        },
         networth: {
           name: "Hidden tour",
           intro: { title: "H intro", body: "H body" },
@@ -65,6 +145,8 @@ beforeAll(() => {
 });
 afterAll(() => {
   Element.prototype.getClientRects = realRects;
+  Element.prototype.getBoundingClientRect = realBox;
+  window.matchMedia = realMatchMedia;
 });
 
 const intro: TourStep = { id: "intro", target: null, kind: "centred" };
@@ -109,15 +191,107 @@ beforeEach(() => {
         target: "t.last",
         kind: "look",
         titleFromTarget: true,
-        extra: { to: "/c", labelKey: "tours.welcome.goToAccounts" },
+        extra: { to: "/k", labelKey: "tours.welcome.goToAccounts" },
       },
     ],
+  });
+  registerTour({
+    id: "accounts",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/k",
+    steps: [intro, { id: "kone", target: "t.k", kind: "look" }],
+  });
+  registerTour({
+    id: "investments",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/e",
+    steps: [intro, { id: "x", target: "t.absent", kind: "look" }],
+  });
+  registerTour({
+    id: "utilities",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/w",
+    steps: [
+      intro,
+      { id: "rail", target: "t.rail", kind: "look" },
+      { id: "phone", target: "t.phone", kind: "look", device: "phone" },
+      { id: "wlast", target: "t.wlast", kind: "look" },
+    ],
+  });
+  registerTour({
+    id: "children",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/p",
+    steps: [
+      intro,
+      { id: "first", target: "t.pfirst", kind: "look" },
+      { id: "menu", target: "t.menu", kind: "click" },
+      { id: "entry", target: "t.entry", kind: "look" },
+    ],
+  });
+  registerTour({
+    id: "trackers",
+    icon: null,
+    opening: true,
+    matches: (p) => p === "/g",
+    steps: [intro, { id: "gone", target: "t.g", kind: "look" }],
   });
 });
 afterEach(() => {
   TOURS.clear();
   vi.useRealTimers();
+  wide = true;
+  drawerOpens.length = 0;
 });
+
+/** How many times the tour called the registered drawer's `open()`. */
+const drawerOpens: number[] = [];
+
+/** A page with a phone-drawer stand-in: Menu opens it, and it registers with the tour. */
+function DrawerPage() {
+  const { registerDrawer } = useTour();
+  const [open, setOpen] = useState(false);
+  useEffect(
+    () =>
+      registerDrawer(
+        () => {
+          drawerOpens.push(1);
+          setOpen(true);
+        },
+        () => setOpen(false),
+      ),
+    [registerDrawer],
+  );
+  return (
+    <div>
+      <ShowMeAround />
+      <div data-tour="t.pfirst">First</div>
+      <button type="button" data-tour="t.menu" onClick={() => setOpen(true)}>
+        Menu
+      </button>
+      {open && <div data-tour="t.entry">Entry</div>}
+    </div>
+  );
+}
+
+/** Opens and closes a guide panel's state, as a guide's entry point would. */
+function GuideButtons() {
+  const guide = useGuide();
+  return (
+    <>
+      <button type="button" onClick={() => guide.openGuide("kraken")}>
+        Open guide
+      </button>
+      <button type="button" onClick={() => guide.closeGuide()}>
+        Close guide
+      </button>
+    </>
+  );
+}
 
 /** Whether `<PageA>` opens with a `<dialog open>` over it. */
 let dialogAtStart = false;
@@ -148,6 +322,7 @@ function makeRouter(path: string) {
   const root = createRootRoute({
     component: () => (
       <TourProvider>
+        <GuideButtons />
         <main id="content" tabIndex={-1}>
           <Outlet />
         </main>
@@ -178,6 +353,26 @@ function makeRouter(path: string) {
           <div data-tour="t.last">Last</div>
         </div>
       )),
+      page("/k", () => <div data-tour="t.k">K</div>),
+      page("/e", () => (
+        <div>
+          <ShowMeAround />
+          <button type="button">First button</button>
+          <button type="button">Second button</button>
+        </div>
+      )),
+      page("/w", () => (
+        <div>
+          <ShowMeAround />
+          <div data-tour="t.rail" data-desktop-only="">
+            Rail
+          </div>
+          <div data-tour="t.phone">Phone</div>
+          <div data-tour="t.wlast">W last</div>
+        </div>
+      )),
+      page("/p", DrawerPage),
+      page("/g", () => <div data-tour="t.g">G</div>),
       page("/h", () => (
         <div>
           <ShowMeAround />
@@ -561,10 +756,156 @@ describe("TourProvider", () => {
     const link = within(card).getByRole("link", { name: "Go to Accounts" });
     expect(link).toHaveClass("bg-primary");
     await user.click(link);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/c"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/k"));
     await waitFor(() => expect(puts).toEqual(["networth"]));
     expect(screen.queryByRole("dialog", { name: "Hidden tour" })).toBeNull();
+    // The page it leads to has a tour of its own: it comes due on arrival.
+    const next = await tourCard("K tour");
+    expect(within(next).getByText("K intro")).toBeInTheDocument();
+  });
+
+  it("while nothing is drawn yet, Esc is a silent reset: no mark, and Tab is left alone", async () => {
+    const user = userEvent.setup();
+    const { puts } = setup("/e");
+    await screen.findByRole("button", { name: "Show me around" });
+    // The tour starts with nothing to show: Show me around hides, nothing is drawn.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Show me around" }),
+      ).toBeNull(),
+    );
     expect(overlay()).toBeNull();
+    const first = screen.getByRole("button", { name: "First button" });
+    first.focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Second button" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(
+      await screen.findByRole("button", { name: "Show me around" }),
+    ).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(puts).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Empty tour" })).toBeNull();
+  });
+
+  it("while nothing is drawn yet, a route change is a silent reset with no mark", async () => {
+    const { router, puts } = setup("/e");
+    await screen.findByRole("button", { name: "Show me around" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Show me around" }),
+      ).toBeNull(),
+    );
+    await nav(router, "/c");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(puts).toEqual([]);
+    expect(overlay()).toBeNull();
+  });
+
+  it("crossing 768px refilters the steps; a target without a box shows its card with no cut-out", async () => {
+    const user = userEvent.setup();
+    setup("/w", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    const card = await tourCard("Width tour");
+    expect(within(card).getByText("Rail title")).toBeInTheDocument();
+    expect(within(card).getByText("1 of 2")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector('[data-pane="hole"]')).not.toBeNull(),
+    );
+
+    setWide(false);
+    const after = await tourCard("Width tour");
+    await waitFor(() => expect(within(after).getByText("1 of 3")));
+    expect(within(after).getByText("Rail title")).toBeInTheDocument();
+    // The rail entry has no box on a phone: no cut-out at 0,0, the card alone.
+    await waitFor(() =>
+      expect(document.querySelector('[data-pane="hole"]')).toBeNull(),
+    );
+    await user.click(within(after).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Width tour" })).getByText(
+          "Phone title",
+        ),
+      ),
+    );
+  });
+
+  it("a click step without `to`: clicking the control moves on once the next step's control shows", async () => {
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    await user.click(
+      within(await tourCard("Drawer tour")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Open the menu",
+        ),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Entry title",
+        ),
+      ),
+    );
+    expect(drawerOpens).toEqual([]);
+  });
+
+  it("a click step without `to`: Next opens the registered drawer, then moves on", async () => {
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    await user.click(
+      within(await tourCard("Drawer tour")).getByRole("button", {
+        name: "Next",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Open the menu",
+        ),
+      ),
+    );
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Drawer tour" })).getByRole(
+        "button",
+        { name: "Next" },
+      ),
+    );
+    expect(drawerOpens).toEqual([1]);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Entry title",
+        ),
+      ),
+    );
+  });
+
+  it("a guide panel open on arrival holds the start until it closes", async () => {
+    const user = userEvent.setup();
+    const { router } = setup("/c");
+    await screen.findByText("No tour here");
+    await user.click(screen.getByRole("button", { name: "Open guide" }));
+    await nav(router, "/g");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("dialog", { name: "Guide tour" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Close guide" }));
+    expect(await tourCard("Guide tour")).toBeInTheDocument();
   });
 
   it("Show me around is hidden while a tour runs and absent where there is no tour", async () => {

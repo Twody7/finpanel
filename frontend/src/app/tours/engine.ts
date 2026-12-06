@@ -46,6 +46,8 @@ export type EngineEvent =
   | { type: "back" }
   | { type: "missing"; index: number }
   | { type: "end"; reason: EndReason }
+  /** The window crossed 768px: the steps are filtered again for the new device. */
+  | { type: "device"; def: TourDefinition; phone: boolean }
   | { type: "reset" };
 
 export const IDLE: EngineState = { phase: "idle" };
@@ -166,6 +168,22 @@ export function next(state: EngineState, event: EngineEvent): EngineState {
     }
     case "end":
       return isRunning(state) ? ended(state, event.reason) : state;
+    case "device": {
+      if (!isRunning(state) || event.def.id !== state.tour) return state;
+      const all = event.def.steps;
+      const steps = forDevice(all, event.phone);
+      const order = (st: TourStep | undefined) => (st ? all.indexOf(st) : -1);
+      // The current step, else the first one after it in the tour's own order, else the last.
+      const at = order(stepAt(state));
+      let index = steps.findIndex((st) => order(st) >= at);
+      if (index < 0) index = steps.length - 1;
+      const missing = state.missing
+        .map((i) => steps.indexOf(stepAt(state, i)))
+        .filter((i) => i >= 0);
+      const s: RunningState = { ...state, steps, missing, index };
+      if (s.phase === "opening") return visible(s).length ? s : IDLE;
+      return landForward(s, Math.max(index, firstStep(s)));
+    }
     case "reset":
       return IDLE;
   }

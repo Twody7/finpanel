@@ -95,6 +95,18 @@ function inView(el: Element): boolean {
   );
 }
 
+/** Scrolls the control into view inside its own scroll containers. One inside a horizontal
+ *  strip wider than the window (Admin's sections at phone width) is scrolled to its start. */
+function scrollToTarget(el: Element, block: ScrollLogicalPosition) {
+  const r = el.getBoundingClientRect();
+  const clipped = clipToScrollParents(el, rectOf(r));
+  el.scrollIntoView({
+    block,
+    inline: clipped.width < r.width ? "start" : "nearest",
+    behavior: reducedMotion() ? "auto" : "smooth",
+  });
+}
+
 const rectOf = (r: DOMRect): Rect => ({
   top: r.top,
   left: r.left,
@@ -145,7 +157,10 @@ type Layout = {
   placement: Placement;
 };
 
-const keyOf = (s: RunningState) => `${s.tour}:${s.phase}:${s.index}`;
+/** A card's identity: the run, the tour and the step (by id, so a crossing of the breakpoint
+ *  that refilters the steps keeps the step it was on). */
+const keyOf = (s: RunningState, run: number) =>
+  `${run}:${s.tour}:${s.phase === "opening" ? "" : stepAt(s).id}`;
 
 /**
  * The tour engine's effects, around the pure logic in `engine.ts`: it starts a page's tour on
@@ -166,8 +181,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const fetching = useIsFetching();
 
   const [state, dispatch] = useReducer(next, IDLE);
+  /** Counts the runs, so a second run never reuses the first's element or placement. */
+  const run = useRef(0);
   const running = isRunning(state) ? state : null;
-  const key = running ? keyOf(running) : "";
+  const key = running ? keyOf(running, run.current) : "";
   const step: TourStep | null =
     running?.phase === "step" ? stepAt(running) : null;
   const def: TourDefinition | undefined = running
@@ -196,8 +213,14 @@ export function TourProvider({ children }: { children: ReactNode }) {
   /** Set the moment a tour is told to end, before its state has re-rendered: effects still
    *  running in that commit must not move it on (or navigate back to its page). */
   const ending = useRef(false);
+  /** Stops the watch a click step without `to` left running (see advanceWhenNextShows). */
+  const stopAdvanceWatch = useRef<(() => void) | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [found, setFound] = useState<Found | null>(null);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  /** True while a tour runs with nothing drawn yet (its opening card has nothing to count). */
+  const nothingDrawn = useRef(false);
 
   // ---- The API ------------------------------------------------------------------------
 
@@ -214,6 +237,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
     navigatingTo.current = null;
     advanceOn.current = null;
     ending.current = false;
+    stopAdvanceWatch.current?.();
+    run.current += 1;
+    setFound(null);
+    setLayout(null);
     dispatch({
       type: "start",
       def: d,
@@ -260,6 +287,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (state.setOff) setToursOff(true);
     navigatingTo.current = null;
     advanceOn.current = null;
+    stopAdvanceWatch.current?.();
     // The tour opened the phone drawer: closing it gives the focus back to the Menu button.
     const closeDrawer = drawerByTour.current && slot !== null;
     drawerByTour.current = false;
@@ -281,6 +309,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
       navigatingTo.current = null;
       return;
     }
+    if (nothingDrawn.current) {
+      // Nothing was shown yet: the tour goes quietly, unmarked, and may come due again.
+      navigatingTo.current = null;
+      dispatch({ type: "reset" });
+      return;
+    }
     if (navigatingTo.current === pathname) {
       navigatingTo.current = null;
       if (advanceOn.current === pathname) {
@@ -295,11 +329,26 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback(
     (path: string) => {
-      navigatingTo.current = path;
+      navigatingTo.current = trim(path);
       void router.navigate({ href: path });
     },
     [router],
   );
+
+  // Crossing 768px: the steps are filtered again for the new device (the step on screen stays
+  // when it still belongs).
+  const lastDesktop = useRef(desktop);
+  useEffect(() => {
+    if (lastDesktop.current === desktop) return;
+    lastDesktop.current = desktop;
+    const s = stateRef.current;
+    if (ending.current || !isRunning(s)) return;
+    const d = TOURS.get(s.tour);
+    if (d) dispatch({ type: "device", def: d, phone: !desktop });
+  }, [desktop]);
+
+  // Unmounting (sign-out): nothing keeps watching the page.
+  useEffect(() => () => stopAdvanceWatch.current?.(), []);
 
   // ---- Auto start ---------------------------------------------------------------------
 
@@ -369,13 +418,14 @@ export function TourProvider({ children }: { children: ReactNode }) {
       const s = stepAt(running, i);
       return (
         !!s.target &&
-        (!s.route || s.route === pathname) &&
+        (!s.route || trim(s.route) === pathname) &&
         !findTarget(s.target)
       );
     });
   }, [running, pathname, domTick]);
   const openingCount = running ? visible(running).length - absent.length : 0;
   const emptyOpening = opening && openingCount === 0;
+  nothingDrawn.current = emptyOpening;
   // Nothing to show yet: wait for the page, then give up without opening (or marking).
   useEffect(() => {
     if (!emptyOpening) return;
@@ -383,22 +433,31 @@ export function TourProvider({ children }: { children: ReactNode }) {
       blocked.current = pathRef.current;
       dispatch({ type: "reset" });
     }, WAIT_MS);
-    return () => clearTimeout(timer);
+    // Esc on the page meanwhile is the page's: the tour only goes, unmarked.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      blocked.current = pathRef.current;
+      dispatch({ type: "reset" });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [emptyOpening]);
 
   // ---- Finding the step's control ---------------------------------------------------------
 
-  const [found, setFound] = useState<Found | null>(null);
   const [spinKey, setSpinKey] = useState("");
   useEffect(() => {
     const s = stateRef.current;
     if (ending.current || !isRunning(s) || s.phase !== "step") return;
-    const k = keyOf(s);
+    const k = keyOf(s, run.current);
     const st = stepAt(s);
-    if (st.route && st.route !== pathname) {
+    if (st.route && trim(st.route) !== pathname) {
       // Back, Next or the first step of a replay on another page: go there first, unless a
       // click is already on its way.
-      if (advanceOn.current === null && navigatingTo.current !== st.route)
+      if (advanceOn.current === null && navigatingTo.current !== trim(st.route))
         go(st.route);
       return;
     }
@@ -451,7 +510,6 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   // ---- Measuring ------------------------------------------------------------------------
 
-  const [layout, setLayout] = useState<Layout | null>(null);
   const measure = useRef(() => {});
   measure.current = () => {
     const s = stateRef.current;
@@ -460,11 +518,18 @@ export function TourProvider({ children }: { children: ReactNode }) {
     let hole: Layout["hole"] = null;
     let el = targetEl;
     if (s.phase === "step" && st.target) {
-      if (!el?.isConnected || !laidOut(el)) el = findTarget(st.target) ?? el;
+      if (!el?.isConnected || !laidOut(el)) el = findTarget(st.target);
+      // A control with no box (hidden at this width since the window crossed 768px) gets
+      // its card alone, never a cut-out drawn from a zero rect.
       if (el) {
         const box = clipToScrollParents(el, rectOf(el.getBoundingClientRect()));
         const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
-        hole = holeFor(box, st.pad ?? 6, Number.isFinite(radius) ? radius : 0);
+        if (box.width > 0 && box.height > 0)
+          hole = holeFor(
+            box,
+            st.pad ?? 6,
+            Number.isFinite(radius) ? radius : 0,
+          );
       }
     }
     const card = cardRef.current;
@@ -479,7 +544,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
           hole && holdsRail && el?.closest("#main-nav") ? RAIL_LEFT : undefined,
       },
     );
-    const k = keyOf(s);
+    const k = keyOf(s, run.current);
     setLayout((prev) =>
       prev &&
       prev.key === k &&
@@ -495,15 +560,31 @@ export function TourProvider({ children }: { children: ReactNode }) {
   }, [key, ready, desktop, slot, holdsRail, docked]);
 
   // Scroll the control into view first, then follow it: resizes, scrolls, the end of the
-  // rail's and the drawer's animations, and the control's own size.
+  // rail's and the drawer's animations, and the control's own size. On a phone it is centred
+  // in the part of the screen the docked card leaves free, once the card can be measured.
   useEffect(() => {
-    if (!targetEl || inView(targetEl)) return;
-    targetEl.scrollIntoView({
-      block: "center",
-      inline: "nearest",
+    if (!desktop || !targetEl || !laidOut(targetEl) || inView(targetEl)) return;
+    scrollToTarget(targetEl, "center");
+  }, [targetEl, desktop]);
+  const shownForScroll = ready && layout?.key === key;
+  const phoneScrolled = useRef("");
+  useEffect(() => {
+    if (desktop || !shownForScroll || !targetEl || !laidOut(targetEl)) return;
+    if (phoneScrolled.current === key) return;
+    phoneScrolled.current = key;
+    const card = cardRef.current?.offsetHeight ?? 0;
+    // Docked at the bottom, 16px up, with the 12px gap above it.
+    const free = window.innerHeight - 16 - card - 12;
+    const r = targetEl.getBoundingClientRect();
+    if (r.top >= 16 && r.bottom <= free && inView(targetEl)) return;
+    // Its own scrolled containers first, then the page.
+    scrollToTarget(targetEl, "nearest");
+    const after = targetEl.getBoundingClientRect();
+    window.scrollBy({
+      top: after.top + after.height / 2 - free / 2,
       behavior: reducedMotion() ? "auto" : "smooth",
     });
-  }, [targetEl]);
+  }, [desktop, shownForScroll, targetEl, key]);
   useEffect(() => {
     if (!ready) return;
     let raf = 0;
@@ -530,7 +611,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     };
   }, [ready, targetEl]);
 
-  const shown = ready && layout?.key === key;
+  const shown = shownForScroll;
 
   // ---- Focus and keys -------------------------------------------------------------------
 
@@ -549,7 +630,8 @@ export function TourProvider({ children }: { children: ReactNode }) {
     // `slot`: the card moves into the drawer as it opens, a new element to focus.
   }, [shown, key, isClick, targetEl, slot]);
 
-  const active = !!running;
+  // Only once something is drawn: before that the page's keys stay the page's.
+  const active = !!running && !emptyOpening;
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -590,16 +672,24 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const advanceWhenNextShows = useCallback(() => {
     const s = stateRef.current;
     if (!isRunning(s)) return;
-    const k = keyOf(s);
+    stopAdvanceWatch.current?.();
+    const k = keyOf(s, run.current);
     const nextIndex = visible(s).find((i) => i > s.index);
     const target = nextIndex === undefined ? null : stepAt(s, nextIndex).target;
     let done = false;
-    const advance = () => {
-      if (done) return;
+    const cancel = () => {
       done = true;
       stop();
       clearTimeout(timer);
-      if (isRunning(stateRef.current) && keyOf(stateRef.current) === k) {
+      if (stopAdvanceWatch.current === cancel) stopAdvanceWatch.current = null;
+    };
+    const advance = () => {
+      if (done) return;
+      cancel();
+      if (
+        isRunning(stateRef.current) &&
+        keyOf(stateRef.current, run.current) === k
+      ) {
         clock.current.movedAt = Date.now();
         dispatch({ type: "next" });
       }
@@ -610,6 +700,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       advance();
       return true;
     });
+    stopAdvanceWatch.current = cancel;
     if (!target || findTarget(target)) advance();
   }, []);
 
@@ -619,12 +710,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
       if (!isRunning(s) || s.phase !== "step") return;
       const st = stepAt(s);
       if (st.to) {
-        if (pathRef.current === st.to) {
+        const to = trim(st.to);
+        if (pathRef.current === to) {
           dispatch({ type: "next" });
           return;
         }
-        advanceOn.current = st.to;
-        navigatingTo.current = st.to;
+        advanceOn.current = to;
+        navigatingTo.current = to;
         if (viaNext) void router.navigate({ href: st.to });
         return;
       }
@@ -635,15 +727,20 @@ export function TourProvider({ children }: { children: ReactNode }) {
     [router, advanceWhenNextShows],
   );
 
+  // Matched by its hook, not the element found, so a control re-rendered since still counts.
+  const clickTarget = shown && isClick ? (step?.target ?? null) : null;
   useEffect(() => {
-    if (!shown || !isClick || !targetEl) return;
+    if (!clickTarget) return;
     const onClick = (e: MouseEvent) => {
-      if (e.target instanceof Node && targetEl.contains(e.target))
+      if (
+        e.target instanceof Element &&
+        e.target.closest(`[data-tour="${clickTarget}"]`)
+      )
         followClick(false);
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, [shown, isClick, targetEl, followClick]);
+  }, [clickTarget, followClick]);
 
   // ---- The card's buttons -----------------------------------------------------------------
 
@@ -663,6 +760,9 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (!isRunning(s) || s.phase !== "step") return;
     const back = [...visible(s)].reverse().find((i) => i < s.index);
     const to = back === undefined ? null : stepAt(s, back);
+    // A click's move still on its way no longer advances the tour.
+    advanceOn.current = null;
+    stopAdvanceWatch.current?.();
     // Back onto the Menu step: the drawer the tour opened closes again.
     if (to?.kind === "click" && !to.to && drawerByTour.current) {
       drawerByTour.current = false;
