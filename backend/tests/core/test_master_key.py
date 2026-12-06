@@ -87,8 +87,61 @@ def test_generated_file_must_hold_32_bytes(monkeypatch: pytest.MonkeyPatch, tmp_
     path = master_key.generated_key_path(settings)
     path.parent.mkdir(parents=True)
     path.write_text(base64.b64encode(b"short").decode())
-    with pytest.raises(ValueError, match="32 bytes"):
+    monkeypatch.setattr(master_key, "READ_PAUSE_S", 0)
+    with pytest.raises(ValueError, match="empty or damaged"):
         master_key.resolve(settings, create=True)
+
+
+def test_generated_key_is_synced_before_it_is_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # S3-10: the new key wraps the data key in Postgres at once; a power cut must not leave
+    # master.key empty on disk.
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    synced: list[int] = []
+    real_fsync = master_key.os.fsync
+    monkeypatch.setattr(master_key.os, "fsync", lambda fd: (synced.append(fd), real_fsync(fd)))
+    master_key.resolve(settings, create=True)
+    assert len(synced) >= 2  # the file, then its directory
+
+
+def test_losing_the_race_waits_for_the_winner_to_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # S3-10: the winner creates master.key empty, then writes it; the loser must not read the
+    # empty file as a key (and crash-loop).
+    import threading
+
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    path = master_key.generated_key_path(settings)
+    winner = base64.b64encode(b"w" * 32).decode()
+    real_open = master_key.os.open
+
+    def racing_open(p: object, flags: int, mode: int = 0o777) -> int:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+        threading.Timer(0.3, lambda: path.write_text(winner + "\n")).start()
+        return real_open(p, flags, mode)
+
+    monkeypatch.setattr(master_key.os, "open", racing_open)
+    monkeypatch.setattr(master_key, "READ_PAUSE_S", 0.05)
+    mk = master_key.resolve(settings, create=True)
+    assert mk.key == b"w" * 32
+
+
+def test_an_empty_key_file_is_refused_with_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    path = master_key.generated_key_path(settings)
+    path.parent.mkdir(parents=True)
+    path.write_text("")
+    monkeypatch.setattr(master_key, "READ_PAUSE_S", 0)
+    with pytest.raises(ValueError, match="empty or damaged"):
+        master_key.resolve(settings, create=False)
 
 
 def test_generation_needs_a_writable_data_dir(

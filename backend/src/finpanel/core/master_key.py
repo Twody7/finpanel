@@ -13,16 +13,20 @@ the owner can store a copy; see the household module for that acknowledgement fl
 
 Beside it, a restore may leave `master.key.new` (a key it staged; the api's start settles it)
 and `master.key.before-restore-<timestamp>` (a generated key a restore replaced, kept for good:
-it opens that restore's safety copy). Neither is ever read as the key in use.
+it opens that restore's safety copy); a master-key rotation stages its new key the same way
+and keeps the key it replaced as `master.key.before-rotate-<timestamp>` (it opens the backups
+made before). None of them is ever read as the key in use.
 """
 
 from __future__ import annotations
 
 import base64
+import binascii
 import contextlib
 import errno
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -69,22 +73,51 @@ def resolve(settings: Settings, *, create: bool) -> MasterKey:
 
     path = generated_key_path(settings)
     if path.exists():
-        return MasterKey(_decode(path.read_text()), "generated")
+        return MasterKey(_read_generated(path), "generated")
     if not create:
         raise ValueError(
             "no master key: set FINPANEL_MASTER_KEY, FINPANEL_MASTER_KEY_FILE, "
             f"or start the api once so it can generate {path}"
         )
     path.parent.mkdir(parents=True, exist_ok=True)
-    encoded = base64.b64encode(crypto.generate_key()).decode()
+    key = crypto.generate_key()
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        # Lost the race to a sibling container: use what it wrote.
-        return MasterKey(_decode(path.read_text()), "generated")
-    with os.fdopen(fd, "w") as f:
-        f.write(encoded + "\n")
-    return MasterKey(_decode(encoded), "generated")
+        # Lost the race to a sibling container: use what it wrote, once it has.
+        return MasterKey(_read_generated(path), "generated")
+    try:
+        # Synced, file and directory, before the key is used: it is about to wrap the data
+        # key in Postgres, and a power cut must not leave that wrapped by a key the disk lost.
+        _write_key(fd, key)
+    except BaseException:
+        os.close(fd)
+        path.unlink(missing_ok=True)
+        raise
+    os.close(fd)
+    _sync_dir(settings)
+    return MasterKey(key, "generated")
+
+
+# How long a container that lost the race to create master.key waits for the winner to have
+# written it: the winner creates the file empty, then writes and syncs it.
+READ_ATTEMPTS = 50
+READ_PAUSE_S = 0.1
+
+
+def _read_generated(path: Path) -> bytes:
+    """The generated key, waiting a moment while a sibling still writes it. A file that stays
+    empty or damaged is refused with what to do; its content is never quoted."""
+    for attempt in range(READ_ATTEMPTS):
+        try:
+            return _decode(path.read_text())
+        except (ValueError, binascii.Error):
+            if attempt + 1 < READ_ATTEMPTS:
+                time.sleep(READ_PAUSE_S)
+    raise ValueError(
+        f"{path} is empty or damaged: put your saved encryption key back in it, or, if "
+        "finpanel never started with it, delete it so a new one is generated"
+    ) from None
 
 
 STAGED_FILENAME = "master.key.new"
@@ -153,23 +186,28 @@ def commit_staged(settings: Settings) -> None:
 
 
 KEPT_PREFIX = "master.key.before-restore-"
+# A generated key a master-key rotation replaced (`finpanel.rotate_key`): it opens the backups
+# made before that rotation.
+ROTATED_PREFIX = "master.key.before-rotate-"
 # A backup's UTC timestamp, as writer.backup_name writes it: never a path, never empty.
 _KEPT_STAMP = re.compile(r"\A[0-9]{8}-[0-9]{6}-[0-9]{6}\Z")
 
 
-def kept_key_path(settings: Settings, stamp: str) -> Path:
+def kept_key_path(settings: Settings, stamp: str, prefix: str = KEPT_PREFIX) -> Path:
     if not _KEPT_STAMP.fullmatch(stamp):
         raise ValueError("not a backup timestamp")
-    return settings.data_dir / f"{KEPT_PREFIX}{stamp}"
+    if prefix not in (KEPT_PREFIX, ROTATED_PREFIX):
+        raise ValueError("not a kept key's name")
+    return settings.data_dir / f"{prefix}{stamp}"
 
 
-def keep_generated(settings: Settings, stamp: str) -> Path:
+def keep_generated(settings: Settings, stamp: str, prefix: str = KEPT_PREFIX) -> Path:
     """Copies the generated key, as it is now, to `master.key.before-restore-<stamp>` beside it:
     a restore that replaces it keeps it, named after the safety copy it opens. Same directory
     and mode (0600) as `master.key`, synced, created exclusively (an existing copy is never
     overwritten). finpanel never removes it, and `resolve` and the start-up clean-up never read
     it. A write that fails leaves no half file. Returns the path; the key is never logged."""
-    path = kept_key_path(settings, stamp)
+    path = kept_key_path(settings, stamp, prefix)
     key = _decode(generated_key_path(settings).read_text())
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
