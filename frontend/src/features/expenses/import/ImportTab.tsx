@@ -29,7 +29,11 @@ export function ImportTab() {
             description={t("expenses.import.intro")}
           />
           <div>
-            <Button ref={start} onClick={() => setWizard(true)}>
+            <Button
+              ref={start}
+              data-tour="expenses.startImport"
+              onClick={() => setWizard(true)}
+            >
               {t("expenses.import.start")}
             </Button>
           </div>
