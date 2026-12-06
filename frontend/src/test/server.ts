@@ -208,6 +208,15 @@ export const handlers = [
     "/api/v1/utilities/:id/months/:month",
     () => new HttpResponse(null, { status: 204 }),
   ),
+  // Guided tours' two writes. A test that needs a tour sets its session's `user.tours` to
+  // `{ seen: [], off: false }`; the shared default is `off: true`, so no page test sees one.
+  http.put("/api/v1/auth/tours/:tourId", ({ params }) =>
+    HttpResponse.json({ seen: [params.tourId], off: false }),
+  ),
+  http.put("/api/v1/auth/tours", async ({ request }) => {
+    const { off } = (await request.json()) as { off: boolean };
+    return HttpResponse.json({ seen: [], off });
+  }),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

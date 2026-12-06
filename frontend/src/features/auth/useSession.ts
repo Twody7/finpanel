@@ -8,6 +8,7 @@ import {
 import { closeGuideOnSignOut } from "@/app/guideSignOut";
 import { api, setCsrfToken, unwrap } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
+import type { ToursState } from "@/app/tours/types";
 
 export type SessionInfo = {
   user: {
@@ -17,6 +18,8 @@ export type SessionInfo = {
     setup_completed: boolean;
     /** Signed in with a temporary password, still to be replaced. */
     must_change_password?: boolean;
+    /** Guided tours: which were seen, and whether they are off. Absent on an older api. */
+    tours?: ToursState;
   };
   csrf_token: string;
 };
