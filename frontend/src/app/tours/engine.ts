@@ -39,7 +39,15 @@ export type EngineState =
     };
 
 export type EngineEvent =
-  | { type: "start"; def: TourDefinition; replay: boolean; phone: boolean }
+  | {
+      type: "start";
+      def: TourDefinition;
+      replay: boolean;
+      phone: boolean;
+      /** A replay's steps already known absent from the loaded page (indexes into the
+       *  device's steps), so its count is right from the first card. */
+      missing?: number[];
+    }
   /** The opening card's Start; `missing` are steps already known absent from the page. */
   | { type: "begin"; missing?: number[] }
   | { type: "next" }
@@ -133,7 +141,9 @@ export function next(state: EngineState, event: EngineEvent): EngineState {
       // A tour with no step to show never opens.
       if (steps.length <= firstStep(base)) return IDLE;
       if (opening && !event.replay) return base;
-      return { ...base, phase: "step", index: firstStep(base) };
+      const s = { ...base, missing: event.missing ?? [] };
+      const first = visible(s)[0];
+      return first === undefined ? IDLE : { ...s, phase: "step", index: first };
     }
     case "begin": {
       if (state.phase !== "opening") return state;

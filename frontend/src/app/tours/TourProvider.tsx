@@ -140,16 +140,44 @@ function watch(check: () => boolean): () => void {
   return stop;
 }
 
-/** Focus back where it was when the tour began, if that is still usable; else the page. */
-function restoreFocus(saved: HTMLElement | null) {
-  const usable =
-    saved &&
-    saved !== document.body &&
-    saved.isConnected &&
-    !saved.closest("[inert]") &&
-    (typeof saved.checkVisibility !== "function" || saved.checkVisibility());
-  if (usable) saved.focus({ preventScroll: true });
-  else document.getElementById("content")?.focus({ preventScroll: true });
+const focusable = (el: HTMLElement | null): el is HTMLElement =>
+  !!el &&
+  el !== document.body &&
+  el.isConnected &&
+  !el.closest("[inert], [hidden]") &&
+  (typeof el.checkVisibility !== "function" || el.checkVisibility());
+
+/**
+ * Focus back where it was when the tour began, if that is still usable. A replay's Show me
+ * around may have been rendered again meanwhile: the one on the page now takes it. Else the
+ * page itself.
+ */
+function restoreFocus(saved: HTMLElement | null, replay: boolean) {
+  const replayButton = replay
+    ? document.querySelector<HTMLElement>("[data-tour-replay]")
+    : null;
+  const to = focusable(saved)
+    ? saved
+    : focusable(replayButton)
+      ? replayButton
+      : document.getElementById("content");
+  to?.focus({ preventScroll: true });
+}
+
+/**
+ * The steps from `from` on that are on this page (no `route`, or `path`) and whose control
+ * isn't there, up to the first click step: what follows a click (a drawer it opens) isn't on
+ * screen yet.
+ */
+function absentHere(steps: TourStep[], from: number, path: string): number[] {
+  const out: number[] = [];
+  for (let i = from; i < steps.length; i++) {
+    const s = steps[i] as TourStep;
+    if (s.route && trim(s.route) !== path) break;
+    if (s.target && !findTarget(s.target)) out.push(i);
+    if (s.kind === "click") break;
+  }
+  return out;
 }
 
 type Found = { key: string; el: HTMLElement | null };
@@ -218,6 +246,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
   /** Stops the watch a click step without `to` left running (see advanceWhenNextShows). */
   const stopAdvanceWatch = useRef<(() => void) | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  /** Whether the run is a replay (focus may go back to Show me around after it). */
+  const replayRun = useRef(false);
+  /** Where focus goes once the tour's layers are gone and the page has re-rendered. */
+  const pendingFocus = useRef<{
+    el: HTMLElement | null;
+    replay: boolean;
+  } | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
@@ -248,11 +283,18 @@ export function TourProvider({ children }: { children: ReactNode }) {
     run.current += 1;
     setFound(null);
     setLayout(null);
+    const phone = !desktopRef.current;
+    const replay = !!opts?.replay;
+    replayRun.current = replay;
     dispatch({
       type: "start",
       def: d,
-      replay: !!opts?.replay,
-      phone: !desktopRef.current,
+      replay,
+      phone,
+      // A replay runs on a page already loaded: what isn't there now won't come.
+      missing: replay
+        ? absentHere(forDevice(d.steps, phone), firstStep(d), pathRef.current)
+        : undefined,
     });
   }, []);
 
@@ -299,10 +341,22 @@ export function TourProvider({ children }: { children: ReactNode }) {
     const closeDrawer = drawerByTour.current && slot !== null;
     drawerByTour.current = false;
     if (closeDrawer) drawer.current?.close();
-    else restoreFocus(savedFocus.current);
+    else
+      pendingFocus.current = { el: savedFocus.current, replay: state.replay };
     savedFocus.current = null;
     dispatch({ type: "reset" });
   }, [state, markSeen, setToursOff, slot]);
+
+  // After the reset has rendered (Show me around shown again), on the next frame.
+  useEffect(() => {
+    if (state.phase !== "idle" || !pendingFocus.current) return;
+    const { el, replay } = pendingFocus.current;
+    pendingFocus.current = null;
+    const raf = requestAnimationFrame(() => {
+      if (!isRunning(stateRef.current)) restoreFocus(el, replay);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [state.phase]);
 
   // ---- The router ---------------------------------------------------------------------
 
@@ -421,14 +475,11 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const absent = useMemo(() => {
     if (!running || running.phase !== "opening") return [];
     void domTick;
-    return visible(running).filter((i) => {
-      const s = stepAt(running, i);
-      return (
-        !!s.target &&
-        (!s.route || trim(s.route) === startPath.current) &&
-        !findTarget(s.target)
-      );
-    });
+    return absentHere(
+      running.steps,
+      firstStep(running),
+      startPath.current,
+    ).filter((i) => !running.missing.includes(i));
   }, [running, domTick]);
   const openingCount = running ? visible(running).length - absent.length : 0;
   const emptyOpening = opening && openingCount === 0;
@@ -788,6 +839,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   // ---- Rendering ------------------------------------------------------------------------
 
+  // Only an open drawer's slot: one left in a closed (hidden) drawer would draw the tour
+  // where nothing shows while it traps the page.
+  const drawerOpen =
+    !!slot && slot.isConnected && laidOut(slot.parentElement ?? slot);
   let overlay: ReactNode = null;
   if (running && !emptyOpening && !strayed) {
     const tour: TourId = running.tour;
@@ -884,7 +939,8 @@ export function TourProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Inside the open drawer's slot, both layers share its stacking context: the drawer
           (z-40) would otherwise sit the card under a body-level overlay. */}
-      {overlay && createPortal(overlay, slot ?? document.body)}
+      {overlay &&
+        createPortal(overlay, drawerOpen && slot ? slot : document.body)}
     </TourContext.Provider>
   );
 }

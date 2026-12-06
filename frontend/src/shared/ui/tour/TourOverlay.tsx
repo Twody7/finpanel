@@ -21,7 +21,9 @@ const hold = (e: MouseEvent) => e.preventDefault();
  * (`clickThrough`), which a box-shadow alone could not do. The grey itself is the hole's own
  * shadow spread over the window, so the cut-out keeps its rounded corners; it is the dialog
  * backdrop's colour and opacity (`brand-navy/50`), as is the single pane drawn when there is
- * no hole (an opening card, a centred step). `ring`: a 2px primary edge, on click steps only.
+ * no hole (an opening card, a centred step). In dark mode that navy is barely darker than the
+ * page (it can even lighten it), so the grey there is the page's own `background` at 80%.
+ * `ring`: a 2px primary edge, on click steps only.
  */
 export function TourOverlay({
   hole,
@@ -37,7 +39,7 @@ export function TourOverlay({
       <div
         aria-hidden="true"
         onMouseDown={hold}
-        className="pointer-events-auto fixed inset-0 z-[70] animate-fade-in bg-brand-navy/50 motion-reduce:animate-none"
+        className="pointer-events-auto fixed inset-0 z-[70] animate-fade-in bg-brand-navy/50 motion-reduce:animate-none dark:bg-background/80"
       />
     );
   }
@@ -70,7 +72,7 @@ export function TourOverlay({
           height: hole.height,
           borderRadius: hole.radius,
         }}
-        className={`absolute shadow-[0_0_0_200vmax] shadow-brand-navy/50 ${GLIDE} ${
+        className={`absolute shadow-[0_0_0_200vmax] shadow-brand-navy/50 dark:shadow-background/80 ${GLIDE} ${
           clickThrough ? "pointer-events-none" : "pointer-events-auto"
         }`}
       >

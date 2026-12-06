@@ -720,14 +720,32 @@ describe("guided tours in the layout", () => {
     }
   });
 
-  test("the drawer slot exists only while a tour runs", async () => {
-    const view = showWith(api({ running: "welcome" }));
-    await screen.findByRole("link", { name: "Dashboard" });
-    expect(nav().querySelector("[data-tour-slot]")).not.toBeNull();
-    view.unmount();
-    showWith(api());
-    await screen.findByRole("link", { name: "Dashboard" });
-    expect(nav().querySelector("[data-tour-slot]")).toBeNull();
+  test("the drawer slot exists only while the drawer is open and a tour runs", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = phone;
+    try {
+      const value = api({ running: "welcome" });
+      const view = showWith(value);
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      // Closed drawer: no slot, so the tour draws in the page.
+      expect(nav().querySelector("[data-tour-slot]")).toBeNull();
+      await userEvent.setup().click(menu);
+      const slot = nav().querySelector("[data-tour-slot]");
+      expect(slot).not.toBeNull();
+      expect(value.drawerSlot).toHaveBeenLastCalledWith(slot);
+      await userEvent.setup().keyboard("{Escape}");
+      expect(nav().querySelector("[data-tour-slot]")).toBeNull();
+      expect(value.drawerSlot).toHaveBeenLastCalledWith(null);
+      view.unmount();
+
+      showWith(api());
+      await userEvent
+        .setup()
+        .click(await screen.findByRole("button", { name: "Menu" }));
+      expect(nav().querySelector("[data-tour-slot]")).toBeNull();
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
   });
 
   test("Layout hands the engine a way to open and close the phone drawer", async () => {

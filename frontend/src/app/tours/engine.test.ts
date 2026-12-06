@@ -215,4 +215,30 @@ describe("tour engine", () => {
     expect(s.steps[s.missing[0] ?? -1]?.id).toBe("b");
     expect(counter(s)).toEqual({ current: 1, total: 2 });
   });
+
+  it("a replay starts with the steps already known absent: the count is right from the first card", () => {
+    const s = next(IDLE, {
+      type: "start",
+      def: ABC,
+      replay: true,
+      phone: false,
+      missing: [2, 3],
+    });
+    expect(s).toMatchObject({ phase: "step", index: 1 });
+    if (s.phase !== "step") throw new Error();
+    expect(counter(s)).toEqual({ current: 1, total: 1 });
+    expect(isLast(s)).toBe(true);
+  });
+
+  it("a replay with every step absent never opens", () => {
+    expect(
+      next(IDLE, {
+        type: "start",
+        def: ABC,
+        replay: true,
+        phone: false,
+        missing: [1, 2, 3],
+      }),
+    ).toBe(IDLE);
+  });
 });

@@ -174,12 +174,18 @@ beforeEach(() => {
     id: "plan",
     icon: null,
     opening: true,
-    matches: (p) => p === "/m",
+    matches: (p) => p === "/m" || p === "/m2",
     steps: [
       intro,
-      { id: "here", target: "t.here", kind: "look" },
-      { id: "never", target: "t.never", kind: "look", optional: true },
-      { id: "last", target: "t.last", kind: "look" },
+      { id: "here", target: "t.here", kind: "look", route: "/m" },
+      {
+        id: "never",
+        target: "t.never",
+        kind: "look",
+        route: "/m2",
+        optional: true,
+      },
+      { id: "last", target: "t.m2last", kind: "look", route: "/m2" },
     ],
   });
   registerTour({
@@ -260,6 +266,7 @@ afterEach(() => {
   TOURS.clear();
   vi.useRealTimers();
   wide = true;
+  slotAlways = false;
   drawerOpens.length = 0;
 });
 
@@ -267,8 +274,12 @@ afterEach(() => {
 const drawerOpens: number[] = [];
 
 /** A page with a phone-drawer stand-in: Menu opens it, and it registers with the tour. */
+/** Whether the drawer stand-in keeps its slot while closed (a Layout that forgot to drop it):
+ *  the engine must not draw into a closed drawer. */
+let slotAlways = false;
+
 function DrawerPage() {
-  const { registerDrawer } = useTour();
+  const { registerDrawer, drawerSlot, running } = useTour();
   const [open, setOpen] = useState(false);
   useEffect(
     () =>
@@ -288,7 +299,15 @@ function DrawerPage() {
       <button type="button" data-tour="t.menu" onClick={() => setOpen(true)}>
         Menu
       </button>
-      {open && <div data-tour="t.entry">Entry</div>}
+      <nav aria-label="Drawer" style={open ? undefined : { display: "none" }}>
+        {open && <div data-tour="t.entry">Entry</div>}
+        <button type="button" onClick={() => setOpen(false)}>
+          Close drawer
+        </button>
+        {(open || slotAlways) && running && (
+          <div data-tour-slot="" ref={drawerSlot} />
+        )}
+      </nav>
     </div>
   );
 }
@@ -359,6 +378,13 @@ function makeRouter(path: string) {
         <div>
           <ShowMeAround />
           <p>No tour here</p>
+        </div>
+      )),
+      page("/m2", () => <div data-tour="t.m2last">Last on m2</div>),
+      page("/", () => (
+        <div>
+          <ShowMeAround />
+          <div data-tour="t.dstart">Go to Accounts</div>
         </div>
       )),
       page("/m", () => (
@@ -582,7 +608,8 @@ describe("TourProvider", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(puts).toEqual(["expenses"]));
     expect(screen.queryByRole("dialog", { name: "Test tour" })).toBeNull();
-    expect(before).toHaveFocus();
+    // Once the page has re-rendered without the tour.
+    await waitFor(() => expect(before).toHaveFocus());
   });
 
   it("Tab stays inside the card", async () => {
@@ -690,7 +717,7 @@ describe("TourProvider", () => {
     expect(within(again).queryByText("2 of 3")).toBeNull();
   });
 
-  it("a step whose target never appears is skipped after 2 s and the total drops", async () => {
+  it("after a route change, a step whose target never appears is skipped after 2 s and the total drops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup("/m", { seen: [], off: true });
@@ -701,7 +728,7 @@ describe("TourProvider", () => {
     expect(within(card).getByText("1 of 3")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Next" }));
 
-    // Waiting: the card is hidden, a spinner shows after 400 ms.
+    // On /m2 now, waiting for its first step: the card is hidden, a spinner shows after 400 ms.
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Missing tour" })).toBeNull(),
     );
@@ -723,12 +750,12 @@ describe("TourProvider", () => {
     await user.click(
       await screen.findByRole("button", { name: "Show me around" }),
     );
+    // A replay on the loaded page knows at once the hidden step won't show.
     const card = await tourCard("Hidden tour");
-    expect(within(card).getByText("1 of 3")).toBeInTheDocument();
+    expect(within(card).getByText("1 of 2")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Next" }));
-    await act(() => vi.advanceTimersByTimeAsync(2100));
     const last = await tourCard("Hidden tour");
-    expect(within(last).getByText("2 of 2")).toBeInTheDocument();
+    await waitFor(() => expect(within(last).getByText("2 of 2")));
   });
 
   it("titleFromTarget takes the card's title from the highlighted control's text", async () => {
@@ -737,8 +764,7 @@ describe("TourProvider", () => {
     await user.click(
       await screen.findByRole("button", { name: "Show me around" }),
     );
-    await act(() => new Promise((r) => setTimeout(r, 2100)));
-    // Next from "here" waits out the hidden step, then lands on "last".
+    // Next from "here" skips the hidden step, known absent, and lands on "last".
     await user.click(
       within(await tourCard("Hidden tour")).getByRole("button", {
         name: "Next",
@@ -964,5 +990,106 @@ describe("TourProvider", () => {
     await user.click(button);
     await tourCard();
     expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+  });
+
+  it("Show me around on a page missing some steps counts only what is there: 1 of 1, Done", async () => {
+    registerTour({
+      id: "dashboard",
+      icon: null,
+      opening: false,
+      matches: () => false,
+      steps: [
+        { id: "start", target: "t.dstart", kind: "look", optional: true },
+        { id: "months", target: "t.months", kind: "look", optional: true },
+        { id: "categories", target: "t.cats", kind: "look", optional: true },
+      ],
+    });
+    const user = userEvent.setup();
+    setup("/", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    const card = await screen.findByRole("dialog");
+    expect(within(card).getByText("1 of 1")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Done" })).toBeVisible();
+  });
+
+  it("a replay doesn't count steps behind a click step as missing (the drawer's entries)", async () => {
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    expect(
+      within(await tourCard("Drawer tour")).getByText("1 of 3"),
+    ).toBeInTheDocument();
+  });
+
+  it("when a replay ends, the focus goes back to Show me around", async () => {
+    const user = userEvent.setup();
+    setup("/a", { seen: [], off: true });
+    const button = await screen.findByRole("button", {
+      name: "Show me around",
+    });
+    await user.click(button);
+    const card = await tourCard();
+    await user.click(within(card).getByRole("button", { name: "End tour" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Show me around" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("on a phone with the drawer closed, the card is drawn in the page, not in a closed drawer's slot", async () => {
+    wide = false;
+    slotAlways = true;
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    const card = await tourCard("Drawer tour");
+    expect(card.closest("[data-tour-slot]")).toBeNull();
+    expect(card.closest("nav")).toBeNull();
+    await waitFor(() => expect(card.closest(".invisible")).toBeNull());
+  });
+
+  it("the drawer opened by the Menu step takes the card into its slot, and closing it brings it back", async () => {
+    wide = false;
+    const user = userEvent.setup();
+    setup("/p", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    let card = await tourCard("Drawer tour");
+    expect(card.closest("[data-tour-slot]")).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Open the menu",
+        ),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Menu" }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "Drawer tour" })).getByText(
+          "Entry title",
+        ),
+      ),
+    );
+    card = screen.getByRole("dialog", { name: "Drawer tour" });
+    expect(card.closest("[data-tour-slot]")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Close drawer" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("dialog", { name: "Drawer tour" })
+          .closest("[data-tour-slot]"),
+      ).toBeNull(),
+    );
   });
 });

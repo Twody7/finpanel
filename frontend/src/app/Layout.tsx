@@ -607,7 +607,11 @@ export function Layout({ children }: { children: ReactNode }) {
         ) : (
           <DrawerFooter onStartTour={() => setMenuOpen(false)} />
         )}
-        {tour.running && <div data-tour-slot="" ref={tour.drawerSlot} />}
+        {/* Only while the drawer is open: a closed drawer is hidden, and a card drawn in it
+            would never show. Closing it hands the tour back to the page (drawerSlot(null)). */}
+        {menuOpen && tour.running && (
+          <div data-tour-slot="" ref={tour.drawerSlot} />
+        )}
       </nav>
 
       {/* The page column (PAGE: mx-auto, max 1440px) centres in the space beside the rail,

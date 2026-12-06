@@ -63,7 +63,8 @@ test("the grey is drawn around a rounded cut-out in the dialog backdrop's colour
     height: "40px",
     borderRadius: "14px",
   });
-  expect(cut).toHaveClass("shadow-brand-navy/50");
+  // Dark mode darkens with the page's own background: the navy barely shows there.
+  expect(cut).toHaveClass("shadow-brand-navy/50", "dark:shadow-background/80");
 });
 
 test("a click on the grey does nothing and reaches nothing under it", () => {
@@ -133,6 +134,7 @@ test("no hole: one grey pane over everything", () => {
     "inset-0",
     "z-[70]",
     "bg-brand-navy/50",
+    "dark:bg-background/80",
     "pointer-events-auto",
   );
   expect(root.querySelector("[data-pane]")).toBeNull();

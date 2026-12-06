@@ -48,6 +48,7 @@ export function ShowMeAround() {
         icon={<Compass aria-hidden="true" className="h-4 w-4 shrink-0" />}
         className="max-sm:w-10 max-sm:px-0"
         onClick={() => start(id, { replay: true })}
+        data-tour-replay=""
       >
         <span className="max-sm:sr-only">{label}</span>
       </Button>
