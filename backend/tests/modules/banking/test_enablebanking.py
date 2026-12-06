@@ -563,3 +563,16 @@ async def test_request_lines_to_enable_banking_never_reach_the_log(
     assert "www.ecb.europa.eu" in caplog.text
     assert "SESSION-ID-SECRET-1234" not in caplog.text
     assert "enablebanking" not in caplog.text
+
+
+async def test_an_answer_too_large_once_decoded_is_unavailable(private_key_pem: str) -> None:
+    import gzip
+
+    def bomb(_request: httpx.Request) -> httpx.Response:
+        payload = b'{"aspsps": [], "pad": "' + b"0" * 60_000_000 + b'"}'
+        return httpx.Response(
+            200, content=gzip.compress(payload), headers={"Content-Encoding": "gzip"}
+        )
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, bomb).list_banks("PT")

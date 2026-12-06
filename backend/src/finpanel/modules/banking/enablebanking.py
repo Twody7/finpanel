@@ -27,6 +27,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
+from finpanel.core.http import request
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     AuthorizationStart,
@@ -65,6 +66,10 @@ TOKEN_TTL_SECONDS = 3600
 _REFRESH_MARGIN_SECONDS = 60
 _SECONDS_PER_DAY = 86400
 _REQUEST_TIMEOUT_SECONDS = 30.0
+# One call in all, and its decoded answer: httpx's timeout is per read, and it would inflate a
+# gzip bomb whole. A transactions page is a few hundred KB.
+_DEADLINE_SECONDS = 60.0
+_MAX_BODY_BYTES = 10_000_000
 # Enable Banking's error codes are upper-case words joined by underscores
 # ("REDIRECT_URI_NOT_ALLOWED"). Only something of that shape is ever repeated in a message;
 # the underscore is required because an IBAN is otherwise upper-case alphanumerics too.
@@ -296,9 +301,12 @@ class EnableBankingProvider:
         json_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            response = await self._client.request(
+            response = await request(
+                self._client,
                 method,
                 f"{self._base_url}{path}",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_SECONDS,
                 params=params,
                 json=json_body,
                 headers=self._headers(),

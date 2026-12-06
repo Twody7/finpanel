@@ -1049,3 +1049,38 @@ async def test_coingecko_history_skips_an_impossible_time(stamp: str) -> None:
         _crypto("examplecoin", "EXC", "EUR"), date(2025, 10, 19), date(2025, 10, 20)
     )
     assert rows == [(date(2025, 10, 19), Decimal("2.0"), "EUR")]
+
+
+# A compromised source's gzip bomb (O-3): a valid answer padded to 6 MB once decoded, a few KB
+# on the wire. Each JSON source takes at most 5 MB.
+
+
+def _padded(answer: dict[str, Any]) -> httpx.Response:
+    import gzip
+    import json
+
+    body = json.dumps({**answer, "pad": "0" * 6_000_000}).encode()
+    return httpx.Response(200, content=gzip.compress(body), headers={"Content-Encoding": "gzip"})
+
+
+async def test_a_yahoo_answer_too_large_once_decoded_is_no_answer() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return _padded(_chart("ABC.DE", "EUR", 101.25, 1_760_000_000))
+
+    assert await YahooSource(client=_client(handler)).latest([_yahoo_listing()]) == {}
+
+
+async def test_a_coingecko_answer_too_large_once_decoded_is_no_answer() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return _padded({"examplecoin": {"eur": 2.5}})
+
+    coin = _crypto("examplecoin", "EXC", "EUR")
+    assert await CoinGeckoSource(None, client=_client(handler)).latest([coin]) == {}
+
+
+async def test_an_alpha_vantage_answer_too_large_once_decoded_is_no_answer() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _padded(_global_quote("ABC.DEX", "101.2500", "2025-10-10"))
+
+    av = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
+    assert await av.latest([_yahoo_listing()]) == {}

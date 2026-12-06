@@ -9,7 +9,13 @@ from typing import Any
 
 import httpx
 
+from finpanel.core.http import request
+
 TIMEOUT_S = 15.0
+# A price source's answer: at most 5 MB once decoded, within 30 s in all (httpx's timeout is per
+# read, so a trickled answer never trips it).
+MAX_BODY_BYTES = 5_000_000
+DEADLINE_S = 30.0
 # No price, rate, unit count or time a provider sends is beyond 10^±30 or 40 digits long. JSON
 # parses `1e999999999` as a finite Decimal, and int() or format() of it would hold the event
 # loop for hours building its digits: such a number is no number.
@@ -46,6 +52,13 @@ def moment(stamp: Decimal | None, *, per_second: int = 1) -> datetime | None:
         return datetime.fromtimestamp(int(stamp) / per_second, UTC)
     except (OverflowError, ValueError, OSError):
         return None
+
+
+async def get(client: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Response:
+    """A GET to a price source within its size and time bounds; an `httpx.HTTPError` else."""
+    return await request(
+        client, "GET", url, max_bytes=MAX_BODY_BYTES, deadline=DEADLINE_S, **kwargs
+    )
 
 
 def body(response: httpx.Response) -> Any:

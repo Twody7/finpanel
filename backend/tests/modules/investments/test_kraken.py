@@ -251,3 +251,17 @@ async def test_a_crossed_nonce_is_its_own_error_not_kraken_being_down() -> None:
     async with _client(lambda request: _refused("EAPI:Invalid nonce")) as client:
         with pytest.raises(ExchangeNonceRejected):
             await client.balances()
+
+
+async def test_an_answer_too_large_once_decoded_is_unavailable() -> None:
+    import gzip
+
+    def bomb(_request: httpx.Request) -> httpx.Response:
+        payload = b'{"error": [], "result": {"pad": "' + b"0" * 60_000_000 + b'"}}'
+        return httpx.Response(
+            200, content=gzip.compress(payload), headers={"Content-Encoding": "gzip"}
+        )
+
+    async with _client(bomb) as client:
+        with pytest.raises(ExchangeUnavailable):
+            await client.balances()

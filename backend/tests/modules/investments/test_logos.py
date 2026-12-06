@@ -7,10 +7,11 @@ fixture's open transaction, so the other order deadlocks the teardown.
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -157,6 +158,47 @@ async def test_no_answer_is_asked_again_and_says_no_url() -> None:
     with pytest.raises(LogoUnavailable) as raised:
         await _fmp(handler)
     assert "http" not in str(raised.value)
+
+
+class _Trickle(httpx.AsyncByteStream):
+    """A byte at a time, each read inside httpx's per-read timeout, for as long as it likes."""
+
+    def __init__(self, first: bytes) -> None:
+        self.first = first
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.first
+        for _ in range(10_000):
+            await asyncio.sleep(0.01)
+            yield b"\x00"
+
+
+async def test_a_trickled_image_stops_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The 10 s timeout is per read: a 200 KB image sent a byte each 9 s lasts for days. The
+    whole download has its own deadline (O-3)."""
+    from finpanel.modules.investments.logos import provider
+
+    monkeypatch.setattr(provider, "DEADLINE_S", 0.2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_Trickle(PNG), headers={"Content-Type": "image/png"})
+
+    with pytest.raises(LogoUnavailable):
+        await _fmp(handler)
+
+
+async def test_trickled_coin_details_stop_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finpanel.modules.investments.logos import provider
+
+    monkeypatch.setattr(provider, "DEADLINE_S", 0.2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, stream=_Trickle(b'{"id": "'), headers={"Content-Type": "application/json"}
+        )
+
+    with pytest.raises(LogoUnavailable):
+        await _coin(handler)
 
 
 @pytest.mark.parametrize(

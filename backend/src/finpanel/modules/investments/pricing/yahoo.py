@@ -29,6 +29,7 @@ from finpanel.modules.investments.pricing._common import (
     TIMEOUT_S,
     body,
     decimal,
+    get,
     moment,
     retry_after,
 )
@@ -204,8 +205,8 @@ class YahooSource:
     async def _get(self, path: str, params: dict[str, str | int]) -> Any:
         try:
             async with self._gate:
-                response = await self._client.get(
-                    BASE + path, params=params, headers=HEADERS, timeout=TIMEOUT_S
+                response = await get(
+                    self._client, BASE + path, params=params, headers=HEADERS, timeout=TIMEOUT_S
                 )
         except httpx.HTTPError:
             raise PriceUnavailable("Yahoo did not answer") from None
@@ -239,8 +240,12 @@ class YahooSource:
         self, url: str, params: dict[str, str] | None = None, *, accept: str = "application/json"
     ) -> httpx.Response:
         try:
-            return await self._profile_client().get(
-                url, params=params, headers={**HEADERS, "Accept": accept}, timeout=TIMEOUT_S
+            return await get(
+                self._profile_client(),
+                url,
+                params=params,
+                headers={**HEADERS, "Accept": accept},
+                timeout=TIMEOUT_S,
             )
         except httpx.HTTPError:
             raise PriceUnavailable("Yahoo did not answer") from None

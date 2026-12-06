@@ -25,8 +25,9 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from finpanel.core.http import request
 from finpanel.modules.investments.models import FxRate
-from finpanel.modules.investments.pricing._common import TIMEOUT_S, decimal
+from finpanel.modules.investments.pricing._common import DEADLINE_S, TIMEOUT_S, decimal
 
 DAILY_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
 RECENT_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
@@ -42,6 +43,10 @@ MONEY = Decimal("0.0001")
 # Rows per INSERT, to stay under the driver's parameter limit on the full history.
 BATCH = 2000
 MAX_HISTORY_BYTES = 50_000_000
+# What the ECB may send, decoded: its XML files are a few KB to a few hundred, the history zip
+# about 1 MB; a little room either way.
+MAX_XML_BYTES = 5_000_000
+MAX_ZIP_BYTES = 20_000_000
 # An on-demand download runs at most this often per process (`load_on_demand`), and again a
 # minute after one the ECB didn't answer.
 ON_DEMAND_EVERY_S = 300
@@ -63,9 +68,16 @@ class EcbSource:
         if self._owns_client:
             await self._client.aclose()
 
-    async def _get(self, url: str) -> bytes:
+    async def _get(self, url: str, max_bytes: int = MAX_XML_BYTES) -> bytes:
         try:
-            response = await self._client.get(url, timeout=TIMEOUT_S)
+            response = await request(
+                self._client,
+                "GET",
+                url,
+                max_bytes=max_bytes,
+                deadline=DEADLINE_S,
+                timeout=TIMEOUT_S,
+            )
         except httpx.HTTPError:
             raise FxUnavailable("The ECB did not answer") from None
         if response.status_code != 200:
@@ -113,7 +125,7 @@ class EcbSource:
     async def history(self) -> dict[date, dict[str, Decimal]]:
         """Every day since 1999: the zip holds one CSV, `Date,USD,JPY,...`; a currency not
         quoted that day is an empty cell or `N/A`."""
-        content = await self._get(HISTORY_URL)
+        content = await self._get(HISTORY_URL, MAX_ZIP_BYTES)
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 names = [i for i in archive.infolist() if i.filename.lower().endswith(".csv")]

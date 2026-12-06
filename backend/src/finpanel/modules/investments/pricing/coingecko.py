@@ -23,6 +23,7 @@ from finpanel.modules.investments.pricing._common import (
     TIMEOUT_S,
     body,
     decimal,
+    get,
     moment,
     retry_after,
 )
@@ -98,8 +99,8 @@ class CoinGeckoSource:
         if self.api_key:
             headers[KEY_HEADER] = self.api_key
         try:
-            response = await self._client.get(
-                BASE + path, params=params, headers=headers, timeout=TIMEOUT_S
+            response = await get(
+                self._client, BASE + path, params=params, headers=headers, timeout=TIMEOUT_S
             )
         except httpx.HTTPError:
             raise PriceUnavailable("CoinGecko did not answer") from None

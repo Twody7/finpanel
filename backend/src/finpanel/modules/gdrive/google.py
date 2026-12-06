@@ -21,6 +21,7 @@ from typing import Any, BinaryIO
 
 import httpx
 
+from finpanel.core.http import request
 from finpanel.modules.gdrive.provider import (
     Denied,
     DeviceCode,
@@ -68,6 +69,13 @@ DEFAULT_VERIFICATION_URL = "https://www.google.com/device"
 # Resumable uploads take chunks in multiples of 256 KiB, the last one excepted.
 CHUNK = 8 * 256 * 1024
 _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+# One call in all, and its decoded answer (httpx's timeout is per read, and it inflates gzip
+# whole). A chunk's PUT carries 2 MB up, so it gets longer.
+_DEADLINE_S = 60.0
+_CHUNK_DEADLINE_S = 600.0
+_MAX_BODY_BYTES = 5_000_000
+# 1,000 files a page: retention never needs more than this many pages.
+_MAX_LIST_PAGES = 50
 # Failed tries in a row (a dropped connection, a 5xx) before an upload gives up for this run.
 _RESUME_TRIES = 3
 # A request Google timed out (408) or a 5xx: worth another try.
@@ -224,7 +232,14 @@ class GoogleDriveProvider:
 
     async def _token_call(self, path: str, data: dict[str, str]) -> tuple[int, dict[str, Any]]:
         try:
-            response = await self._client.post(f"{self._oauth}{path}", data=data)
+            response = await request(
+                self._client,
+                "POST",
+                f"{self._oauth}{path}",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_S,
+                data=data,
+            )
         except httpx.HTTPError as exc:
             raise DriveUnreachable("Could not reach Google") from exc
         return response.status_code, _json(response)
@@ -321,7 +336,14 @@ class GoogleDriveProvider:
         if not self._refresh:
             return
         with contextlib.suppress(httpx.HTTPError):
-            await self._client.post(f"{self._oauth}/revoke", data={"token": self._refresh})
+            await request(
+                self._client,
+                "POST",
+                f"{self._oauth}/revoke",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_S,
+                data={"token": self._refresh},
+            )
 
     # --- Drive -------------------------------------------------------------------------
 
@@ -341,9 +363,12 @@ class GoogleDriveProvider:
         while True:
             token = await self._access_token()
             try:
-                response = await self._client.request(
+                response = await request(
+                    self._client,
                     method,
                     url,
+                    max_bytes=_MAX_BODY_BYTES,
+                    deadline=_DEADLINE_S,
                     params=params,
                     json=json,
                     headers={**(headers or {}), "Authorization": f"Bearer {token}"},
@@ -447,15 +472,25 @@ class GoogleDriveProvider:
                 try:
                     if failures:
                         # After a failed try, ask Google how much it kept.
-                        answer = await self._client.put(
-                            session, content=b"", headers={"Content-Range": f"bytes */{size}"}
+                        answer = await request(
+                            self._client,
+                            "PUT",
+                            session,
+                            max_bytes=_MAX_BODY_BYTES,
+                            deadline=_DEADLINE_S,
+                            content=b"",
+                            headers={"Content-Range": f"bytes */{size}"},
                         )
                     else:
                         chunk = await asyncio.to_thread(_read_chunk, f, offset)
                         if size and not chunk:
                             raise DriveUnreachable("The backup file changed during the upload")
-                        answer = await self._client.put(
+                        answer = await request(
+                            self._client,
+                            "PUT",
                             session,
+                            max_bytes=_MAX_BODY_BYTES,
+                            deadline=_CHUNK_DEADLINE_S,
                             content=chunk,
                             headers={"Content-Range": _content_range(offset, len(chunk), size)},
                         )
@@ -497,7 +532,7 @@ class GoogleDriveProvider:
         query = f"'{_checked_id(folder_id)}' in parents and trashed = false"
         files: list[DriveFile] = []
         page: str | None = None
-        while True:
+        for _ in range(_MAX_LIST_PAGES):
             params = {
                 "q": query,
                 "fields": "nextPageToken,files(id,name,size,createdTime)",
@@ -517,6 +552,7 @@ class GoogleDriveProvider:
             if not isinstance(token, str) or not token:
                 return files
             page = token
+        raise DriveUnreachable("Google Drive kept listing more pages")
 
     async def delete(self, file_id: str) -> None:
         r = await self._api("DELETE", f"{self._drive}/files/{_checked_id(file_id)}")

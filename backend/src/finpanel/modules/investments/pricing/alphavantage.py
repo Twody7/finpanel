@@ -20,7 +20,13 @@ from typing import Any
 
 import httpx
 
-from finpanel.modules.investments.pricing._common import TIMEOUT_S, body, decimal, retry_after
+from finpanel.modules.investments.pricing._common import (
+    TIMEOUT_S,
+    body,
+    decimal,
+    get,
+    retry_after,
+)
 from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
     Listing,
@@ -128,8 +134,8 @@ class AlphaVantageSource:
                     await self._sleep(wait)
             self._last = self._monotonic()
             try:
-                response = await self._client.get(
-                    URL, params={**params, "apikey": self.api_key}, timeout=TIMEOUT_S
+                response = await get(
+                    self._client, URL, params={**params, "apikey": self.api_key}, timeout=TIMEOUT_S
                 )
             except httpx.HTTPError:
                 # The type only: an httpx error's text carries the URL, and the URL the key.

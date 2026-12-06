@@ -732,3 +732,33 @@ async def test_an_oauth_refusal_is_lasting_and_a_server_error_is_not(
         await _provider(handler, refresh=None).start_device_flow()
     if expected is DriveRefused:
         assert not isinstance(raised.value, DriveUnreachable)
+
+
+async def test_an_answer_too_large_once_decoded_is_unreachable() -> None:
+    import gzip
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        payload = b'{"files": [], "pad": "' + b"0" * 60_000_000 + b'"}'
+        return httpx.Response(
+            200, content=gzip.compress(payload), headers={"Content-Encoding": "gzip"}
+        )
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).list_files("folder-1")
+
+
+async def test_a_listing_that_never_ends_stops() -> None:
+    """Google handing back a next page forever kept the run listing for as long as it did."""
+    pages: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        pages.append(request.url.params.get("pageToken", ""))
+        return httpx.Response(200, json={"files": [], "nextPageToken": f"p{len(pages)}"})
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).list_files("folder-1")
+    assert len(pages) == 50
