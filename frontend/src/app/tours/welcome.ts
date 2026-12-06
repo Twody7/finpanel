@@ -44,7 +44,7 @@ registerTour({
     entry("investments", true),
     entry("networth", true),
     entry("utilities", true),
-    entry("children", true),
+    { ...entry("children", true), titleFromTarget: true },
     entry("trackers", true),
     { ...entry("notifications"), device: "desktop" },
     {

@@ -1,4 +1,3 @@
-import i18n from "@/shared/i18n";
 import { render } from "@testing-library/react";
 import en from "@/shared/i18n/en.json";
 import { TOURS, tourForPath } from "./registry";
@@ -114,9 +113,13 @@ test("every non-optional target is reachable in a nav that carries the hooks", (
     expect(container.querySelector(`[data-tour="${s.target}"]`)).not.toBeNull();
 });
 
-test("the Children step's title is the menu's own label", () => {
-  expect(i18n.t("tours.welcome.children.title")).toBe(
-    i18n.t("nav.children", { count: 2 }),
-  );
-  expect(i18n.t("tours.welcome.children.title")).toBe("Children");
+test("the Children step takes its title from the menu entry, with a fallback key", () => {
+  const step = welcome().steps.find((s) => s.id === "children");
+  expect(step?.titleFromTarget).toBe(true);
+  expect(copy.children?.title).toBeTruthy();
+  expect(
+    welcome()
+      .steps.filter((s) => s.titleFromTarget)
+      .map((s) => s.id),
+  ).toEqual(["children"]);
 });

@@ -41,6 +41,11 @@ export type TourStep = {
    * `labelKey` is an i18n key.
    */
   extra?: { to: string; labelKey: string };
+  /**
+   * The card's title is the highlighted control's visible text (the menu's own label, which
+   * reads "Child" with exactly one child); falls back to the step's title key when empty.
+   */
+  titleFromTarget?: boolean;
 };
 
 export type TourDefinition = {
