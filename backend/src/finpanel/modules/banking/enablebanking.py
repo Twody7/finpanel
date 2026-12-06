@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
@@ -44,7 +45,21 @@ from finpanel.modules.banking.provider import (
 )
 from finpanel.modules.settings.keypair import load_rsa_private_key
 
-BASE_URL = "https://api.enablebanking.com"
+HOST = "api.enablebanking.com"
+BASE_URL = f"https://{HOST}"
+
+
+class _QuietEnableBankingRequests(logging.Filter):
+    """httpx logs every request line at INFO: a disconnect's carries the bank session id (a
+    credential, stored encrypted), a sync's the account uid and the dates read. Drop them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return HOST not in record.getMessage()
+
+
+# addFilter ignores a filter it already holds, so re-importing this module adds nothing.
+_QUIET = _QuietEnableBankingRequests()
+logging.getLogger("httpx").addFilter(_QUIET)
 # The provider's ceiling is 86400; a short token limits the damage if one ever leaks.
 TOKEN_TTL_SECONDS = 3600
 _REFRESH_MARGIN_SECONDS = 60

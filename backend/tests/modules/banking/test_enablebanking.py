@@ -541,3 +541,25 @@ async def test_a_transaction_code_sent_as_an_object_is_stored_as_its_code(
     assert all(c is None or len(c) <= 40 for c in codes)
     mccs = [t.merchant_category_code for t in page.transactions]
     assert mccs[5] == "5411" and mccs[6] is None
+
+
+async def test_request_lines_to_enable_banking_never_reach_the_log(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """httpx logs each request line at INFO: a disconnect's names the bank session id (a
+    credential, stored encrypted), a sync's the account uid and the dates it reads (S3-2)."""
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={})
+
+    provider = _provider(private_key_pem, handler)
+    await provider.delete_session("SESSION-ID-SECRET-1234")
+    # The capture works: a host that isn't Enable Banking's still logs.
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as other:
+        await other.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")
+    assert "www.ecb.europa.eu" in caplog.text
+    assert "SESSION-ID-SECRET-1234" not in caplog.text
+    assert "enablebanking" not in caplog.text
