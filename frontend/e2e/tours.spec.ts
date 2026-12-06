@@ -16,22 +16,30 @@ async function setTours(page: Page, off: boolean) {
   expect(res.ok()).toBeTruthy();
 }
 
+// Each test turns tours on itself, so none depends on another having run first.
+test.beforeEach(async ({ page }) => {
+  await setTours(page, false);
+});
+
 test.afterAll(async ({ browser }) => {
   const ctx = await browser.newContext({
     storageState: "e2e/user-storage-state.json",
   });
-  const page = await ctx.newPage();
-  await page.goto("/");
-  await setTours(page, true);
-  await ctx.close();
+  try {
+    const page = await ctx.newPage();
+    await setTours(page, true);
+  } catch (e) {
+    throw new Error(
+      `tours.spec.ts could not switch tours back off: later specs may meet an overlay (${String(e)})`,
+    );
+  } finally {
+    await ctx.close();
+  }
 });
 
 test("a first visit offers the tour; Start, Next, a click step, then End tour is not offered again", async ({
   page,
 }) => {
-  await page.goto("/");
-  await setTours(page, false);
-
   await page.goto("/expenses");
   const opening = page.getByRole("dialog", { name: "Expenses tour" });
   await expect(opening).toBeVisible();
@@ -41,9 +49,15 @@ test("a first visit offers the tour; Start, Next, a click step, then End tour is
   const step = (name: string) => card.getByRole("heading", { name });
   await expect(step("One month at a time")).toBeVisible();
   await card.getByRole("button", { name: "Next" }).click();
-  // The Bring in entries step shows only while the month has none: this stack has entries
-  // from the specs before, so the next card is the Overview tab's.
-  await expect(step("Overview")).toBeVisible();
+  // "Bring in entries" shows only while the month has none, which depends on what the specs
+  // before left: take either path, then the Overview tab's card.
+  const bringIn = step("Bring in entries");
+  const overview = step("Overview");
+  await expect(bringIn.or(overview)).toBeVisible();
+  if (await bringIn.isVisible()) {
+    await card.getByRole("button", { name: "Next" }).click();
+  }
+  await expect(overview).toBeVisible();
 
   // A click step: the person presses the tab itself.
   await page.getByRole("tab", { name: "Overview" }).click();
@@ -84,9 +98,12 @@ test("Show me around replays the page's tour from its first step", async ({
 
 test("the account menu's Welcome tour starts the welcome", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  // Nothing opened by itself: what shows next is the replay's doing.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("button", { name: "Welcome tour" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Welcome tour" }),
-  ).toBeVisible();
+  const card = page.getByRole("dialog", { name: "Welcome tour" });
+  await expect(card.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(card.getByText(/^1 of \d+$/)).toBeVisible();
 });
