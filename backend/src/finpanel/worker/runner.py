@@ -11,6 +11,7 @@ from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finpanel.core import restore_gate
@@ -52,6 +53,15 @@ def _restore_waiting(ctx: JobContext) -> bool:
     return restore_gate.is_raised(ctx.settings.data_dir)
 
 
+def _recorded_error(exc: Exception) -> str:
+    """What a failed run says on the Jobs tab. A database error's own text carries the
+    statement, its bound values, the row PostgreSQL quotes and the database's host: it says
+    only its type, and the detail stays in the worker's log (redacted)."""
+    if isinstance(exc, SQLAlchemyError):
+        return f"{type(exc).__name__}: a database error stopped this run (details in the log)"
+    return redact_text("".join(traceback.format_exception_only(type(exc), exc)).strip())
+
+
 async def run_job(
     ctx: JobContext, name: str, run: JobRun | None = None, registry: JobRegistry = job_registry
 ) -> JobRun:
@@ -69,8 +79,7 @@ async def run_job(
         result = await desc.func(ctx, payload)
         status, error, meta = "success", None, result
     except Exception as exc:  # noqa: BLE001 - every failure must be recorded, never crash the worker
-        tb = "".join(traceback.format_exception_only(type(exc), exc)).strip()
-        status, error, meta = "failed", redact_text(tb), {}
+        status, error, meta = "failed", _recorded_error(exc), {}
         log.exception("job failed", extra={"job": name})
     async with ctx.session_factory() as s:
         row = await s.get(JobRun, run_id)

@@ -45,6 +45,34 @@ async def test_run_job_records_success_and_failure(app: FastAPI) -> None:
     assert "hunter2" not in bad.error and "abc" not in bad.error and "RuntimeError" in bad.error
 
 
+async def test_a_database_error_is_recorded_in_fixed_words(app: FastAPI) -> None:
+    """A job's error is served by /jobs: a database error's text (statement, bound values,
+    the row PostgreSQL quotes, the database's host) stays in the worker's log (F4)."""
+    from sqlalchemy.exc import IntegrityError
+
+    reg = JobRegistry()
+
+    async def clash(_: JobContext, _payload: dict[str, Any]) -> dict[str, int]:
+        raise IntegrityError(
+            "INSERT INTO bank_transaction (description) VALUES ($1)",
+            ("Maria Example rent",),
+            Exception("duplicate key\nDETAIL:  Key (description)=(Maria Example rent)"),
+        )
+
+    async def apikey(_: JobContext, _payload: dict[str, Any]) -> dict[str, int]:
+        raise RuntimeError("GET https://www.example.com/query?symbol=X&apikey=KEY123 failed")
+
+    reg.register(JobDescriptor("t.clash", clash, {"trigger": "interval", "hours": 1}))
+    reg.register(JobDescriptor("t.apikey", apikey, {"trigger": "interval", "hours": 1}))
+    ctx = _ctx(app)
+    clashed = await run_job(ctx, "t.clash", registry=reg)
+    assert clashed.status == "failed" and clashed.error is not None
+    assert "Maria" not in clashed.error and "INSERT" not in clashed.error
+    assert "IntegrityError" in clashed.error
+    keyed = await run_job(ctx, "t.apikey", registry=reg)
+    assert keyed.error is not None and "KEY123" not in keyed.error
+
+
 async def test_poll_executes_queued_runs(app: FastAPI) -> None:
     ctx = _ctx(app)
     async with ctx.session_factory() as s:
