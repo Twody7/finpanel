@@ -27,6 +27,7 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.auth.upload_guard import SignedInUploadGuard
 from finpanel.modules.backup import descriptors as backup_descriptors
 from finpanel.modules.backup import guard as backup_guard
 from finpanel.modules.backup import restore as backup_restore
@@ -59,6 +60,17 @@ from finpanel.worker import maintenance
 
 # The one route under /auth/ that skips the sign-in limit, for GET only: every page load reads it.
 SESSION_READ = "/api/v1/auth/session"
+# Bodies of several MB: the session and CSRF token are checked before they are read
+# (modules/auth/upload_guard.py). nginx's own limits for them are in deploy/nginx.
+UPLOAD_PATHS = frozenset(
+    {
+        "/api/v1/expenses/import/preview",
+        "/api/v1/utilities/import/preview",
+        "/api/v1/investments/imports/xtb/preview",
+        "/api/v1/investments/imports/degiro/preview",
+        "/api/v1/investments/imports/commit",
+    }
+)
 
 # The API gets every model imported transitively today (routers -> services -> models), but
 # relying on that is exactly the fragility that let the worker miss `household.models` and
@@ -168,6 +180,8 @@ def create_app() -> FastAPI:
     # Innermost: the restore routes' checks run before their body is read, after the rate
     # limits, and their refusals still get a request id and the security headers.
     app.add_middleware(backup_guard.RestoreGuard)
+    # Likewise for the large imports: a stranger's upload is refused before it is read.
+    app.add_middleware(SignedInUploadGuard, paths=UPLOAD_PATHS)
     app.add_middleware(
         RateLimitMiddleware,
         rules=[
