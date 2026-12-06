@@ -42,3 +42,33 @@ def test_uvicorn_never_trusts_forwarding_headers() -> None:
     ]
     assert len(lines) == 2
     assert all("--no-proxy-headers" in line for line in lines), lines
+
+
+def test_only_db_init_logs_in_as_the_superuser() -> None:
+    """POSTGRES_USER is the server's superuser: the api, the worker and the backup tool log in
+    as finpanel's own role (modules/backup/dbrole.py), and env_file's copy of the superuser's
+    password is blanked for the api and the worker."""
+    compose = yaml.safe_load(COMPOSE.read_text())
+    services = compose["services"]
+    for name in ("api", "worker"):
+        env = services[name]["environment"]
+        assert env["DATABASE_URL"].startswith("postgresql+asyncpg://finpanel_app@"), name
+        assert env["FINPANEL_DATABASE_PASSWORD_FILE"] == "/data/database.password"
+        assert env["POSTGRES_PASSWORD"] == ""
+    assert services["api"]["depends_on"]["db-init"] == {
+        "condition": "service_completed_successfully"
+    }
+    for name in ("backup", "restore"):
+        assert services[name]["environment"]["PGUSER"] == "finpanel_app"
+        assert "db-init" in services[name]["depends_on"]
+    assert "POSTGRES_PASSWORD" not in compose["configs"]["backup-secrets"]["content"]
+    init = services["db-init"]
+    assert init["command"] == ["db-init"]
+    assert "${POSTGRES_USER}" in init["environment"]["FINPANEL_DB_SUPERUSER_URL"]
+    holders = [
+        name
+        for name, service in services.items()
+        if name not in ("db", "db-init")
+        and "POSTGRES_PASSWORD}" in str(service.get("environment", ""))
+    ]
+    assert holders == []

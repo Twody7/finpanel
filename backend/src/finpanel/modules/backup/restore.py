@@ -97,8 +97,9 @@ TOO_LARGE = (
     "docker compose run --rm restore instead (docs/guides/backups.md)."
 )
 NO_CREATEDB = (
-    "finpanel's database user can't create databases, which restoring needs. Use the database "
-    "user docker-compose.yml creates, or restore with docker compose run --rm restore."
+    "finpanel's database user isn't allowed to create databases and roles, which restoring needs "
+    '(docs/guides/backups.md, "The database user"). Or restore with docker compose run --rm '
+    "restore."
 )
 SAFETY_FAILED = (
     "The safety backup of your current data failed, so nothing was restored. {reason} Fix it "
@@ -725,11 +726,21 @@ async def drop_leftovers(database_url: str, key: bytes) -> list[str]:
                 "restore replaced",
                 extra={"kept": kept},
             )
-        dropped = [n for n in names if n not in kept]
-        for name in dropped:
-            await scratch.drop(admin, name)
+        # Each on its own: one that can't go (another owner's, say) is logged, and never keeps
+        # the others, nor the loader roles, there at every start.
+        dropped: list[str] = []
+        for name in (n for n in names if n not in kept):
+            try:
+                await scratch.drop(admin, name)
+            except Exception:  # noqa: BLE001 - logged; the next start tries again
+                log.warning("could not drop a database a restore left", extra={"db": name})
+            else:
+                dropped.append(name)
         for role in await scratch.leftover_roles(admin, live):
-            await scratch.drop_role(admin, role)
+            try:
+                await scratch.drop_role(admin, role)
+            except Exception:  # noqa: BLE001 - logged; the next start tries again
+                log.warning("could not drop a restore's loader role", extra={"role": role})
         return dropped
     except Exception:  # noqa: BLE001 - never stop the api from starting over this
         log.warning("could not drop the databases earlier restores left", exc_info=True)

@@ -1453,7 +1453,7 @@
         "newer": "This backup is from a newer finpanel. Update finpanel first, then restore.",
         "load_failed": "finpanel couldn't read this backup in, so nothing changed. The reason is in finpanel's api log (docker compose logs api).",
         "other_user": "This backup belongs to another database user. Set POSTGRES_USER in .env to the one the old machine used, run docker compose up -d, then restore again.",
-        "no_createdb": "finpanel's database user can't create databases, which restoring needs. Use the database user docker-compose.yml creates, or restore with docker compose run --rm restore.",
+        "no_createdb": "finpanel's database user isn't allowed to create databases and roles, which restoring needs (docs/guides/backups.md, \"The database user\"). Or restore with docker compose run --rm restore.",
         "worker_busy": "A bank sync or backup was still running and didn't pause in time, so nothing changed. Try again in a few minutes.",
         "out_of_time": "The restore ran out of time before it could put your data in place, so nothing changed. Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md).",
         "running": "A restore is already running on this finpanel. Wait for it here: this page shows how it ends.",

@@ -1,3 +1,8 @@
+# How the api, the worker and the backup tool reach the database: as finpanel's own role, which
+# is no superuser (backend/src/finpanel/modules/backup/dbrole.py). Its password is the file
+# db-init writes on the key-data volume, read through FINPANEL_DATABASE_PASSWORD_FILE.
+x-app-database-url: &app-database-url postgresql+asyncpg://finpanel_app@db:5432/${POSTGRES_DB}
+
 services:
   db:
     image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
@@ -13,6 +18,24 @@ services:
       retries: 20
     restart: unless-stopped
 
+  # One-shot, before the api (and on every `docker compose up` or `run`): makes finpanel's own
+  # database role, or checks it, with the superuser POSTGRES_USER, the only service that logs
+  # in as it. An install from before hands the role its database here, once, on its next start.
+  db-init:
+    image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-api
+    command: ["db-init"]
+    environment:
+      FINPANEL_DB_SUPERUSER_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB}
+      DATABASE_URL: *app-database-url
+      FINPANEL_DATABASE_PASSWORD_FILE: /data/database.password
+      FINPANEL_LOG_LEVEL: ${FINPANEL_LOG_LEVEL:-INFO}
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [key-data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    healthcheck: { disable: true }
+
   api:
     build: { context: ./backend }
     # Tags finpanel-api, -web and -backup by default. The test scripts set their own prefix so
@@ -20,9 +43,14 @@ services:
     image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-api
     env_file: ${FINPANEL_ENV_FILE:-.env}
     environment:
-      # Derived here so the database password lives in exactly one place (.env).
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB}
-    depends_on: { db: { condition: service_healthy } }
+      DATABASE_URL: *app-database-url
+      FINPANEL_DATABASE_PASSWORD_FILE: /data/database.password
+      # The superuser's password, which env_file brings from .env: blanked, as the api never
+      # logs in as the superuser.
+      POSTGRES_PASSWORD: ""
+    depends_on:
+      db: { condition: service_healthy }
+      db-init: { condition: service_completed_successfully }
     # The encryption (master) key finpanel generates on first start lives here, on its own
     # volume, deliberately apart from the database volume.
     volumes: [key-data:/data]
@@ -38,7 +66,9 @@ services:
     command: ["worker"]
     env_file: ${FINPANEL_ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB}
+      DATABASE_URL: *app-database-url
+      FINPANEL_DATABASE_PASSWORD_FILE: /data/database.password
+      POSTGRES_PASSWORD: ""
     depends_on: { api: { condition: service_healthy } }
     volumes:
       - key-data:/data
@@ -88,21 +118,24 @@ services:
     build: { context: ./deploy/backup }
     image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-backup
     entrypoint: ["/usr/local/bin/finpanel-backup", "backup"]
-    depends_on: { db: { condition: service_healthy } }
+    # db-init first: on a new database volume, it makes the role this tool logs in as.
+    depends_on: { db-init: { condition: service_completed_successfully } }
     environment:
       PGHOST: db
-      PGUSER: ${POSTGRES_USER}
+      # finpanel's own role, as the api (x-app-database-url above); its password is the file
+      # db-init wrote on the key-data volume.
+      PGUSER: finpanel_app
       PGDATABASE: ${POSTGRES_DB}
-    # The master key and the database password arrive as a root-only file rather than as
-    # environment variables, so `docker inspect` never shows them. (Docker copies such a file
-    # in before start, which a read-only root filesystem would refuse.)
+    # The master key arrives as a root-only file rather than as an environment variable, so
+    # `docker inspect` never shows it. (Docker copies such a file in before start, which a
+    # read-only root filesystem would refuse.)
     configs:
       - { source: backup-secrets, target: /run/finpanel/backup.env, mode: 0400 }
     volumes:
       - key-data:/data:ro
       - ${FINPANEL_BACKUP_DIR:-./backups}:/backups
-    # Root, for two things only: reading the generated key (owned by the api's user) and
-    # handing new files to the owner of the backups folder.
+    # Root, for two things only: reading the generated key and the database password (owned by
+    # the api's user) and handing new files to the owner of the backups folder.
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
@@ -114,7 +147,8 @@ services:
     volumes:
       - key-data:/data:ro
       - ${FINPANEL_BACKUP_DIR:-./backups}:/backups:ro
-    # Reads the generated key and the backup file; writes nothing on the host.
+    # Reads the generated key, the database password and the backup file; writes nothing on
+    # the host.
     cap_add: [DAC_READ_SEARCH]
 
 volumes:
@@ -127,4 +161,3 @@ configs:
   backup-secrets:
     content: |
       FINPANEL_MASTER_KEY=${FINPANEL_MASTER_KEY:-}
-      POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

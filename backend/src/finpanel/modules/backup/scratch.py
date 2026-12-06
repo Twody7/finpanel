@@ -13,7 +13,13 @@ locks (`add_loader`, `load`):
   server refuses what only a superuser may do (`COPY … TO PROGRAM`, `DROP DATABASE` of the live
   one, an untrusted extension such as dblink).
 What such a role can still create (a trigger, a rule, a default) would run as finpanel's own
-superuser after the swap: `catalog` lets the restore refuse anything the live database lacks.
+role after the swap: `catalog` lets the restore refuse anything the live database lacks.
+
+finpanel's own role is no superuser (`dbrole`): it may create databases and roles, owns the live
+database, and holds the loader role it creates (`createrole_self_grant`), which is what lets it
+hand the scratch database to the loader, take back what the loader made, and drop it. It ends
+only the sessions it may (`_terminate`): a superuser's session to the live database makes the
+rename wait, then fail with nothing changed.
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ import os
 import re
 import secrets
 import signal
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -80,6 +86,12 @@ def with_database(database_url: str, name: str) -> str:
     return make_url(database_url).set(database=name).render_as_string(hide_password=False)
 
 
+def with_role(database_url: str, role: str, password: str | None) -> str:
+    """`database_url` logged in as `role` (with `password`, or none)."""
+    url = make_url(database_url).set(username=role, password=password)
+    return url.render_as_string(hide_password=False)
+
+
 def _engine(database_url: str, **kw: Any) -> AsyncEngine:
     return create_async_engine(database_url, poolclass=NullPool, **kw)
 
@@ -112,10 +124,14 @@ def loader_name(live: str) -> str:
 
 
 async def can_create_databases(admin: AsyncEngine) -> bool:
+    """finpanel's role may make the scratch database and the loader role a restore needs."""
     async with admin.connect() as c:
         allowed = (
             await c.execute(
-                text("select rolsuper or rolcreatedb from pg_roles where rolname = current_user")
+                text(
+                    "select rolsuper or (rolcreatedb and rolcreaterole) from pg_roles "
+                    "where rolname = current_user"
+                )
             )
         ).scalar_one_or_none()
     return bool(allowed)
@@ -139,11 +155,10 @@ async def drop(admin: AsyncEngine, name: str) -> None:
         await c.execute(text(f"DROP DATABASE IF EXISTS {_ident(name)} WITH (FORCE)"))
 
 
-def _scram(password: str) -> str:
+def scram_verifier(password: str, *, salt: bytes | None = None, iterations: int = 4096) -> str:
     """The SCRAM-SHA-256 verifier PostgreSQL stores for `password` (RFC 5802/7677), so CREATE
-    ROLE never carries the password itself into the server's statement log."""
-    salt = os.urandom(16)
-    iterations = 4096
+    and ALTER ROLE never carry the password itself into the server's statement log."""
+    salt = os.urandom(16) if salt is None else salt
     salted = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
     stored = hashlib.sha256(hmac.new(salted, b"Client Key", hashlib.sha256).digest()).digest()
     server = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
@@ -160,10 +175,14 @@ async def add_loader(admin: AsyncEngine, database_url: str, database: str, role:
     log. Nobody else may connect to `database` meanwhile (superusers aside)."""
     password = secrets.token_hex(32)
     async with admin.connect() as c:
+        # A role that isn't a superuser holds what it creates with ADMIN only: SET lets it give
+        # the loader the database, INHERIT lets it take back (REASSIGN OWNED) what the loader
+        # made. A superuser needs neither, and gets neither.
+        await c.execute(text("SET createrole_self_grant = 'set, inherit'"))
         # As the driver's own SQL: text() would read the verifier's colons as parameters.
         await c.exec_driver_sql(
             f"CREATE ROLE {_ident(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
-            f"NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '{_scram(password)}'"
+            f"NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD '{scram_verifier(password)}'"
         )
         await c.execute(text(f"ALTER DATABASE {_ident(database)} OWNER TO {_ident(role)}"))
         await c.execute(text(f"REVOKE ALL ON DATABASE {_ident(database)} FROM PUBLIC"))
@@ -201,10 +220,18 @@ async def drop_role(admin: AsyncEngine, role: str) -> None:
 
 
 async def _terminate(c: AsyncConnection, name: str) -> None:
+    """Ends the client sessions to `name` that finpanel's role may end: all of them for a
+    superuser, else those of roles whose privileges it has (its own, its loaders'). Asking to
+    end any other (a superuser's, an autovacuum worker's) would fail the whole statement;
+    the server itself stops autovacuum for a rename or a drop."""
     await c.execute(
         text(
-            "select pg_terminate_backend(pid) from pg_stat_activity "
-            "where datname = :n and pid <> pg_backend_pid()"
+            "select pg_terminate_backend(a.pid) from pg_stat_activity a "
+            "where a.datname = :n and a.pid <> pg_backend_pid() "
+            "and a.backend_type = 'client backend' and a.usesysid is not null "
+            "and ((select rolsuper from pg_roles where rolname = current_user) "
+            "or (pg_has_role(a.usesysid, 'USAGE') "
+            "and not (select rolsuper from pg_roles where oid = a.usesysid)))"
         ),
         {"n": name},
     )
@@ -273,26 +300,36 @@ async def swap_back(admin: AsyncEngine, live: str, old: str, restored: str) -> N
         await c.execute(text(f"ALTER DATABASE {_ident(live)} ALLOW_CONNECTIONS true"))
 
 
-async def leftovers(admin: AsyncEngine, live: str) -> list[str]:
-    """What earlier restores left: `<live>_old_<stamp>` and `<live>_restore_<hex>`."""
+def leftovers_in(names: Iterable[str], live: str) -> list[str]:
+    """Of `names`, what earlier restores left: `<live>_old_<stamp>` and `<live>_restore_<hex>`."""
     pattern = re.compile(
         rf"\A{re.escape(_stem(live))}_(?:old_[0-9]{{14}}|restore_[0-9a-f]{{12}})\Z"
     )
+    return sorted(n for n in names if pattern.fullmatch(n))
+
+
+async def leftovers(admin: AsyncEngine, live: str) -> list[str]:
+    """What earlier restores left on the server (`leftovers_in`)."""
     async with admin.connect() as c:
         names = (await c.execute(text("select datname from pg_database"))).scalars().all()
-    return sorted(n for n in names if pattern.fullmatch(n))
+    return leftovers_in(names, live)
 
 
 def is_old(name: str) -> bool:
     return re.search(r"_old_[0-9]{14}\Z", name) is not None
 
 
-async def leftover_roles(admin: AsyncEngine, live: str) -> list[str]:
-    """Loader roles a crash left: `<live>_loader_<hex>`."""
+def loader_roles_in(names: Iterable[str], live: str) -> list[str]:
+    """Of `names`, the loader roles a restore of `live` makes: `<live>_loader_<hex>`."""
     pattern = re.compile(rf"\A{re.escape(_stem(live))}_loader_[0-9a-f]{{12}}\Z")
+    return sorted(n for n in names if pattern.fullmatch(n))
+
+
+async def leftover_roles(admin: AsyncEngine, live: str) -> list[str]:
+    """Loader roles a crash left (`loader_roles_in`)."""
     async with admin.connect() as c:
         names = (await c.execute(text("select rolname from pg_roles"))).scalars().all()
-    return sorted(n for n in names if pattern.fullmatch(n))
+    return loader_roles_in(names, live)
 
 
 async def read_revision(url: str) -> str | None:
