@@ -28,8 +28,15 @@ def tours_of(user: User) -> ToursOut:
 
 
 async def _locked(db: AsyncSession, user_id: uuid.UUID) -> User:
+    # populate_existing: `current_user` already loaded this row into the session, and a plain
+    # locked select would hand back that stale copy, losing what another tab saved meanwhile.
     row = (
-        await db.execute(select(User).where(User.id == user_id).with_for_update())
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
     if row is None:
         raise Unauthorized("Authentication required")

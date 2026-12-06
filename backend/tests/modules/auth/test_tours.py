@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import create_user
+from finpanel.modules.auth.tours import mark_seen, tours_of
 from finpanel.modules.household.models import Household
 from tests.conftest import PASSWORD, enable_totp, sign_in
 
@@ -101,3 +102,25 @@ async def test_unfinished_sign_in_cannot_mark(
     headers = {"X-CSRF-Token": await sign_in(app, client, user.id)}
     assert (await client.put(f"{TOURS}/welcome", headers=headers)).status_code == 403
     assert (await client.put(TOURS, json={"off": True}, headers=headers)).status_code == 403
+
+
+def test_tours_of_drops_unknown_ids_and_reads_empty_as_nothing_seen() -> None:
+    assert tours_of(User(tours={})).model_dump() == {"seen": [], "off": False}
+    stored = {"seen": ["welcome", "gone", "welcome", "plan"], "off": True}
+    assert tours_of(User(tours=stored)).model_dump() == {"seen": ["welcome", "plan"], "off": True}
+
+
+async def test_a_stale_session_does_not_overwrite_another_tabs_tour(
+    app: FastAPI, user: User
+) -> None:
+    async with app.state.session_factory() as b, app.state.session_factory() as a:
+        stale = await b.get(User, user.id)  # what `current_user` does first
+        assert stale is not None and stale.tours == {}
+        await mark_seen(a, user.id, "welcome")
+        await a.commit()
+        out = await mark_seen(b, user.id, "expenses")
+        await b.commit()
+    assert out.seen == ["welcome", "expenses"]
+    async with app.state.session_factory() as s:
+        row = await s.get(User, user.id)
+        assert row is not None and row.tours["seen"] == ["welcome", "expenses"]
