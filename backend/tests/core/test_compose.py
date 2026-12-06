@@ -24,3 +24,21 @@ def test_the_apis_temp_space_holds_a_restore_and_no_more() -> None:
     size = int(m.group(1)) * _UNITS[m.group(2)]
     assert 2 * 210 * 1024**2 + 32 * 1024**2 <= size <= 1024**3
     assert size > 2 * MAX_BACKUP_BYTES
+
+
+ROOT = COMPOSE.parent
+
+
+def test_uvicorn_never_trusts_forwarding_headers() -> None:
+    """INF-6: uvicorn's default trusts X-Forwarded-For/-Proto from FORWARDED_ALLOW_IPS
+    (127.0.0.1 unless set), which would quietly change request.client and the scheme.
+    finpanel does its own trusted-proxy handling (`core/security.client_ip`), so every
+    uvicorn command line turns it off."""
+    lines = [
+        line
+        for path in (ROOT / "backend" / "entrypoint.sh", ROOT / "docker-compose.dev.yml")
+        for line in path.read_text().splitlines()
+        if "uvicorn finpanel" in line
+    ]
+    assert len(lines) == 2
+    assert all("--no-proxy-headers" in line for line in lines), lines
