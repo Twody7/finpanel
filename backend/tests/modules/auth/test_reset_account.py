@@ -70,3 +70,43 @@ def test_cli_reset_account_end_to_end(
     assert cli.main(["reset-account", "--yes"]) == 0
     out = capsys.readouterr().out
     assert "dave" in out and "/setup" in out
+
+
+async def _lock(app: FastAPI, user: User) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user.id)
+        assert u is not None
+        u.failed_login_count = 9
+        u.locked_until = datetime.now(UTC) + timedelta(minutes=40)
+        await s.commit()
+
+
+async def test_cli_unlock_lifts_a_lock_and_keeps_the_person(
+    app: FastAPI, user: User, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lock a stranger keeps up is lifted from the host without deleting anyone."""
+    import asyncio
+
+    await _lock(app, user)
+    assert await asyncio.to_thread(cli.main, ["unlock", "DAVE"]) == 0
+    assert "dave" in capsys.readouterr().out
+    async with app.state.session_factory() as s:
+        u = await s.get(User, user.id)
+        assert u is not None
+        assert (u.failed_login_count, u.locked_until) == (0, None)
+        assert u.totp_enabled  # nothing else about the sign-in changes
+        row = (
+            await s.execute(select(AuditLog).where(AuditLog.action == "auth.unlocked"))
+        ).scalar_one()
+        assert row.actor_user_id is None and row.target_id == str(user.id)
+
+
+async def test_cli_unlock_names_an_unknown_username(
+    app: FastAPI, user: User, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import asyncio
+
+    assert await asyncio.to_thread(cli.main, ["unlock", "ghost"]) == 1
+    assert "ghost" in capsys.readouterr().err

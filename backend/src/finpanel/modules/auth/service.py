@@ -614,6 +614,30 @@ async def reset_account(session: AsyncSession) -> list[str]:
     return usernames
 
 
+async def unlock(session: AsyncSession, username: str) -> str | None:
+    """Lifts a person's sign-in lock and clears their failure count, nothing else. Host-side
+    only (`finpanel.cli unlock`), for a lock a stranger keeps up by knowing the username.
+    Returns the username as stored, or None when nobody has it."""
+    user = await get_user_by_username(session, username)
+    if user is None:
+        return None
+    user = await lock_user(session, user.id)
+    if user is None:
+        return None
+    user.failed_login_count = 0
+    user.locked_until = None
+    await audit(
+        session,
+        "auth.unlocked",
+        actor_user_id=None,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"username": user.username},
+    )
+    await session.flush()
+    return user.username
+
+
 async def drop_all_sessions(session: AsyncSession) -> int:
     """Deletes every session and pre-auth row. A restored database's belong to the machine it
     was backed up on, so the restore drops them: everyone signs in again. Returns how many
