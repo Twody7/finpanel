@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from finpanel.modules.jobs.schemas import JobRunOut
 
@@ -93,13 +93,32 @@ WALLET_HOLDS_NO_MONEY = (
 NEEDS_MONEY = "Choose a currency and enter the opening balance"
 
 
+_FOUR_PLACES = Decimal("0.0001")
+
+
+def _four_places(value: Decimal) -> Decimal:
+    # pydantic's decimal_places lets an exponent past -10^8 through (1e-999999999), which
+    # asyncpg then can't send.
+    if value.quantize(_FOUR_PLACES) != value:
+        raise ValueError("At most four decimal places")
+    return value
+
+
+# A balance typed by hand, as Numeric(18, 4) stores it: under 1e14 either way, four places.
+ManualAmount = Annotated[
+    Decimal,
+    Field(max_digits=18, decimal_places=4, allow_inf_nan=False),
+    AfterValidator(_four_places),
+]
+
+
 class ManualAccountIn(BaseModel):
     display_name: AccountName
     manual_kind: Literal["broker_cash", "exchange_cash", "crypto_wallet", "cash", "other"]
     # Both for every type but a crypto wallet, which holds coins, never money: it takes
     # neither, and is stored in the household's base currency.
     currency: str | None = Field(default=None, min_length=3, max_length=3)
-    amount: Decimal | None = None
+    amount: ManualAmount | None = None
 
     @model_validator(mode="after")
     def _money_of_the_kind(self) -> ManualAccountIn:
@@ -122,7 +141,7 @@ class AccountPatch(BaseModel):
 
 
 class BalanceIn(BaseModel):
-    amount: Decimal
+    amount: ManualAmount
 
 
 class DeletionItemOut(BaseModel):

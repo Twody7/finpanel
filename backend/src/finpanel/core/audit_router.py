@@ -50,7 +50,7 @@ async def list_audit(
     from_: datetime | None = Query(default=None, alias="from"),
     to: datetime | None = None,
     limit: int = Query(default=50, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=10_000_000),
     _: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> AuditPage:

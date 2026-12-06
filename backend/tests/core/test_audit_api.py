@@ -93,3 +93,8 @@ async def test_prune_audit_log_deletes_old_rows(db: AsyncSession) -> None:
         await db.execute(text("SELECT count(*) FROM audit_log WHERE id = :id"), {"id": row.id})
     ).scalar_one()
     assert remaining == 0
+
+
+async def test_an_offset_past_any_log_is_a_422_not_a_500(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.get("/api/v1/audit", params={"offset": 2**63})
+    assert r.status_code == 422
