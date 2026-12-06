@@ -324,12 +324,22 @@ def _restored(
     ]
 
 
-async def keep_dateless_tracked_after(
-    session: AsyncSession, household_id: uuid.UUID, snapshots: Sequence[tx.Snapshot]
+async def check_undo_fits(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    snapshots: Sequence[tx.Snapshot | TriageSnapshot],
 ) -> None:
-    """An undo's snapshots (outside the triage undo) never leave an entry without a date in no
-    tracker: the same refusal as `restore`."""
+    """An undo's snapshots (the triage undo's, a bill link's) put back what was there, never a
+    household category onto a tracker's own account (or the other way round: the account may
+    have changed hands since), and never leave an entry without a date in no tracker."""
+    facts = await tracker_facts.get(session, household_id)
+    if facts.empty:
+        return
     rows = {r.id: r for r in await tx.rows_by_ids(session, household_id, [s.id for s in snapshots])}
+    for s in snapshots:
+        if s.category_id is not None and s.id in rows:
+            if not facts.allows(s.category_id, rows[s.id].account_id):
+                raise Conflict("This account belongs to a tracker: use one of its categories")
     await _keep_dateless_tracked(session, household_id, _restored(rows, snapshots))
 
 
@@ -433,18 +443,7 @@ async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreI
         raise NotFound("Category not found")
     # An undo puts back what was there, never a household category onto a tracker's own
     # account (or the other way round): the account may have changed hands since.
-    facts = await tracker_facts.get(session, household_id)
-    if not facts.empty:
-        rows = {
-            r.id: r
-            for r in await tx.rows_by_ids(session, household_id, [s.id for s in body.previous])
-        }
-        for s in body.previous:
-            if s.category_id is not None and s.id in rows:
-                if not facts.allows(s.category_id, rows[s.id].account_id):
-                    raise Conflict("This account belongs to a tracker: use one of its categories")
-        # Nor does it leave an entry without a date in no tracker.
-        await _keep_dateless_tracked(session, household_id, _restored(rows, body.previous))
+    await check_undo_fits(session, household_id, body.previous)
     valid_rules = set(await rules.rule_map(session, household_id))
     await tx.restore(
         session,
