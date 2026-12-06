@@ -762,3 +762,37 @@ async def test_a_listing_that_never_ends_stops() -> None:
     with pytest.raises(DriveUnreachable):
         await _provider(handler).list_files("folder-1")
     assert len(pages) == 50
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://www.googleapis.com/upload/drive/v3/files?upload_id=x",
+        "https://db:5432/upload?upload_id=x",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://attacker.example/upload?upload_id=x",
+        "https://user@www.googleapis.com/upload/drive/v3/files?upload_id=x",
+        "https://www.googleapis.com:8443/upload/drive/v3/files?upload_id=x",
+        "/upload/drive/v3/files?upload_id=x",
+    ],
+)
+async def test_an_upload_session_off_googles_https_host_is_never_used(
+    tmp_path: Path, location: str
+) -> None:
+    """The backup's chunks are PUT to the session URL Google names in `Location`: only an
+    https URL on its upload host is one (O-4)."""
+    path = tmp_path / "finpanel-auto-x.sql.enc"
+    path.write_bytes(b"data")
+    puts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": location})
+        puts.append(str(request.url))
+        return httpx.Response(200, json={"id": "file-1", "name": path.name, "size": "4"})
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).upload("folder-1", path.name, path)
+    assert puts == []

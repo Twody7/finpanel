@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -459,7 +460,25 @@ class GoogleDriveProvider:
         session = r.headers.get("Location")
         if not session:
             raise DriveUnreachable("Google Drive did not open an upload")
+        # The backup's chunks go wherever this names: only an https URL on the upload host.
+        if not self._on_upload_host(session):
+            raise DriveUnreachable("Google Drive named an upload address finpanel won't use")
         return str(session)
+
+    def _on_upload_host(self, url: str) -> bool:
+        try:
+            parts, expected = urlsplit(url), urlsplit(self._upload)
+            port = parts.port
+        except ValueError:
+            return False
+        return (
+            parts.scheme == "https"
+            and parts.hostname is not None
+            and parts.hostname == expected.hostname
+            and port in (None, 443)
+            and not parts.username
+            and not parts.password
+        )
 
     async def upload(self, folder_id: str, name: str, path: Path) -> DriveFile:
         size = (await asyncio.to_thread(path.stat)).st_size
