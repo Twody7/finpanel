@@ -237,12 +237,27 @@ describe("a tracker's page: entries without a date", () => {
     await within(grid).findByText("Kiln shelf");
     const header = within(grid).getByText("No date", { selector: "th" });
     expect(header).toHaveAttribute("scope", "rowgroup");
-    expect(header).toHaveAttribute("colspan", "8");
+    // Every column of a tracker's table: it has no web search column.
+    expect(header).toHaveAttribute("colspan", "7");
     // Its own group: the dateless rows under it, the dated one before it.
     const group = header.closest("tbody")!;
     expect(within(group).getByText("Kiln shelf")).toBeInTheDocument();
     expect(within(group).getByText("Glaze tins")).toBeInTheDocument();
     expect(within(group).queryByText("Bowl sale")).not.toBeInTheDocument();
+  });
+
+  test("no web search on a tracker's page: no magnifier, no column for it", async () => {
+    renderTrackerEntries([{ ...dated, search_text: "Bowl sale" }, ownDateless]);
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    await within(grid).findByText("Bowl sale");
+    expect(
+      within(grid).queryByRole("button", { name: /^Search the web/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(grid).queryByRole("link", { name: /^Search the web/ }),
+    ).not.toBeInTheDocument();
+    // Select, date, description, amount, category, by rule, actions.
+    expect(within(grid).getAllByRole("columnheader")).toHaveLength(7);
   });
 
   test("a list of dateless rows only has no header", async () => {

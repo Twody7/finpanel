@@ -292,22 +292,25 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         )}
         {/* Its own narrow column, so the icons form one line and every description starts
             at the same place; a row with nothing to search keeps the empty cell. First of the
-            row's tab stops: search, then the picker, then the menu. */}
-        <td
-          role="gridcell"
-          data-row-control
-          className="cursor-default px-0.5 align-middle"
-        >
-          {r.search_text && p.onSearch && (
-            <span className="flex">
-              <WebSearchControl
-                row={r}
-                tabbable={p.active}
-                onOpenResults={p.onSearch}
-              />
-            </span>
-          )}
-        </td>
+            row's tab stops: search, then the picker, then the menu. No column at all where
+            the table offers no web search (a tracker's page). */}
+        {p.onSearch && (
+          <td
+            role="gridcell"
+            data-row-control
+            className="cursor-default px-0.5 align-middle"
+          >
+            {r.search_text && (
+              <span className="flex">
+                <WebSearchControl
+                  row={r}
+                  tabbable={p.active}
+                  onOpenResults={p.onSearch}
+                />
+              </span>
+            )}
+          </td>
+        )}
         <td role="gridcell" className="px-3 align-middle">
           {/* The meta shares the line and gives way first: the description keeps up to
               ~65% of the cell before it truncates too. */}
