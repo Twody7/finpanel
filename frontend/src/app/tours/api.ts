@@ -4,20 +4,6 @@ import { api } from "@/shared/api/client";
 import { useSession, type SessionInfo } from "@/features/auth/useSession";
 import type { TourId, ToursState } from "./types";
 
-/**
- * The tour routes are typed by hand until the generated client carries them
- * (`make gen-client`); the shapes are the backend's `ToursOut` and `{ off }`.
- */
-type PutResult = Promise<{ data?: ToursState }>;
-type ToursClient = {
-  PUT(
-    path: "/auth/tours/{tour_id}",
-    init: { params: { path: { tour_id: TourId } } },
-  ): PutResult;
-  PUT(path: "/auth/tours", init: { body: { off: boolean } }): PutResult;
-};
-const tours = api as unknown as ToursClient;
-
 /** What a session without `tours` reads as: only old test fixtures lack it (the api always
  *  sends it), and "off" keeps their pages free of tours. */
 const NONE: ToursState = { seen: [], off: true };
@@ -60,7 +46,7 @@ function flush() {
   for (const id of [...pendingSeen]) {
     if (inFlight.has(id)) continue;
     inFlight.add(id);
-    void tours
+    void api
       .PUT("/auth/tours/{tour_id}", { params: { path: { tour_id: id } } })
       .then(() => pendingSeen.delete(id))
       .catch(() => undefined)
@@ -69,7 +55,7 @@ function flush() {
   if (pendingOff !== null && !offInFlight) {
     const off = pendingOff;
     offInFlight = true;
-    void tours
+    void api
       .PUT("/auth/tours", { body: { off } })
       .then(() => {
         if (pendingOff === off) pendingOff = null;
