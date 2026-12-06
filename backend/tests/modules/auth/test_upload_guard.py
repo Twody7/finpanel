@@ -4,6 +4,8 @@ checked from the headers first: a stranger's upload is refused without a byte of
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,19 +15,33 @@ from fastapi import FastAPI
 from finpanel.core.deps import SESSION_COOKIE
 from finpanel.main import UPLOAD_PATHS
 from finpanel.modules.auth.models import User
+from finpanel.modules.backup.restore import RESTORE_PATHS
 from tests.conftest import sign_in
 
 PATHS = sorted(UPLOAD_PATHS)
+TEMPLATE = Path(__file__).resolve().parents[4] / "deploy/nginx/default.conf.template"
+
+
+def _large_upload_locations() -> set[str]:
+    """Every nginx location that admits a body above the server's 1m: each is an upload a
+    stranger could otherwise make the api read before the 401."""
+    conf = TEMPLATE.read_text()
+    sizes = {"k": 1024, "m": 1024**2, "g": 1024**3}
+    found = set()
+    for path, number, unit in re.findall(
+        r"location = (\S+) \{[^}]*client_max_body_size (\d+)([kmg]);", conf
+    ):
+        if int(number) * sizes[unit] > 1024**2:
+            found.add(path)
+    return found
 
 
 def test_every_large_upload_is_guarded() -> None:
-    assert set(PATHS) == {
-        "/api/v1/expenses/import/preview",
-        "/api/v1/utilities/import/preview",
-        "/api/v1/investments/imports/xtb/preview",
-        "/api/v1/investments/imports/degiro/preview",
-        "/api/v1/investments/imports/commit",
-    }
+    """The restore routes have their own guard (`backup/guard.py`); every other location
+    nginx lets more than 1m through is in UPLOAD_PATHS, and nothing else is."""
+    large = _large_upload_locations()
+    assert set(RESTORE_PATHS) <= large  # the parse found them: it reads the real limits
+    assert large - set(RESTORE_PATHS) == set(UPLOAD_PATHS)
 
 
 async def _call(app: FastAPI, path: str, headers: dict[str, str]) -> tuple[int, bool]:
