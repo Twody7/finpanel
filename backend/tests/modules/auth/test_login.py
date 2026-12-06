@@ -59,11 +59,12 @@ async def test_lockout_after_five_failures(
     actions = [a for (a,) in await db.execute(select(AuditLog.action))]
     assert actions.count("login.failure") == 5 and "login.locked" in actions
     # The sixth (correct-password) attempt hits the still-active lock: it is audited
-    # distinctly, counted towards the next lock's escalation, but must not extend or
-    # recompute the current lock (that would let an attacker keep the user locked out).
+    # distinctly, but neither counted (a stranger could otherwise escalate the next lock with
+    # attempts nobody checks) nor extending the current lock (that would let an attacker keep
+    # the user locked out).
     assert actions.count("login.blocked") == 1
     row = (await db.execute(select(User).where(User.id == user.id))).scalar_one()
-    assert row.failed_login_count == 6
+    assert row.failed_login_count == 5
     assert row.locked_until == locked_until_after_five
 
 

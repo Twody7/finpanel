@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf
+from finpanel.core.deps import current_session, current_user, require_csrf
 from finpanel.core.security import client_ip
 from finpanel.modules.auth import people
-from finpanel.modules.auth.models import User
+from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.schemas import AddPerson, OwnPassword, PersonAdded, PersonOut
 
 router = APIRouter(tags=["people"])
@@ -35,10 +35,11 @@ async def add_person(
     body: AddPerson,
     request: Request,
     user: User = Depends(current_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> PersonAdded:
     person, temporary = await people.add_person(
-        db, user, body.password, body.username, client_ip(request)
+        db, user, body.password, body.username, client_ip(request), session_id=sess.id
     )
     await db.commit()
     return PersonAdded(person=people.person_out(person, user.id), temporary_password=temporary)
@@ -54,10 +55,11 @@ async def reset_sign_in(
     body: OwnPassword,
     request: Request,
     user: User = Depends(current_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> PersonAdded:
     person, temporary = await people.reset_sign_in(
-        db, user, body.password, person_id, client_ip(request)
+        db, user, body.password, person_id, client_ip(request), session_id=sess.id
     )
     await db.commit()
     return PersonAdded(person=people.person_out(person, user.id), temporary_password=temporary)
@@ -73,9 +75,12 @@ async def remove_person(
     body: OwnPassword,
     request: Request,
     user: User = Depends(current_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> Response:
-    await people.remove_person(db, user, body.password, person_id, client_ip(request))
+    await people.remove_person(
+        db, user, body.password, person_id, client_ip(request), session_id=sess.id
+    )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

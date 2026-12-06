@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -94,19 +95,21 @@ async def test_reveal_window_closes_with_setup_or_after_24h(
 
     from sqlalchemy import update
 
-    from finpanel.modules.auth.models import User
+    from finpanel.modules.household.models import Household
 
     app.state.master_key = MasterKey(b"w" * 32, "generated")
     h = await _csrf(logged_in)
-    # Account older than the window: no key, flagged expired, still confirmable.
+    # Household older than the window: no key, flagged expired, still confirmable.
     async with app.state.session_factory() as s:
-        await s.execute(update(User).values(created_at=datetime.now(UTC) - timedelta(hours=25)))
+        await s.execute(
+            update(Household).values(created_at=datetime.now(UTC) - timedelta(hours=25))
+        )
         await s.commit()
     r = (await logged_in.get("/api/v1/setup/encryption-key")).json()
     assert r["key"] is None and r["expired"] is True and r["acknowledged"] is False
-    # Fresh account but setup already completed: same.
+    # Fresh household but setup already completed: same.
     async with app.state.session_factory() as s:
-        await s.execute(update(User).values(created_at=datetime.now(UTC)))
+        await s.execute(update(Household).values(created_at=datetime.now(UTC)))
         await s.commit()
     assert (await logged_in.post("/api/v1/setup/complete", headers=h)).status_code == 200
     r = (await logged_in.get("/api/v1/setup/encryption-key")).json()
@@ -114,3 +117,98 @@ async def test_reveal_window_closes_with_setup_or_after_24h(
     # Acknowledging still works and is what the wizard does after the owner read it elsewhere.
     r = (await logged_in.post("/api/v1/setup/encryption-key/ack", headers=h)).json()
     assert r["acknowledged"] is True and r["expired"] is False
+
+
+async def _alex_signed_in(app: FastAPI) -> tuple[httpx.AsyncClient, str, Any]:
+    from sqlalchemy import select
+
+    from finpanel.modules.auth.models import User
+    from finpanel.modules.auth.service import create_user
+    from tests.conftest import enable_totp, sign_in
+
+    async with app.state.session_factory() as s:
+        founder = (await s.execute(select(User).where(User.username == "dave"))).scalar_one()
+        later = await create_user(s, founder.household_id, "alex", "Pa55word!x-long")
+        await s.commit()
+    await enable_totp(app, later.id)
+    alex = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
+    csrf = await sign_in(app, alex, later.id)
+    return alex, csrf, founder.id
+
+
+async def _age_everything(app: FastAPI, hours: int) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from finpanel.modules.auth.models import User
+    from finpanel.modules.household.models import Household
+
+    then = datetime.now(UTC) - timedelta(hours=hours)
+    async with app.state.session_factory() as s:
+        await s.execute(update(User).values(created_at=then))
+        await s.execute(update(Household).values(created_at=then))
+        await s.commit()
+
+
+async def test_a_person_added_later_does_not_reopen_the_window(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    """The window runs from when the household was set up, not from whoever asks: someone
+    added after it closed (setup still unfinished) mustn't be shown the key."""
+    app.state.master_key = MasterKey(b"l" * 32, "generated")
+    await _age_everything(app, 72)
+    alex, _, _ = await _alex_signed_in(app)
+    async with alex:
+        r = (await alex.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is None and r["expired"] is True
+
+
+async def test_removing_the_founder_does_not_reopen_the_window(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    """Once the founder is gone the remover holds the earliest login: the window must not
+    start again from it."""
+    app.state.master_key = MasterKey(b"r" * 32, "generated")
+    await _age_everything(app, 72)
+    alex, csrf, founder_id = await _alex_signed_in(app)
+    async with alex:
+        r = await alex.post(
+            f"/api/v1/auth/people/{founder_id}/remove",
+            json={"password": "Pa55word!x-long"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r.status_code == 204, r.text
+        r = (await alex.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is None and r["expired"] is True
+
+
+async def test_a_new_bootstrap_after_reset_account_opens_the_window_again(
+    app: FastAPI, client: httpx.AsyncClient, household: object
+) -> None:
+    """The window opens at bootstrap: after reset-account (household kept, however old) the
+    new first login gets its 24 hours."""
+    from tests.conftest import BOOTSTRAP_TOKEN
+
+    app.state.master_key = MasterKey(b"b" * 32, "generated")
+    await _age_everything(app, 72)
+    r = await client.post(
+        "/api/v1/setup/bootstrap",
+        json={
+            "username": "newuser",
+            "password": "Pa55word!x-long",
+            "bootstrap_token": BOOTSTRAP_TOKEN,
+        },
+    )
+    assert r.status_code == 200, r.text
+    from sqlalchemy import select
+
+    from finpanel.modules.auth.models import User
+    from tests.conftest import enable_totp, sign_in
+
+    async with app.state.session_factory() as s:
+        new_id = (await s.execute(select(User.id).where(User.username == "newuser"))).scalar_one()
+    await enable_totp(app, new_id)
+    await sign_in(app, client, new_id)
+    r = (await client.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is not None and r["expired"] is False

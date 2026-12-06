@@ -123,5 +123,7 @@ async def current_user(user: User = Depends(signed_in_user)) -> User:
 
 async def require_csrf(request: Request, sess: Session = Depends(current_session)) -> None:
     header = request.headers.get("X-CSRF-Token", "")
-    if not header or not secrets.compare_digest(header, sess.csrf_token):
+    # As bytes: a header with any byte past ASCII (Starlette decodes headers as latin-1) is
+    # refused like any wrong token, never a TypeError and a 500.
+    if not header or not secrets.compare_digest(header.encode(), sess.csrf_token.encode()):
         raise Forbidden("Missing or invalid CSRF token")

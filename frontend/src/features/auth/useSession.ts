@@ -63,11 +63,14 @@ export function useSession() {
   });
 }
 
-/** A 403 sign-in-unfinished or a 401 sign-in-expired: the session decides what shows next. */
+/** A 403 sign-in-unfinished, a 401 sign-in-expired, or a 401 session-ended (the server
+ *  signed this browser out, after too many wrong passwords asked again): the session decides
+ *  what shows next. */
 export const endsSignIn = (e: unknown): boolean =>
   isApiError(e) &&
   ((e.status === 403 && e.type === "sign-in-unfinished") ||
-    (e.status === 401 && e.type === "sign-in-expired"));
+    (e.status === 401 &&
+      (e.type === "sign-in-expired" || e.type === "session-ended")));
 
 /**
  * Reads the session again whenever any other call says sign-in isn't finished (someone reset

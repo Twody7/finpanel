@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
@@ -74,6 +75,32 @@ class RateLimited(AppError):
         super().__init__("Slow down", headers={"Retry-After": str(retry_after)})
 
 
+class Busy(AppError):
+    """A row lock not granted within the transaction's lock_timeout: the person can simply try
+    again (a lock-order mistake shows up here in seconds, rather than as a hang)."""
+
+    status, type, title = 503, "busy", "Busy"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "finpanel is busy with this right now. Try again in a moment.",
+            headers={"Retry-After": "5"},
+        )
+
+
+# PostgreSQL's lock_not_available: a lock_timeout (or NOWAIT) ran out.
+LOCK_NOT_AVAILABLE = "55P03"
+
+
+def _sqlstate(exc: DBAPIError) -> str | None:
+    """The PostgreSQL error code behind a driver error, whichever layer carries it."""
+    for err in (exc.orig, getattr(exc.orig, "__cause__", None)):
+        code = getattr(err, "pgcode", None) or getattr(err, "sqlstate", None)
+        if isinstance(code, str):
+            return code
+    return None
+
+
 _LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
 
 
@@ -120,6 +147,13 @@ def install_error_handlers(app: FastAPI) -> None:
         return problem(
             exc.status, exc.type, exc.title, exc.detail, request, exc.headers, extra=exc.extra
         )
+
+    @app.exception_handler(DBAPIError)
+    async def _database(request: Request, exc: DBAPIError) -> JSONResponse:
+        if _sqlstate(exc) != LOCK_NOT_AVAILABLE:
+            raise exc  # any other database failure stays an unhandled error, logged as one
+        busy = Busy()
+        return problem(busy.status, busy.type, busy.title, busy.detail, request, busy.headers)
 
     @app.exception_handler(HTTPException)
     async def _http(request: Request, exc: HTTPException) -> JSONResponse:
