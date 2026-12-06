@@ -65,7 +65,7 @@ async def _call(app: FastAPI, path: str, headers: dict[str, str]) -> tuple[int, 
         if message["type"] == "http.response.start":
             status = message["status"]
 
-    raw = {"content-type": "multipart/form-data; boundary=x", **headers}
+    raw = {"host": "localhost", "content-type": "multipart/form-data; boundary=x", **headers}
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},

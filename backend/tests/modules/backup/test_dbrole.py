@@ -318,7 +318,9 @@ async def test_leftovers_go_past_one_that_cant(
             await admin.dispose()
         with caplog.at_level(logging.WARNING, logger="finpanel.backup"):
             assert await restore.drop_leftovers(app_url, base64.b64decode(MASTER_KEY)) == [gone]
-        assert [getattr(r, "db", None) for r in caplog.records] == [stuck]
+        # Only the leftover warnings: other loggers (db-init's hand-over) may write too.
+        leftovers = [r for r in caplog.records if r.name == "finpanel.backup" and hasattr(r, "db")]
+        assert [r.db for r in leftovers] == [stuck]
     finally:
         await _admin(url, f'DROP DATABASE IF EXISTS "{stuck}"', f'DROP ROLE IF EXISTS "{other}"')
 
