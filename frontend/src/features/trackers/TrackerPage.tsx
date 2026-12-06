@@ -17,6 +17,7 @@ import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import {
@@ -167,22 +168,23 @@ export function TrackerPage({ tracker }: { tracker: Tracker }) {
 
   return (
     <div className={PAGE}>
-      <PageHeader
-        title={tracker.name}
-        actions={
-          // Editing lives in Admin → Trackers (owner): the header holds the period only.
-          !total && (figures.isPending || control) ? (
+      <div data-tour="trackers.tracker">
+        <PageHeader
+          title={tracker.name}
+          actions={
+            // Editing lives in Admin → Trackers (owner): the header holds the period only.
             <>
-              {figures.isPending && (
+              {!total && figures.isPending && (
                 <Delayed>
                   <Skeleton className="h-10 w-64 rounded-md" />
                 </Delayed>
               )}
-              {control}
+              {!total && control}
+              <ShowMeAround />
             </>
-          ) : undefined
-        }
-      />
+          }
+        />
+      </div>
       {figures.isPending ||
       (data && !currency) ||
       (total && categoryData.isPending) ? (

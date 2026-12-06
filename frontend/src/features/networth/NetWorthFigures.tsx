@@ -60,7 +60,11 @@ export function NetWorthFigures({
   const headingId = useId();
   const empty = !netWorth.has_data;
   return (
-    <section aria-labelledby={headingId} className={`${BAND} ${className}`}>
+    <section
+      aria-labelledby={headingId}
+      className={`${BAND} ${className}`}
+      data-tour="networth.figures"
+    >
       <h2 id={headingId} className="sr-only">
         {t("networth.kpi.title")}
       </h2>

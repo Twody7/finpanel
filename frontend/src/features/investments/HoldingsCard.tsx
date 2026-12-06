@@ -111,8 +111,13 @@ export function HoldingsCard({
       className={className}
       action={
         <>
-          {importFrom && <ImportButton onClick={importFrom} />}
-          <TradeButton onClick={actions.trade} />
+          {importFrom && (
+            <ImportButton onClick={importFrom} tour="investments.import" />
+          )}
+          <TradeButton
+            onClick={actions.trade}
+            tour={owner ? "children.trade" : "investments.trade"}
+          />
         </>
       }
     >
@@ -269,12 +274,20 @@ function OrderHeader({
 
 /** Trade: the page's one primary action, in the Holdings header and the empty state. ⇅, not
  *  ⇄, which means a transfer in Expenses. */
-export function TradeButton({ onClick }: { onClick: () => void }) {
+export function TradeButton({
+  onClick,
+  tour,
+}: {
+  onClick: () => void;
+  /** The guided tour's hook (`data-tour`). */
+  tour?: string;
+}) {
   const { t } = useTranslation();
   return (
     <Button
       icon={<ArrowDownUp aria-hidden="true" className="h-4 w-4" />}
       onClick={onClick}
+      data-tour={tour}
     >
       {t("investments.holdings.trade")}
     </Button>
@@ -282,13 +295,21 @@ export function TradeButton({ onClick }: { onClick: () => void }) {
 }
 
 /** Import: a broker's export, as a one-time start (Ruling 81); left of Trade, secondary. */
-export function ImportButton({ onClick }: { onClick: () => void }) {
+export function ImportButton({
+  onClick,
+  tour,
+}: {
+  onClick: () => void;
+  /** The guided tour's hook (`data-tour`). */
+  tour?: string;
+}) {
   const { t } = useTranslation();
   return (
     <Button
       variant="secondary"
       icon={<Upload aria-hidden="true" className="h-4 w-4" />}
       onClick={onClick}
+      data-tour={tour}
     >
       {t("investments.import.button")}
     </Button>

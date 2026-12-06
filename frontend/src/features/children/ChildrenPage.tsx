@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { PiggyBank } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { useOverview } from "@/features/investments/api";
 import {
   HoldingDialog,
@@ -38,6 +39,7 @@ import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useChildren, useChildrenPageOn, type Child } from "./api";
 import { ChildMark } from "./ChildMark";
 import { OwnedAccounts, OwnedAccountsSkeleton } from "./OwnedAccounts";
+import "./tour";
 
 /**
  * Children's savings (UX review §3): the Investments page pointed at one child, with what
@@ -86,7 +88,9 @@ export function ChildrenPage() {
       {body}
     </section>
   );
-  const plainHeader = <PageHeader title={t("children.title")} />;
+  const plainHeader = (
+    <PageHeader title={t("children.title")} actions={<ShowMeAround />} />
+  );
 
   if (schema.isPending || (on && children.isPending))
     return page(
@@ -145,6 +149,7 @@ export function ChildrenPage() {
         titleAs="h2"
         title={t("children.noChildren.title")}
         body={t("children.noChildren.body")}
+        actionProps={{ "data-tour": "children.child" }}
         action={
           <AppLink to="/admin" hash="children" className={buttonClass()}>
             {t("children.noChildren.action")}
@@ -157,6 +162,7 @@ export function ChildrenPage() {
   const header = (
     <PageHeader
       title={single ? selected.name : t("children.title")}
+      actions={<ShowMeAround />}
       description={
         data ? (
           <UpdatedLine overview={data} />
@@ -171,28 +177,31 @@ export function ChildrenPage() {
       <ChildView key={selected.id} child={selected} overview={overview} />
     </OwnerContext.Provider>
   );
-  if (single) return page(header, content);
+  if (single)
+    return page(<div data-tour="children.child">{header}</div>, content);
   return page(
     header,
     // The strip and its panel are one block, as on Expenses.
     <div className="flex flex-col gap-4">
-      <Tabs
-        label={t("children.tabsLabel")}
-        tabs={list.map((c) => ({
-          key: c.id,
-          label: c.name,
-          icon: <ChildMark name={c.name} />,
-          truncate: true,
-        }))}
-        value={selected.id}
-        onChange={(id) =>
-          void navigate({
-            to: "/children/{-$tab}",
-            params: { tab: id },
-            replace: true,
-          })
-        }
-      />
+      <div data-tour="children.child">
+        <Tabs
+          label={t("children.tabsLabel")}
+          tabs={list.map((c) => ({
+            key: c.id,
+            label: c.name,
+            icon: <ChildMark name={c.name} />,
+            truncate: true,
+          }))}
+          value={selected.id}
+          onChange={(id) =>
+            void navigate({
+              to: "/children/{-$tab}",
+              params: { tab: id },
+              replace: true,
+            })
+          }
+        />
+      </div>
       <div
         role="tabpanel"
         id={tabPanelId(selected.id)}
@@ -258,8 +267,12 @@ function ChildView({
         body={t("children.empty.body", { name: child.name })}
         action={
           <div className="flex flex-wrap justify-center gap-2">
-            <TradeButton onClick={actions.trade} />
-            <AppLink to="/admin/accounts" className={buttonClass("secondary")}>
+            <TradeButton onClick={actions.trade} tour="children.trade" />
+            <AppLink
+              to="/admin/accounts"
+              className={buttonClass("secondary")}
+              data-tour="children.accounts"
+            >
               {t("children.empty.openAccounts")}
             </AppLink>
           </div>
@@ -274,7 +287,7 @@ function ChildView({
           titleAs="h2"
           title={t("children.empty.titleAccounts", { name: child.name })}
           body={t("children.empty.bodyAccounts", { name: child.name })}
-          action={<TradeButton onClick={actions.trade} />}
+          action={<TradeButton onClick={actions.trade} tour="children.trade" />}
         />
         <OwnedAccounts overview={data} />
       </div>

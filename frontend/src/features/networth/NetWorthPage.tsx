@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { CardRow } from "@/shared/ui/Card";
@@ -9,6 +10,7 @@ import { HistoryCard, HistoryCardSkeleton } from "./HistoryChart";
 import { ItemsCard } from "./ItemsCard";
 import { NetWorthFigures, NetWorthFiguresSkeleton } from "./NetWorthFigures";
 import { SplitCard, SplitCardSkeleton } from "./SplitCard";
+import "./tour";
 
 /**
  * What the household is worth: Total and Liquid with their changes, their history at each
@@ -29,7 +31,7 @@ export function NetWorthPage() {
 
   return (
     <section className={PAGE}>
-      <PageHeader title={t("networth.title")} />
+      <PageHeader title={t("networth.title")} actions={<ShowMeAround />} />
       {/* A failed refresh keeps the figures already shown: only a first load that fails
           takes their place. */}
       {!data && summary.isError ? (
