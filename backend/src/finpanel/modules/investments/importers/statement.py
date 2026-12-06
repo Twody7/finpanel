@@ -99,6 +99,10 @@ def scaled(statement: Statement) -> Statement:
     )
 
 
+# No broker writes a non-zero figure below 1e-20.
+_MIN_ADJUSTED = -20
+
+
 def parse_decimal(value: object) -> Decimal | None:
     """A number cell: numeric, or text with a decimal comma or point and thousands separators.
 
@@ -126,8 +130,16 @@ def parse_decimal(value: object) -> Decimal | None:
 
 
 def _bounded(number: Decimal) -> Decimal | None:
-    """The number, unless it is NaN, infinite or too large for any amount the app stores."""
-    return number if number.is_finite() and abs(number) < _MAX_MAGNITUDE else None
+    """The number, unless it is NaN, infinite, too large for any amount the app stores, or
+    smaller than any a broker writes (1e-999999999 would be a billion zeros once written out).
+    A zero is plain 0, whatever its exponent."""
+    if not number.is_finite():
+        return None
+    if number.is_zero():
+        return Decimal(0)
+    if abs(number) >= _MAX_MAGNITUDE or number.adjusted() < _MIN_ADJUSTED:
+        return None
+    return number
 
 
 def plain(value: Decimal) -> str:
@@ -215,6 +227,10 @@ def read_sheets(xlsx: bytes, label: str) -> dict[str, list[Row]]:
                         )
             out[ws.title] = rows
         return out
+    except StatementError:
+        raise
+    except Exception as exc:  # read-only sheets parse lazily: a bad cell fails mid-walk
+        raise StatementError(f"{label} isn't a readable .xlsx file.") from exc
     finally:
         wb.close()
 
