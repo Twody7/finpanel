@@ -319,12 +319,17 @@ def is_old(name: str) -> bool:
     return re.search(r"_old_[0-9]{14}\Z", name) is not None
 
 
-async def leftover_roles(admin: AsyncEngine, live: str) -> list[str]:
-    """Loader roles a crash left: `<live>_loader_<hex>`."""
+def loader_roles_in(names: Iterable[str], live: str) -> list[str]:
+    """Of `names`, the loader roles a restore of `live` makes: `<live>_loader_<hex>`."""
     pattern = re.compile(rf"\A{re.escape(_stem(live))}_loader_[0-9a-f]{{12}}\Z")
+    return sorted(n for n in names if pattern.fullmatch(n))
+
+
+async def leftover_roles(admin: AsyncEngine, live: str) -> list[str]:
+    """Loader roles a crash left (`loader_roles_in`)."""
     async with admin.connect() as c:
         names = (await c.execute(text("select rolname from pg_roles"))).scalars().all()
-    return sorted(n for n in names if pattern.fullmatch(n))
+    return loader_roles_in(names, live)
 
 
 async def read_revision(url: str) -> str | None:

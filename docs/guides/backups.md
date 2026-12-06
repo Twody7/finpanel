@@ -24,6 +24,7 @@ docker compose up -d
 
 - Restore reads files from the `backups` folder only. On Windows, `backups\finpanel-….sql.enc` works too.
 - Restore loads the backup as finpanel's own database user (`finpanel_app`, see [Install](install.md#where-your-data-lives)), never as the database's administrator, and refuses any command in the file that isn't SQL (a shell command, a switch to another database): a backup someone tampered with, even with your key, can't reach beyond finpanel's database. Whatever database user the backup was made with, its tables then belong to `finpanel_app`.
+- Unlike a restore from the browser, it doesn't first load the backup into a separate database to check that it holds only finpanel's own tables and database code: whatever SQL the file holds runs in finpanel's database, as `finpanel_app`. Anyone who knows your key can make a file that passes the `.hmac` check, so restore this way only backups you made yourself.
 - Restore refuses a database that already holds finpanel's tables, and every finpanel that has started once does, a new one included. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
 - `make restore FILE=backups/<file>.sql.enc` is a shortcut for the same command; add `REPLACE=1` for `--replace`.
 - After a restore, the notification bell can say "Last automatic backup was … ago" or "No automatic backup has succeeded yet" until the next automatic backup or **Back up now**.

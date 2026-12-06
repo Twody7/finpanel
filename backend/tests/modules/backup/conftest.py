@@ -314,8 +314,30 @@ async def app_role(pg_url: str, tmp_path: Path) -> AsyncIterator[AppRole]:
                 )
             ).scalars()
             doomed = list(owned)
+            # What it owns in databases it doesn't (a superuser's left closed, say).
+            holding = (
+                await c.execute(
+                    text(
+                        "select distinct d.datname from pg_shdepend s "
+                        "join pg_database d on d.oid = s.dbid "
+                        "join pg_roles r on r.oid = s.refobjid where r.rolname = :r"
+                    ),
+                    {"r": role.name},
+                )
+            ).scalars()
+            elsewhere = [name for name in holding if name not in doomed]
         for name in doomed:
             await scratch.drop(admin, name)
+        for name in elsewhere:
+            async with admin.connect() as c:
+                await c.execute(text(f'ALTER DATABASE "{name}" ALLOW_CONNECTIONS true'))
+            inside = make_engine(scratch.with_database(pg_url, name))
+            try:
+                async with inside.begin() as c:
+                    await c.execute(text(f'REASSIGN OWNED BY "{role.name}" TO CURRENT_USER'))
+                    await c.execute(text(f'DROP OWNED BY "{role.name}"'))
+            finally:
+                await inside.dispose()
         await scratch.drop_role(admin, role.name)
     finally:
         await admin.dispose()

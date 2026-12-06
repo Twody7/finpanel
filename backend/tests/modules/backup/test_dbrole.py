@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import stat
 import subprocess
 import sys
@@ -238,19 +239,188 @@ async def test_a_replaced_database_from_before_goes_to_the_app_role_too(
     restore_db: MakeDb, app_role: AppRole
 ) -> None:
     """A restore cut mid-swap before the upgrade leaves the data in a superuser's `_old_`
-    database: db-init hands it over, so the api's start can put it back."""
+    database, closed to connections as the swap leaves it: db-init hands it over (and leaves it
+    closed), so the api's start can put it back."""
     url = await _legacy(restore_db)
     live = scratch.live_name(url)
     old = f"{live}_old_20260101000000"
-    await _admin(url, f'ALTER DATABASE "{live}" RENAME TO "{old}"')
+    await _admin(
+        url,
+        f'ALTER DATABASE "{live}" ALLOW_CONNECTIONS false',
+        f'ALTER DATABASE "{live}" RENAME TO "{old}"',
+    )
     switched = await dbrole.ensure(
         url, scratch.with_role(url, app_role.name, None), app_role.password_file
     )
     assert switched.handed_over == [old]
+    admin = scratch.admin_engine(url)
+    try:
+        async with admin.connect() as c:
+            allowed = await c.execute(
+                text("select datallowconn from pg_database where datname = :n"), {"n": old}
+            )
+            assert allowed.scalar_one() is False
+    finally:
+        await admin.dispose()
     app_url = app_role.url(url)
     await startup.recover_live(app_url)
     assert await household_name(app_url) == "Before"
     assert await _not_the_roles(url, app_role.name) == []
+
+
+async def test_a_closed_replaced_database_from_before_goes_at_the_next_start(
+    restore_db: MakeDb, app_role: AppRole
+) -> None:
+    """A restore that finished before the upgrade leaves the live database and the closed
+    `_old_` one, both the superuser's: after db-init, the api's start (as the role) drops the
+    `_old_` one and the scratch database and loader role a crash left too."""
+    url = await _legacy(restore_db)
+    live = scratch.live_name(url)
+    old = f"{live}_old_20260101000000"
+    stray = f"{live}_restore_{'0' * 12}"
+    loader = scratch.loader_name(live)
+    await _admin(
+        url,
+        f'CREATE DATABASE "{old}"',
+        f'ALTER DATABASE "{old}" ALLOW_CONNECTIONS false',
+        f'CREATE DATABASE "{stray}"',
+        f'CREATE ROLE "{loader}"',
+    )
+    await dbrole.ensure(url, scratch.with_role(url, app_role.name, None), app_role.password_file)
+    app_url = app_role.url(url)
+    assert await restore.drop_leftovers(app_url, base64.b64decode(MASTER_KEY)) == [old, stray]
+    admin = scratch.admin_engine(url)
+    try:
+        assert await scratch.leftovers(admin, live) == []
+        assert await scratch.leftover_roles(admin, live) == []
+    finally:
+        await admin.dispose()
+
+
+async def test_leftovers_go_past_one_that_cant(
+    restore_db: MakeDb, app_role: AppRole, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One leftover finpanel's role can't drop (a database of another owner) is logged, and the
+    others still go."""
+    url = await _legacy(restore_db)
+    live = scratch.live_name(url)
+    await dbrole.ensure(url, scratch.with_role(url, app_role.name, None), app_role.password_file)
+    stuck = f"{live}_restore_{'0' * 12}"
+    gone = f"{live}_restore_{'f' * 12}"
+    other = f"other_{app_role.name}"
+    await _admin(url, f'CREATE ROLE "{other}"', f'CREATE DATABASE "{stuck}" OWNER "{other}"')
+    try:
+        app_url = app_role.url(url)
+        admin = scratch.admin_engine(app_url)
+        try:
+            await scratch.create(admin, gone)
+        finally:
+            await admin.dispose()
+        with caplog.at_level(logging.WARNING, logger="finpanel.backup"):
+            assert await restore.drop_leftovers(app_url, base64.b64decode(MASTER_KEY)) == [gone]
+        assert [getattr(r, "db", None) for r in caplog.records] == [stuck]
+    finally:
+        await _admin(url, f'DROP DATABASE IF EXISTS "{stuck}"', f'DROP ROLE IF EXISTS "{other}"')
+
+
+async def test_two_runs_at_once_agree_on_one_password(
+    restore_db: MakeDb, app_role: AppRole
+) -> None:
+    url = await _legacy(restore_db)
+    app = scratch.with_role(url, app_role.name, None)
+    await asyncio.gather(*(dbrole.ensure(url, app, app_role.password_file) for _ in range(4)))
+    assert await household_name(app_role.url(url)) == "Before"
+
+
+async def test_a_table_held_by_a_running_old_api_fails_clearly_and_changes_nothing(
+    restore_db: MakeDb, app_role: AppRole, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The old api or worker still runs while `docker compose up` starts db-init: a table it
+    holds makes the hand-over wait, then stop with a message, leaving everything as it was."""
+    monkeypatch.setattr(dbrole, "LOCK_TIMEOUT", "200ms")
+    monkeypatch.setattr(dbrole, "HAND_OVER_TRIES", 2)
+    url = await _legacy(restore_db)
+    held = make_engine(url)
+    try:
+        async with held.begin() as old_api:
+            await old_api.execute(text("lock table household in access share mode"))
+            with pytest.raises(dbrole.DatabaseBusy, match="still running"):
+                await dbrole.ensure(
+                    url, scratch.with_role(url, app_role.name, None), app_role.password_file
+                )
+    finally:
+        await held.dispose()
+    assert await _not_the_roles(url, app_role.name) != []
+    assert await app_role.switch(url)
+    assert await _not_the_roles(url, app_role.name) == []
+
+
+async def test_memberships_finpanel_did_not_give_are_taken_back(
+    restore_db: MakeDb, app_role: AppRole
+) -> None:
+    url = await _legacy(restore_db)
+    app_url = await app_role.switch(url)
+    loader = scratch.loader_name(scratch.live_name(url))
+    await _admin(
+        url,
+        f'GRANT pg_read_server_files TO "{app_role.name}"',
+        f'CREATE ROLE "{loader}"',
+        f'GRANT "{loader}" TO "{app_role.name}"',
+    )
+    await app_role.switch(url)
+    with pytest.raises(DBAPIError):
+        await _sql(app_url, SUPERUSER_ONLY["server_file"])
+    member_of = await _scalar(
+        url,
+        "select string_agg(g.rolname, ',') from pg_auth_members m "
+        "join pg_roles g on g.oid = m.roleid join pg_roles u on u.oid = m.member "
+        "where u.rolname = :r",
+        r=app_role.name,
+    )
+    assert member_of == loader
+    await _admin(url, f'DROP ROLE "{loader}"')
+
+
+def test_a_failed_statement_never_shows_the_verifier(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    verifier = "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:c2VydmVy"
+
+    async def failing(*args: object, **kwargs: object) -> dbrole.Switched:
+        raise DBAPIError(f"ALTER ROLE x PASSWORD '{verifier}'", None, Exception("boom"))
+
+    monkeypatch.setattr(dbrole, "ensure", failing)
+    _db_init_env(monkeypatch, tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        dbrole.main()
+    assert "c3RvcmVk" not in str(stopped.value) and "c3RvcmVk" not in caplog.text
+    assert "boom" in str(stopped.value)
+
+
+def test_a_key_data_volume_finpanel_cant_write_says_how_to_fix_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder = tmp_path / "keydata"
+    folder.mkdir(mode=0o500)
+    _db_init_env(monkeypatch, tmp_path, folder / "database.password")
+    try:
+        with pytest.raises(SystemExit) as stopped:
+            dbrole.main()
+    finally:
+        folder.chmod(0o700)
+    message = str(stopped.value)
+    assert str(folder / "database.password") in message and "chown" in message
+    assert "Traceback" not in message
+
+
+def _db_init_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, password_file: Path | None = None
+) -> None:
+    monkeypatch.setenv("FINPANEL_DB_SUPERUSER_URL", "postgresql+asyncpg://su:pw@127.0.0.1:1/db")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://finpanel_app@127.0.0.1:1/db")
+    monkeypatch.setenv(
+        "FINPANEL_DATABASE_PASSWORD_FILE", str(password_file or tmp_path / "database.password")
+    )
 
 
 async def test_the_command_line_reads_its_urls_from_the_environment(
