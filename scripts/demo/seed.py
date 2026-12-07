@@ -12,10 +12,18 @@ environment variable, and e2e/shots) makes its codes from it. Enable Banking's g
 captured on that household, before any bank is connected. `bank` then brings everything else.
 
 Everything goes through the API where there is one: the account, the household, categories,
-the manual account, plan roles, rules (applied), hand-sorted entries, the Electricity and Water
-utilities (typed readings, and last year's sheet), the month close and the plan's Confirm.
-Only what a real bank would bring is written straight to the database:
-the "Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
+the manual accounts, plan roles, rules (applied), hand-sorted entries, the Electricity and Water
+utilities (typed readings, and last year's sheet), a tracker with its own account and entries
+added by hand, net worth's assets and debts, the investments' listings and buys, the month close
+and the plan's Confirm. Only what a real bank or a price source would bring is written straight
+to the database: the "Demo Bank" connection, its four accounts, their balances (one at each
+month end, and today's) and their entries, as a sync would; and the listings' daily prices,
+sectors and logos, as Yahoo Finance and the logo sources would.
+
+The listings (five invented ones, and Bitcoin) carry no Yahoo, Alpha Vantage or CoinGecko
+symbol, and fetching logos is turned off before they are added: no price, sector or logo source
+is ever asked about them. Their prices are seeded random walks, and their logos plain shapes
+drawn here.
 
 Google Drive is shown connected without ever asking Google: its settings are written straight
 to the database after the demo's one backup has run (so the worker found Drive off and sent
@@ -33,12 +41,16 @@ stops just before that Confirm, for a capture that confirms on camera.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import math
 import os
 import random
+import struct
 import sys
 import time
 import urllib.parse
 import uuid
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -65,6 +77,11 @@ from finpanel.modules.expenses import transfers  # noqa: E402
 from finpanel.modules.gdrive import descriptors as gdrive_descriptors  # noqa: E402
 from finpanel.modules.gdrive import service as gdrive  # noqa: E402
 from finpanel.modules.household.models import Household  # noqa: E402
+from finpanel.modules.investments.models import (  # noqa: E402
+    InstrumentLogo,
+    InstrumentSector,
+    Price,
+)
 from finpanel.modules.jobs.models import JobRun  # noqa: E402
 from finpanel.modules.settings.models import Setting  # noqa: E402
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService  # noqa: E402
@@ -334,6 +351,29 @@ def bank_rows(today: date) -> list[Row]:
                 moved = (base * share / 100).quantize(Decimal("1"))
                 add(Row(EVERYDAY, at(month, day), -moved, None, f"TRANSFER TO {dest.upper()}"))
                 add(Row(dest, at(month, day), moved, None, f"TRANSFER FROM {EVERYDAY.upper()}"))
+    # The broker's debits for the buys into Broker cash, at that day's close.
+    walks = price_walks(today)
+    for symbol, account, buys in BUYS:
+        for back, day, units in buys:
+            if account != BROKER or back >= MONTHS:
+                continue
+            when = at(months_back(today, back), day)
+            cost = Decimal(units) * close_on(walks[symbol], when) + BUY_FEE
+            add(Row(BROKER, when, -cost, "CLEARPATH BROKERS", f"BUY {units} {symbol}"))
+    # The holiday pot, spent.
+    for back, day, value, name in (
+        (6, 14, "-2180.00", "SUNWAVE TRAVEL"),
+        (2, 20, "-640.00", "ALPINE LODGE"),
+    ):
+        add(
+            Row(
+                HOLIDAY,
+                at(months_back(today, back), day),
+                Decimal(value),
+                name,
+                f"CARD PAYMENT {name}",
+            )
+        )
     # Two card payments the bank hasn't booked yet.
     rows.append(
         Row(
@@ -360,7 +400,7 @@ def bank_rows(today: date) -> list[Row]:
 
 OPENING = {
     EVERYDAY: Decimal("1130.00"),
-    SAVINGS: Decimal("6800.00"),
+    SAVINGS: Decimal("21800.00"),
     BROKER: Decimal("3150.00"),
     HOLIDAY: Decimal("420.00"),
 }
@@ -427,7 +467,32 @@ async def store_bank(today: date, rows: list[Row]) -> dict[str, Any]:
             ids.append(row.id)
             if r.hand:
                 out["rows"].setdefault(r.hand, []).append(str(row.id))
-        # A balance per account: its opening plus what was booked since.
+        # A balance per account at each month end, as daily syncs would have left (net worth's
+        # history reads them): its opening plus what was booked by then.
+        for back in range(MONTHS, 0, -1):
+            end = months_back(today, back - 1) - timedelta(days=1)
+            for name, acc in accounts.items():
+                total = OPENING[name] + sum(
+                    (
+                        r.amount
+                        for r in rows
+                        if r.account == name and r.status == "booked" and r.day <= end
+                    ),
+                    Decimal(0),
+                )
+                s.add(
+                    AccountBalance(
+                        account_id=acc.id,
+                        amount=total,
+                        currency="EUR",
+                        balance_type="CLBD",
+                        reference_date=end,
+                        source="provider",
+                        captured_at=datetime.combine(end, datetime.min.time(), UTC)
+                        + timedelta(hours=22),
+                    )
+                )
+        # And today's: its opening plus everything booked.
         for name, acc in accounts.items():
             total = OPENING[name] + sum(
                 (r.amount for r in rows if r.account == name and r.status == "booked"),
@@ -525,6 +590,179 @@ async def store_drive(run_id: str) -> None:
     await engine.dispose()
 
 
+# --- the price sources' side: what Yahoo Finance and the logo sources would have kept -------
+
+
+@dataclass(frozen=True)
+class Listing:
+    """A demo listing: no source symbol, so no source is ever asked about it."""
+
+    kind: str
+    name: str
+    symbol: str
+    exchange: str
+    # Its price a little over a year ago, and the yearly drift and daily swing of its walk.
+    start: Decimal
+    drift: float
+    swing: float
+    # The logo: background and foreground (RGB), and the shape drawn on it.
+    colours: tuple[tuple[int, int, int], tuple[int, int, int]]
+    shape: str
+    # Sector fractions (to six places, adding to one); a coin has none.
+    sectors: dict[str, str] | None = None
+
+
+LISTINGS = [
+    Listing(
+        "etf", "Northwind Global Equity UCITS ETF", "NWGE", "GER", Decimal("96.40"), 0.11,
+        0.008, ((37, 99, 235), (255, 255, 255)), "ring",
+        {
+            "technology": "0.300000", "financials": "0.180000", "health_care": "0.140000",
+            "industrials": "0.140000", "consumer_discretionary": "0.120000",
+            "consumer_staples": "0.070000", "energy": "0.050000",
+        },
+    ),
+    Listing(
+        "etf", "Meridian Europe Dividend ETF", "MEDV", "AMS", Decimal("31.20"), 0.06, 0.007,
+        ((13, 148, 136), (255, 255, 255)), "bars",
+        {
+            "financials": "0.300000", "consumer_staples": "0.180000", "health_care": "0.160000",
+            "industrials": "0.140000", "energy": "0.120000", "utilities": "0.100000",
+        },
+    ),
+    Listing(
+        "fund", "Bluewater Global Bond Fund", "BWGB", "GER", Decimal("10.18"), 0.02, 0.002,
+        ((71, 85, 105), (226, 232, 240)), "wave", {"bonds_cash": "1.000000"},
+    ),
+    Listing(
+        "stock", "Lumen Robotics", "LMRB", "GER", Decimal("58.10"), 0.18, 0.017,
+        ((234, 88, 12), (255, 255, 255)), "diamond",
+        {"industrials": "0.700000", "technology": "0.300000"},
+    ),
+    Listing(
+        "stock", "Harbor Foods", "HRBF", "AMS", Decimal("24.35"), 0.04, 0.01,
+        ((22, 163, 74), (255, 255, 255)), "dot", {"consumer_staples": "1.000000"},
+    ),
+    Listing(
+        "crypto", "Bitcoin", "BTC", "CoinGecko", Decimal("61500"), 0.25, 0.025,
+        ((245, 158, 11), (255, 255, 255)), "ring",
+    ),
+]  # fmt: skip
+
+
+def logo_png(listing: Listing, size: int = 64) -> bytes:
+    """A plain invented logo: a coloured disc with a shape on it, as a PNG."""
+    bg, fg = listing.colours
+    c = (size - 1) / 2
+    rows = []
+    for y in range(size):
+        row = bytearray([0])  # no filter
+        for x in range(size):
+            dx, dy = (x - c) / c, (y - c) / c
+            r = (dx * dx + dy * dy) ** 0.5
+            if r > 1:
+                row += bytes((0, 0, 0, 0))
+                continue
+            on = {
+                "ring": 0.36 < r < 0.58,
+                "dot": r < 0.42,
+                "diamond": abs(dx) + abs(dy) < 0.58,
+                "bars": abs(dy) < 0.5 and int((dx + 1) * 5) % 2 == 1,
+                "wave": abs(dy - 0.25 * math.sin(dx * 6)) < 0.12,
+            }[listing.shape]
+            row += bytes((*(fg if on else bg), 255))
+        rows.append(bytes(row))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+# Each walk's seed, picked so the year reads plausibly: most listings up since January, some
+# down over the last 30 days.
+WALK_SEEDS = {"NWGE": 5, "MEDV": 14, "BWGB": 1, "LMRB": 27, "HRBF": 0, "BTC": 3}
+
+
+def price_walk(listing: Listing, days: list[date]) -> dict[date, Decimal]:
+    """A seeded random walk from `start`, one close a trading day (every day for a coin)."""
+    rnd = random.Random(f"{listing.symbol}{WALK_SEEDS[listing.symbol]}")
+    value = float(listing.start)
+    out: dict[date, Decimal] = {}
+    for day in days:
+        if listing.kind != "crypto" and day.weekday() >= 5:
+            continue
+        value *= 1 + listing.drift / 252 + rnd.gauss(0, listing.swing)
+        places = Decimal("1") if listing.kind == "crypto" else Decimal("0.01")
+        out[day] = Decimal(str(value)).quantize(places)
+    return out
+
+
+def price_walks(today: date) -> dict[str, dict[date, Decimal]]:
+    """Every listing's closes, by symbol, from the first day of the month MONTHS + 1 months
+    before this one through today."""
+    first = months_back(today, MONTHS + 1)
+    days = [first + timedelta(days=n) for n in range((today - first).days + 1)]
+    return {listing.symbol: price_walk(listing, days) for listing in LISTINGS}
+
+
+def close_on(walk: dict[date, Decimal], day: date) -> Decimal:
+    """The close of that day, else the last one before it (a weekend)."""
+    return walk[max(d for d in walk if d <= day)]
+
+
+async def store_prices(today: date, instruments: dict[str, str]) -> dict[str, dict[date, Decimal]]:
+    """Each listing's daily closes from MONTHS + 1 months ago, today's quote, its sectors and
+    its logo, as the sources would have kept them. Returns the closes by symbol."""
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    now = datetime.now(UTC)
+    closes = price_walks(today)
+    async with make_session_factory(engine)() as s:
+        for listing in LISTINGS:
+            iid = uuid.UUID(instruments[listing.symbol])
+            walk = closes[listing.symbol]
+            provider = "coingecko" if listing.kind == "crypto" else "yahoo"
+            for day, value in walk.items():
+                close = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=17)
+                s.add(
+                    Price(
+                        instrument_id=iid,
+                        as_of=min(close, now),
+                        day=day,
+                        price=value,
+                        currency="EUR",
+                        provider=provider,
+                        is_close=day < today,
+                    )
+                )
+            png = logo_png(listing)
+            s.add(
+                InstrumentLogo(
+                    instrument_id=iid,
+                    content=png,
+                    content_type="image/png",
+                    etag=hashlib.sha256(png).hexdigest(),
+                    fetched_at=now,
+                )
+            )
+            if listing.sectors:
+                s.add(
+                    InstrumentSector(
+                        instrument_id=iid, weights=listing.sectors, source="yahoo", fetched_at=now
+                    )
+                )
+        await s.commit()
+    await engine.dispose()
+    return closes
+
+
 # --- the household, through the API ------------------------------------------------------
 
 
@@ -543,6 +781,165 @@ def setup() -> None:
     log(f"household '{HOUSEHOLD}' set up")
     # An invented household's secret on a throwaway stack: scripts/screenshots.sh reads it.
     print(f"DEMO_TOTP_SECRET={secret}", flush=True)
+
+
+TRACKER = "Garden studio build"
+STUDIO_FUND = "Studio fund"
+# (category, emoji, [(months back, day, amount, description)]); months back None: no date.
+STUDIO = [
+    ("Groundworks", "\U0001f69c", [
+        (5, 6, "-1480.00", "GROUNDWORK HIRE - BASE AND FOOTINGS"),
+        (5, 19, "-312.40", "BUILDERS MERCHANT - GRAVEL AND MEMBRANE"),
+    ]),
+    ("Timber frame", "\U0001fab5", [
+        (4, 3, "-2265.00", "OAKRIDGE TIMBER YARD - FRAME KIT"),
+        (3, 14, "-684.90", "OAKRIDGE TIMBER YARD - CLADDING BOARDS"),
+        (None, 0, "-145.00", "Offcuts and fixings from a neighbour"),
+    ]),
+    ("Windows & doors", "\U0001fa9f", [
+        (3, 22, "-1890.00", "BRIGHTLINE GLAZING - BIFOLD DOOR"),
+        (2, 9, "-436.00", "BRIGHTLINE GLAZING - SKYLIGHT"),
+    ]),
+    ("Insulation", "\U0001f9f1", [
+        (2, 17, "-528.75", "THERMAWOOL SUPPLIES"),
+    ]),
+    ("Electrics", "\U0001f50c", [
+        (1, 8, "-740.00", "VOLTA ELECTRICS - FIRST FIX"),
+        (0, 2, "-96.30", "LAMPLIGHT STORE - FITTINGS"),
+    ]),
+]  # fmt: skip
+
+
+def tracker(api: Api, today: date) -> None:
+    """A garden studio being built, followed by its total so far: its own account, its
+    categories and its entries, added by hand (one without a date)."""
+    t = api.post("/trackers", {"name": TRACKER, "kind": "out", "follow_by": "total"})
+    fund = api.post(
+        "/accounts",
+        {
+            "display_name": STUDIO_FUND,
+            "manual_kind": "other",
+            "currency": "EUR",
+            "amount": "1350.00",
+        },
+    )
+    api.post(f"/trackers/{t['id']}/accounts", {"account_id": fund["id"]})
+    n = 0
+    for name, emoji, entries in STUDIO:
+        cat = api.post(
+            f"/trackers/{t['id']}/categories", {"name": name, "emoji": emoji, "kind": "expense"}
+        )
+        for back, day, value, text in entries:
+            when = None if back is None else at(months_back(today, back), day)
+            if when is not None and when > today:
+                when = today
+            api.post(
+                "/transactions",
+                {
+                    "account_id": fund["id"],
+                    "effective_date": None if when is None else when.isoformat(),
+                    "amount": value,
+                    "description": text,
+                    "category_id": cat["id"],
+                },
+            )
+            n += 1
+    log(f"tracker '{TRACKER}': {len(STUDIO)} categories, {n} entries added by hand")
+
+
+def net_worth(api: Api, today: date) -> None:
+    """What no bank tracks: a car and its loan, and gold coins kept as quick to sell."""
+    start = months_back(today, MONTHS + 1)
+    items = [
+        ("Family car", "vehicle", False, "18400", [(6, "16900"), (1, "15800")]),
+        ("Car loan", "loan", False, "12600", [(m, str(12600 - 290 * (13 - m))) for m in (9, 5, 1)]),
+        ("Gold coins", "other_asset", True, "2350", [(4, "2610"), (1, "2780")]),
+    ]  # fmt: skip
+    for name, kind, liquid, value, later in items:
+        item = api.post(
+            "/networth/items",
+            {
+                "name": name,
+                "kind": kind,
+                "currency": "EUR",
+                "liquid": liquid,
+                "value": value,
+                "since": start.isoformat(),
+            },
+        )
+        for back, amount_ in later:
+            day = months_back(today, back) - timedelta(days=1)
+            api.post(
+                f"/networth/items/{item['id']}/values", {"day": day.isoformat(), "amount": amount_}
+            )
+    log(f"net worth: {len(items)} assets and debts")
+
+
+# (symbol, account, [(months back, day, units)])
+# What the household held before the year the bank's entries cover, bought on the 10th of the
+# month before them; then a monthly buy of the world ETF with what the plan moves to Broker
+# cash, and the odd one-off. A buy into Broker cash after the first month shows in its entries
+# (bank_rows), as the broker's debit would. (symbol, account, [(months back, day, units)]);
+# account None: the crypto wallet.
+HELD_BEFORE = MONTHS + 1
+BUYS = [
+    ("NWGE", BROKER, [(HELD_BEFORE, 10, "120")] + [(b, 6, "6") for b in range(MONTHS - 1, 0, -1)]),
+    ("MEDV", BROKER, [(HELD_BEFORE, 10, "200")]),
+    ("BWGB", BROKER, [(HELD_BEFORE, 10, "300")]),
+    ("LMRB", BROKER, [(HELD_BEFORE, 10, "25"), (4, 20, "15")]),
+    ("HRBF", BROKER, [(HELD_BEFORE, 10, "80")]),
+    ("BTC", None, [(HELD_BEFORE, 10, "0.035"), (3, 3, "0.012")]),
+]
+BUY_FEE = Decimal("1.00")
+
+
+def investments(api: Api, ids: dict[str, str], today: date) -> None:
+    """The invented listings, their prices, and a year of buys into Broker cash and a crypto
+    wallet; then waits for the worker's snapshots of those days."""
+    api.put("/settings/investments.fetch_logos", {"value": False})
+    wallet = api.post("/accounts", {"display_name": "Cold wallet", "manual_kind": "crypto_wallet"})
+    instruments = {}
+    for listing in LISTINGS:
+        out = api.post(
+            "/investments/instruments",
+            {
+                "kind": listing.kind,
+                "name": listing.name,
+                "symbol": listing.symbol,
+                "exchange": listing.exchange,
+                "currency": "EUR",
+            },
+        )
+        instruments[listing.symbol] = out["id"]
+    closes = asyncio.run(store_prices(today, instruments))
+    n = 0
+    for symbol, account, buys in BUYS:
+        for back, day, units in buys:
+            when = at(months_back(today, back), day)
+            api.post(
+                "/investments/entries",
+                {
+                    "type": "buy",
+                    "instrument_id": instruments[symbol],
+                    "account_id": ids[account] if account else wallet["id"],
+                    "day": when.isoformat(),
+                    "units": units,
+                    "price": str(close_on(closes[symbol], when)),
+                    "fees": str(BUY_FEE) if account else None,
+                },
+            )
+            n += 1
+    for _ in range(90):
+        runs = api.get("/jobs/investments.snapshot/runs")
+        if runs and not any(r["status"] in ("queued", "running") for r in runs):
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit("the investments' snapshots never finished")
+    overview = api.get("/investments/overview")
+    if not overview.get("by_sector"):
+        raise SystemExit(f"the investments show no sectors: {overview}")
+    log(f"investments: {len(LISTINGS)} listings, {n} buys, worth {overview['worth']}")
 
 
 def bank(*, confirm: bool) -> None:
@@ -674,6 +1071,10 @@ def bank(*, confirm: bool) -> None:
             },
         )
     log(f"utilities: {readings} readings typed, {sheet_year}'s earlier months from a sheet")
+
+    tracker(api, today)
+    net_worth(api, today)
+    investments(api, ids, today)
 
     api.post(f"/plan/{last_month:%Y-%m}/close")
     log(f"{last_month:%B %Y} closed")
