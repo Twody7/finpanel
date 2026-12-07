@@ -7,6 +7,7 @@ paths = [
   '''docs/superpowers/.*''',                 # specs and plans, may quote example config
   '''\.superpowers/.*''',                    # SDD task briefs/reports, may quote example config
   '''backend/tests/modules/settings/test_api\.py''', # deliberately truncated, unusable PEM fixture
+  '''frontend/src/features/settings/SettingField\.test\.tsx''', # the same truncated, unusable PEM fixture
 ]
 # Matched against the whole finding (e.g. `NAME=value`), not only the value, so a pattern
 # can name the variable it clears.
