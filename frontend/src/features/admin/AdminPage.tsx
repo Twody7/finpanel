@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
+import "./tour";
 import { GeneralTab } from "./tabs/GeneralTab";
 import { IntegrationsTab } from "./tabs/IntegrationsTab";
 import { CategoriesTab } from "./tabs/CategoriesTab";
@@ -121,7 +123,7 @@ export function AdminPage() {
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
     <section className={PAGE}>
-      <PageHeader title={t("admin.title")} />
+      <PageHeader title={t("admin.title")} actions={<ShowMeAround />} />
       <div className="flex flex-col gap-6 ">
         {/* Each section is its own URL, so this is navigation (links, aria-current), not an
             ARIA tab strip with arrow-key roving. */}
@@ -134,7 +136,11 @@ export function AdminPage() {
             className="relative flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--border))] "
           >
             {GROUPS.map((g) => (
-              <div key={g.key} className="flex shrink-0 ">
+              <div
+                key={g.key}
+                className="flex shrink-0 "
+                data-tour={`admin.${g.key}`}
+              >
                 {/* The group names only make sense in the column; the strip runs on. They
                     still name each list for a screen reader at every width. */}
                 <span
@@ -159,6 +165,11 @@ export function AdminPage() {
                           // Exact, or "/admin" would count as current on every section.
                           activeOptions={{ exact: true, includeSearch: false }}
                           aria-current={current ? "page" : undefined}
+                          data-tour={
+                            key === "accounts" || key === "categories"
+                              ? `admin.${key}`
+                              : undefined
+                          }
                           className={`${ITEM_BASE} w-full ${current ? ITEM_ACTIVE : ITEM_IDLE}`}
                         >
                           {/* As on the Expenses tabs: the label's colour, 14px. */}

@@ -2,6 +2,7 @@
 name = "finpanel"
 version = "0.1.0"
 description = "Self-hosted household finance control panel"
+license = "PolyForm-Noncommercial-1.0.0"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",

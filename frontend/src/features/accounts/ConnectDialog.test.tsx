@@ -26,7 +26,6 @@ const banks = [
     name: "Mock ASPSP",
     country: "PT",
     bic: "MOCKPTP1",
-    logo: null,
     psu_types: ["personal"],
     beta: false,
     max_consent_days: 180,
@@ -35,7 +34,6 @@ const banks = [
     name: "BBVA",
     country: "PT",
     bic: "BBVAPTPL",
-    logo: null,
     psu_types: ["personal"],
     beta: false,
     max_consent_days: 90,
@@ -71,6 +69,28 @@ test("filters banks by name and sends the browser to the chosen one", async () =
   // Disabled immediately, or a double click opens two authorisations at the bank.
   expect(go).toBeDisabled();
   expect(assign).toHaveBeenCalledWith("https://bank.example/authorize");
+});
+
+test("never sends the browser to an address that isn't https", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  server.use(
+    http.get("/api/v1/banking/banks", () => HttpResponse.json(banks)),
+    http.post("/api/v1/banking/authorizations", () =>
+      HttpResponse.json({ url: "javascript:alert(1)" }, { status: 201 }),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<ConnectDialog open onClose={() => {}} />, { wrapper: TestProviders });
+  await user.selectOptions(await screen.findByLabelText(/country/i), "PT");
+  await user.click(await screen.findByRole("button", { name: /Mock ASPSP/ }));
+  await user.click(
+    screen.getByRole("button", { name: /continue to mock aspsp/i }),
+  );
+  expect(await screen.findAllByText(/something went wrong/i)).not.toHaveLength(
+    0,
+  );
+  expect(assign).not.toHaveBeenCalled();
 });
 
 test("names countries in English for a pt-PT household, not Portuguese", async () => {

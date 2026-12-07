@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
@@ -13,6 +14,9 @@ class Settings(BaseSettings):
 
     env: Literal["production", "development"] = "production"
     public_url: str
+    # Extra Host names the API answers for beside public_url's, comma-separated
+    # (core/hosts.py): a LAN name under a real TLD, a second proxy's name.
+    allowed_hosts: str = ""
     master_key: SecretStr | None = None
     master_key_file: Path | None = None
     # Where finpanel keeps a master key it generated itself (see core/master_key.py).
@@ -27,6 +31,9 @@ class Settings(BaseSettings):
     # a scratch database with it (modules/backup/scratch.py).
     psql: str = "/usr/lib/postgresql/16/bin/psql"
     database_url: SecretStr = Field(validation_alias="DATABASE_URL")
+    # The password of DATABASE_URL's user, read from this file (docker-compose.yml: the one
+    # db-init writes on the key-data volume, modules/backup/dbrole.py) into database_url.
+    database_password_file: Path | None = None
     session_idle_minutes: int = 30
     session_max_hours: int = 12
     log_level: str = "INFO"
@@ -44,6 +51,23 @@ class Settings(BaseSettings):
     def _https_in_production(self) -> Settings:
         if self.env == "production" and not self.public_url.startswith("https://"):
             raise ValueError("FINPANEL_PUBLIC_URL must use https in production")
+        return self
+
+    @model_validator(mode="after")
+    def _database_password(self) -> Settings:
+        if self.database_password_file is None:
+            return self
+        try:
+            password = self.database_password_file.read_text().strip()
+        except OSError:
+            password = ""
+        if not password:
+            raise ValueError(
+                "FINPANEL_DATABASE_PASSWORD_FILE is missing or empty: db-init writes it "
+                "(docker compose up starts db-init before the api)"
+            )
+        url = make_url(self.database_url.get_secret_value()).set(password=password)
+        self.database_url = SecretStr(url.render_as_string(hide_password=False))
         return self
 
     @property

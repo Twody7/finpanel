@@ -112,6 +112,7 @@ export function FiguresCard({
       aria-labelledby={titleId}
       aria-busy={busy}
       className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+      data-tour="trackers.figures"
     >
       <SectionHeader
         titleId={titleId}

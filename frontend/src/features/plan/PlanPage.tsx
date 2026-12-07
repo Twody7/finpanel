@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { TFunction } from "i18next";
 import { AppLink } from "@/app/AppLink";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { useLocale } from "@/features/household/useLocale";
 import { MonthSwitcher } from "@/features/expenses/MonthSwitcher";
@@ -32,6 +33,7 @@ import { ChecklistCard } from "./ChecklistCard";
 import { CloseCard } from "./CloseCard";
 import { closeFrom, isConfirmed } from "./planState";
 import { SplitCard } from "./SplitCard";
+import "./tour";
 import { WaitingCard } from "./WaitingCard";
 import type { PlanSearch } from "./search";
 
@@ -286,16 +288,20 @@ export function PlanPage() {
           ) : undefined
         }
         actions={
-          <MonthSwitcher
-            month={month}
-            max={addMonths(currentMonth(), 1)}
-            onChange={(next) =>
-              void navigate({
-                to: ".",
-                search: (prev: PlanSearch) => ({ ...prev, month: next }),
-              })
-            }
-          />
+          <>
+            <MonthSwitcher
+              month={month}
+              max={addMonths(currentMonth(), 1)}
+              tour="plan.month"
+              onChange={(next) =>
+                void navigate({
+                  to: ".",
+                  search: (prev: PlanSearch) => ({ ...prev, month: next }),
+                })
+              }
+            />
+            <ShowMeAround />
+          </>
         }
       />
       {plan.isPending ? (
@@ -323,7 +329,11 @@ export function PlanPage() {
           title={t("plan.empty.title")}
           body={t("plan.empty.body")}
           action={
-            <AppLink to="/admin/accounts" className={buttonClass("primary")}>
+            <AppLink
+              to="/admin/accounts"
+              data-tour="plan.roles"
+              className={buttonClass("primary")}
+            >
               {t("plan.empty.action")}
             </AppLink>
           }

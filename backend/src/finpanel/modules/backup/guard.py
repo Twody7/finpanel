@@ -20,6 +20,7 @@ import secrets
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from finpanel.core import bootstrap_token
 from finpanel.core.deps import SESSION_COOKIE
 from finpanel.core.errors import (
     AppError,
@@ -106,8 +107,8 @@ class RestoreGuard:
 
     async def _setup(self, request: Request) -> None:
         given = request.headers.get(SETUP_TOKEN_HEADER, "")
-        expected: str = request.app.state.bootstrap_token
-        if not secrets.compare_digest(given.strip().encode(), expected.encode()):
+        state = request.app.state
+        if not bootstrap_token.accepts(state.settings, state.bootstrap_token, given):
             raise Forbidden("Setup token required")
         async with request.app.state.session_factory() as db:
             if await household_service.has_users(db):

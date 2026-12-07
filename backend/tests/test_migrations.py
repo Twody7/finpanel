@@ -544,3 +544,51 @@ def test_0016_switches_utility_off_on_income_categories(pg_url: str) -> None:
         _sql(pg_url, f"DELETE FROM category WHERE household_id = '{hid}'")  # noqa: S608
         _sql(pg_url, f"DELETE FROM household WHERE id = '{hid}'")  # noqa: S608
         command.upgrade(cfg, "head")
+
+
+def test_0019_turns_tours_off_for_people_already_there(pg_url: str) -> None:
+    """A person present before 0019 starts with tours off; one added after has none stored."""
+    cfg = _config(pg_url)
+    command.downgrade(cfg, "0018")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000d0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            'INSERT INTO "user" (id, household_id, username, password_hash, totp_enabled, '
+            "recovery_codes_hash, failed_login_count) VALUES "
+            "('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-0000000000d0', "
+            "'sam', 'not-a-hash', true, '{}', 0)",
+        )
+        command.upgrade(cfg, "0019")
+        _sql(
+            pg_url,
+            'INSERT INTO "user" (id, household_id, username, password_hash, totp_enabled, '
+            "recovery_codes_hash, failed_login_count) VALUES "
+            "('00000000-0000-7000-8000-0000000000d2', '00000000-0000-7000-8000-0000000000d0', "
+            "'kim', 'not-a-hash', true, '{}', 0)",
+        )
+        assert _sql(pg_url, 'SELECT username, tours FROM "user" ORDER BY username') == [
+            ("kim", {}),
+            ("sam", {"seen": [], "off": True}),
+        ]
+        command.downgrade(cfg, "0018")
+        assert (
+            _sql(
+                pg_url,
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'user' AND column_name = 'tours'",
+            )
+            == []
+        )
+    finally:
+        _sql(
+            pg_url,
+            "DELETE FROM \"user\" WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
+        command.upgrade(cfg, "head")

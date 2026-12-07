@@ -272,10 +272,10 @@
     "finish": "Finish setup",
     "encryption": {
       "title": "Save your encryption key",
-      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
-      "intro2": "The key lives in a single file on the computer finpanel runs on. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
+      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, your Google Drive connection and your two-factor secrets. It is also required to restore an encrypted backup.",
+      "intro2": "The key lives in a single file on the computer finpanel runs on, apart from your data. If that file is lost and you have no copy, those secrets are gone for good, two-factor sign-in stops working and your backups can't be opened. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
       "envIntro1": "finpanel's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
-      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
+      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, your Google Drive connection and your two-factor secrets, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
       "keyLabel": "Encryption key",
       "copy": "Copy key",
       "copied": "Key copied",
@@ -905,7 +905,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in the search for a trade, and in the search for a holding's new market (Change market), which starts from the holding's ISIN or name and sends it when it opens, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. Importing a broker's statement may send Yahoo Finance each held line's ISIN, ticker and name to find its listing, then the ticker of each result to look up its currency, unless the household already has that listing; what the owner types in the import's own search goes to Yahoo Finance only, and nothing from an import goes to CoinGecko. If the owner connects Kraken, finpanel asks Kraken for that account's balances in signed requests, with a read-only key the owner creates there, and stores them; it sends CoinGecko the code of each coin held there that it doesn't know yet, to find which coin it is. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank or Kraken and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. While someone in the household lists banks, connects, reconnects or removes a bank, finpanel passes their browser's IP address and user agent to Enable Banking, which forwards them to the bank, as some banks require. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the first words of an entry they choose to look up (the other party's name, else the description), with every word holding a digit removed, are sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in the search for a trade, and in the search for a holding's new market (Change market), which starts from the holding's ISIN or name and sends it when it opens, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. Importing a broker's statement may send Yahoo Finance each held line's ISIN, ticker and name to find its listing, then the ticker of each result to look up its currency, unless the household already has that listing; what the owner types in the import's own search goes to Yahoo Finance only, and nothing from an import goes to CoinGecko. If the owner connects Kraken, finpanel asks Kraken for that account's balances in signed requests, with a read-only key the owner creates there, and stores them; it sends CoinGecko the code of each coin held there that it doesn't know yet, to find which coin it is. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It asks Yahoo Finance which sectors each stock, ETF or fund held is in, by its ticker, after collecting a session cookie from Yahoo for that, unless the owner turns that off. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank or Kraken and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -1006,7 +1006,7 @@
       "onGithub": "Read this guide on GitHub",
       "finished": {
         "title": "Enable Banking is set up",
-        "body": "finpanel now updates your accounts on its own. Connect more banks from the Accounts tab at any time.",
+        "body": "finpanel now updates your accounts on its own, every 6 hours by default: change it per account under Manage, in \"How often it syncs\". Connect more banks from Admin → Accounts at any time.",
         "addressChange": "If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose \"{{edit}}\".",
         "close": "Close guide"
       },
@@ -1105,12 +1105,12 @@
         },
         "connect": {
           "title": "Connect your banks in finpanel",
-          "do1": "On the Accounts tab, click \"Connect a bank\" and choose the same bank.",
-          "do1sandbox": "On the Accounts tab, click \"Connect a bank\" and choose one of the test banks.",
+          "do1": "In Admin → Accounts, click \"Connect a bank\" and choose the same bank.",
+          "do1sandbox": "In Admin → Accounts, click \"Connect a bank\" and choose one of the test banks.",
           "do2": "You sign in at your bank once more. This time finpanel gets read access.",
           "do2sandbox": "You sign in at the test bank and approve. That gives finpanel read access.",
           "goToAccounts": "Go to Accounts",
-          "done": "Your bank's accounts appear on the Accounts tab."
+          "done": "Your bank's accounts appear in Admin → Accounts."
         }
       },
       "troubleshoot": {
@@ -1147,7 +1147,7 @@
         "eb-08-link-choose-bank": "Choosing a country and bank after clicking Link accounts.",
         "eb-09-linked-accounts": "The card after linking, with your bank accounts listed under Linked accounts.",
         "eb-10-card-menu-edit": "The card's menu opened, with Edit highlighted. Use it to add a new redirect URL.",
-        "app-accounts-connect": "finpanel's Accounts tab, with Connect a bank highlighted."
+        "app-accounts-connect": "finpanel's Admin → Accounts, with Connect a bank highlighted."
       }
     },
     "providers": {
@@ -1453,7 +1453,7 @@
         "newer": "This backup is from a newer finpanel. Update finpanel first, then restore.",
         "load_failed": "finpanel couldn't read this backup in, so nothing changed. The reason is in finpanel's api log (docker compose logs api).",
         "other_user": "This backup belongs to another database user. Set POSTGRES_USER in .env to the one the old machine used, run docker compose up -d, then restore again.",
-        "no_createdb": "finpanel's database user can't create databases, which restoring needs. Use the database user docker-compose.yml creates, or restore with docker compose run --rm restore.",
+        "no_createdb": "finpanel's database user isn't allowed to create databases and roles, which restoring needs (docs/guides/backups.md, \"The database user\"). Or restore with docker compose run --rm restore.",
         "worker_busy": "A bank sync or backup was still running and didn't pause in time, so nothing changed. Try again in a few minutes.",
         "out_of_time": "The restore ran out of time before it could put your data in place, so nothing changed. Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md).",
         "running": "A restore is already running on this finpanel. Wait for it here: this page shows how it ends.",
@@ -3880,6 +3880,293 @@
       "title": "Delete {{name}}?",
       "body": "Removes it and its values from every month, closed ones too.",
       "confirm": "Delete"
+    }
+  },
+  "tours": {
+    "common": {
+      "start": "Start",
+      "notNow": "Not now",
+      "stopAll": "Stop showing tours",
+      "back": "Back",
+      "next": "Next",
+      "done": "Done",
+      "end": "End tour",
+      "count": "{{current}} of {{total}}",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps",
+      "announce": "Step {{current}} of {{total}}. {{title}}. {{body}}",
+      "showMeAround": "Show me around",
+      "welcomeReplay": "Welcome tour"
+    },
+    "welcome": {
+      "goToAccounts": "Go to Accounts",
+      "name": "Welcome tour",
+      "intro": {
+        "title": "Welcome to finpanel",
+        "body": "A quick look at where everything lives."
+      },
+      "home": {
+        "title": "Dashboard",
+        "body": "Your balances and your month at a glance, once accounts are in."
+      },
+      "expenses": {
+        "title": "Expenses",
+        "body": "Every entry from your accounts, month by month. Rules categorise them for you."
+      },
+      "plan": {
+        "title": "Monthly plan",
+        "body": "What's left after bills each month, split into savings. A checklist ticks off the transfers."
+      },
+      "investments": {
+        "title": "Investments",
+        "body": "What you hold, priced every day."
+      },
+      "networth": {
+        "title": "Net worth",
+        "body": "Everything you own, minus what you owe, in one figure."
+      },
+      "utilities": {
+        "title": "Utilities",
+        "body": "What electricity, water or gas use and cost, month by month."
+      },
+      "children": {
+        "title": "Children",
+        "body": "Each child's savings and investments, kept apart from yours."
+      },
+      "trackers": {
+        "title": "Trackers",
+        "body": "A project's money in and out, kept apart from living costs."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "body": "Reminders land here, such as a bank to reconnect or a backup that failed."
+      },
+      "notificationsPhone": {
+        "title": "Notifications",
+        "body": "Reminders land here, such as a bank to reconnect or a backup that failed."
+      },
+      "menu": {
+        "title": "Menu",
+        "body": "Every page is in here.",
+        "action": "Open the menu"
+      },
+      "admin": {
+        "title": "Start in Admin",
+        "body": "Connect a bank or add an account under Accounts. Each page shows you around the first time you open it."
+      }
+    },
+    "investments": {
+      "name": "Investments tour",
+      "intro": {
+        "title": "Investments",
+        "body": "Where you record what you hold."
+      },
+      "trade": {
+        "title": "Trade",
+        "body": "Record a buy or a sale. Prices then update on their own."
+      },
+      "import": {
+        "title": "Import",
+        "body": "Bring in a broker's report from XTB or DEGIRO."
+      },
+      "kraken": {
+        "title": "Connect Kraken",
+        "body": "Reads your Kraken balances with a read-only key."
+      }
+    },
+    "networth": {
+      "name": "Net worth tour",
+      "intro": {
+        "title": "Net worth",
+        "body": "How your net worth is counted."
+      },
+      "figures": {
+        "title": "Liquid and Total",
+        "body": "Liquid is cash and investments. Total adds what you own and owe."
+      },
+      "items": {
+        "title": "Assets and debts",
+        "body": "Add a house, a car, a loan or a mortgage, valued by hand."
+      }
+    },
+    "utilities": {
+      "name": "Utilities tour",
+      "intro": {
+        "title": "Utilities",
+        "body": "What each utility uses and costs."
+      },
+      "categories": {
+        "title": "Mark a utility",
+        "body": "In Categories, mark an expense category as a utility and give it a unit."
+      },
+      "tabs": {
+        "title": "One tab per utility",
+        "body": "Each utility gets its own table."
+      },
+      "unit": {
+        "title": "Add a unit",
+        "body": "Give it a unit, such as kWh or m³, to track what it uses."
+      },
+      "table": {
+        "title": "Month by month",
+        "body": "Type each month's consumption from the invoice. Paid comes from Expenses."
+      },
+      "import": {
+        "title": "Import",
+        "body": "Bring in this year's or last year's workbook."
+      }
+    },
+    "children": {
+      "name": "Children's savings tour",
+      "intro": {
+        "title": "Children's savings",
+        "body": "Savings and investments for each child."
+      },
+      "child": {
+        "title": "A page per child",
+        "body": "Each child gets a page of their own savings and investments."
+      },
+      "trade": {
+        "title": "Trade for a child",
+        "body": "Record a buy or a sale in this child's name."
+      },
+      "accounts": {
+        "title": "Their accounts",
+        "body": "Give a child one of your accounts on the Accounts tab."
+      }
+    },
+    "trackers": {
+      "name": "Trackers tour",
+      "intro": {
+        "title": "Trackers",
+        "body": "A project's money, kept apart."
+      },
+      "tracker": {
+        "title": "One page per project",
+        "body": "Each tracker keeps a project's money apart from living costs."
+      },
+      "figures": {
+        "title": "Earned, Spent, Result",
+        "body": "By month, or as one running total."
+      },
+      "admin": {
+        "title": "Set it up in Admin",
+        "body": "Choose its categories and accounts in Admin → Trackers."
+      }
+    },
+    "admin": {
+      "name": "Admin tour",
+      "intro": {
+        "title": "Admin",
+        "body": "Where finpanel is set up."
+      },
+      "household": {
+        "title": "Household",
+        "body": "General holds your household, people and menu. Then accounts, the plan, categories and trackers."
+      },
+      "accounts": {
+        "title": "Accounts",
+        "body": "Start here: connect a bank or add an account."
+      },
+      "categories": {
+        "title": "Categories",
+        "body": "What you categorise into, and which ones are utilities."
+      },
+      "system": {
+        "title": "System",
+        "body": "Security, backups, integrations, jobs and the audit log."
+      }
+    },
+    "accounts": {
+      "name": "Accounts tour",
+      "intro": {
+        "title": "Accounts",
+        "body": "Where every account starts."
+      },
+      "setup": {
+        "title": "Set up Enable Banking",
+        "body": "finpanel connects to banks through Enable Banking. A step-by-step guide shows you how."
+      },
+      "connect": {
+        "title": "Connect a bank",
+        "body": "Pick your bank and approve access. Balances and entries then sync on their own."
+      },
+      "manual": {
+        "title": "Add manually",
+        "body": "For an account you update by hand, such as cash or a broker."
+      },
+      "later": {
+        "title": "Once accounts are in",
+        "body": "Sync all and each account's settings (⚙) appear here."
+      }
+    },
+    "dashboard": {
+      "name": "Dashboard tour",
+      "start": {
+        "title": "Start here",
+        "body": "Add your accounts and the Dashboard fills in."
+      },
+      "months": {
+        "title": "Last 12 months",
+        "body": "Your spending per month, once entries come in."
+      },
+      "categories": {
+        "title": "Spending by category",
+        "body": "Where the money went this year. The arrows change the year."
+      }
+    },
+    "expenses": {
+      "name": "Expenses tour",
+      "intro": {
+        "title": "Expenses",
+        "body": "Where your entries are categorised, month by month."
+      },
+      "month": {
+        "title": "One month at a time",
+        "body": "Expenses shows one month. Move between months here."
+      },
+      "empty": {
+        "title": "Bring in entries",
+        "body": "Connect a bank, or import past months from a spreadsheet."
+      },
+      "overview": {
+        "title": "Overview",
+        "body": "How this month compares with the months before and your usual spend.",
+        "action": "Open Overview"
+      },
+      "rules": {
+        "title": "Rules",
+        "body": "Rules categorise entries for you. You create one when you categorise an entry.",
+        "action": "Open Rules"
+      },
+      "import": {
+        "title": "Import",
+        "body": "Bring in past years from a spreadsheet.",
+        "action": "Open Import"
+      },
+      "startImport": {
+        "title": "Start import",
+        "body": "Choose a spreadsheet and match its columns, step by step."
+      }
+    },
+    "plan": {
+      "name": "Monthly plan tour",
+      "intro": {
+        "title": "Monthly plan",
+        "body": "How the monthly routine works."
+      },
+      "month": {
+        "title": "One plan per month",
+        "body": "Each month gets its own plan. Move between months here."
+      },
+      "roles": {
+        "title": "Give accounts a role",
+        "body": "Mark the account that pays the bills as Everyday, and your savings accounts as Savings or Investing."
+      },
+      "how": {
+        "title": "Each month",
+        "body": "finpanel works out what you can move after bills and buffers, and splits it by share. Transfers tick off as they arrive, then you close the month."
+      }
     }
   }
 }

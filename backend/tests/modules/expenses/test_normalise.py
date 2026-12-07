@@ -1,3 +1,7 @@
+import time
+
+import pytest
+
 from finpanel.modules.expenses.normalise import (
     display_description,
     match_text,
@@ -66,3 +70,16 @@ def test_search_text_is_short() -> None:
     words = " ".join(f"word{c}" for c in "abcdefghijkl")
     assert search_text(words, None) == "worda wordb wordc wordd worde wordf wordg wordh"
     assert len(search_text("q" * 300, None)) == 100
+
+
+@pytest.mark.parametrize("text", ["a" * 20_000, "a: " + "b" * 20_000], ids=["word", "label"])
+def test_search_text_of_a_huge_bank_text_is_quick(text: str) -> None:
+    """The labelled-value pattern is quadratic on one long word: only the start is looked at."""
+
+    started = time.perf_counter()
+    search_text(text, None)
+    assert time.perf_counter() - started < 0.1
+
+
+def test_search_text_keeps_whole_words_when_it_cuts_a_long_text() -> None:
+    assert search_text("Corner Grocer " + "x" * 2000 + "1", None) == "Corner Grocer"

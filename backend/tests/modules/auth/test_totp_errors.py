@@ -134,7 +134,8 @@ async def test_code_step_while_locked_is_refused_even_with_the_right_code(
     fresh: httpx.AsyncClient, user: User, totp_secret: str, app: FastAPI
 ) -> None:
     """A pre-auth window opened before the lock must not get round it: the next attempt gets
-    the locked answer, counted like a blocked password attempt, and the lock is not moved."""
+    the locked answer, audited like a blocked password attempt (not counted), and the lock is
+    not moved."""
     other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
     await _password(other, user)  # a second window, opened before the lock
     for _ in range(5):
@@ -154,7 +155,7 @@ async def test_code_step_while_locked_is_refused_even_with_the_right_code(
     assert _clears_pre_auth_cookie(r)
     async with app.state.session_factory() as s:
         row = (await s.execute(select(User).where(User.id == user.id))).scalar_one()
-        assert row.locked_until == until and row.failed_login_count == 6
+        assert row.locked_until == until and row.failed_login_count == 5
         actions = [a for (a,) in await s.execute(select(AuditLog.action))]
     assert actions.count("login.blocked") == 1 and actions.count("login.success") == 1
 

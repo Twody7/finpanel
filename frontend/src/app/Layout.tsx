@@ -12,6 +12,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
   ChevronDown,
+  Compass,
   Eye,
   EyeOff,
   Layers,
@@ -44,6 +45,7 @@ import {
 } from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { GuidePanelHost } from "./guide";
+import { useTour } from "./tours/TourContext";
 
 const PIN_KEY = "sidebarPinned";
 // Hover intent: open only after the pointer rests on the rail, close a moment after it
@@ -123,6 +125,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const drawerId = useId();
+  const tour = useTour();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => {
     setMenuOpen(false);
@@ -144,6 +147,16 @@ export function Layout({ children }: { children: ReactNode }) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notes = useNotifications();
   const [hideAmounts, setHideAmounts] = useHideAmounts();
+  // What the tour engine calls to show the phone drawer, opened as the Menu button does.
+  const openDrawer = useCallback(() => {
+    setTrackersOpen(false);
+    setMenuOpen(true);
+  }, []);
+  const closeDrawer = useCallback(() => setMenuOpen(false), []);
+  const { registerDrawer } = tour;
+  useEffect(() => {
+    registerDrawer(openDrawer, closeDrawer);
+  }, [registerDrawer, openDrawer, closeDrawer]);
   const openNotifications = () => {
     // The drawer takes over: the hover rail folds away behind it.
     clearTimeout(timer.current);
@@ -153,7 +166,13 @@ export function Layout({ children }: { children: ReactNode }) {
     setNotificationsOpen(true);
   };
   const expanded =
-    !desktop || pinned || hovered || focused || accountOpen || held;
+    !desktop ||
+    pinned ||
+    hovered ||
+    focused ||
+    accountOpen ||
+    held ||
+    tour.holdsRail;
   const trackersShown = trackersOpen && expanded;
   useEffect(() => {
     if (!expanded) setTrackersOpen(false);
@@ -286,6 +305,7 @@ export function Layout({ children }: { children: ReactNode }) {
           aria-expanded={trackersShown}
           aria-controls={listId}
           onClick={toggleTrackers}
+          data-tour="welcome.trackers"
           // The tile is lit on any tracker page; the current page is the name's.
           className={`${NAV_ITEM} w-full text-left ${onTrackerPage ? "active" : ""}`}
         >
@@ -347,6 +367,7 @@ export function Layout({ children }: { children: ReactNode }) {
   ) => (
     <Link
       key={key}
+      data-tour={`welcome.${key}`}
       to={to}
       // A nav link opens the section, not whichever tab the current page is on.
       params={{ tab: undefined }}
@@ -376,10 +397,8 @@ export function Layout({ children }: { children: ReactNode }) {
           label={t("nav.menu")}
           aria-expanded={menuOpen}
           aria-controls="main-nav"
-          onClick={() => {
-            setTrackersOpen(false);
-            setMenuOpen(true);
-          }}
+          onClick={openDrawer}
+          data-tour="welcome.menu"
           className="h-11 w-11"
           icon={<Menu aria-hidden="true" className="h-5 w-5" />}
         />
@@ -407,6 +426,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <IconButton
                 label={notificationsLabel(t, notes.notifications.length)}
                 onClick={openNotifications}
+                data-tour="welcome.notifications"
                 className="h-11 w-11"
                 icon={<Bell aria-hidden="true" className="h-5 w-5" />}
               />
@@ -567,6 +587,7 @@ export function Layout({ children }: { children: ReactNode }) {
                   label={notificationsLabel(t, notes.notifications.length)}
                   visibleLabel={t("nav.notifications")}
                   onClick={openNotifications}
+                  tour="welcome.notifications"
                   icon={Bell}
                   dot={dotTone(notes.notifications)}
                   shown={expanded}
@@ -584,7 +605,12 @@ export function Layout({ children }: { children: ReactNode }) {
             onOpenChange={setAccountOpen}
           />
         ) : (
-          <DrawerFooter />
+          <DrawerFooter onStartTour={() => setMenuOpen(false)} />
+        )}
+        {/* Only while the drawer is open: a closed drawer is hidden, and a card drawn in it
+            would never show. Closing it hands the tour back to the page (drawerSlot(null)). */}
+        {menuOpen && tour.running && (
+          <div data-tour-slot="" ref={tour.drawerSlot} />
         )}
       </nav>
 
@@ -674,6 +700,7 @@ function RailButton({
   pressed,
   dot = null,
   shown,
+  tour,
 }: {
   label: string;
   /** Shorter on-screen text when the accessible name says more (the bell's count). */
@@ -683,10 +710,13 @@ function RailButton({
   pressed?: boolean;
   dot?: DotTone;
   shown: boolean;
+  /** The guided tours' `data-tour` hook. */
+  tour?: string;
 }) {
   return (
     <button
       type="button"
+      data-tour={tour}
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
@@ -732,6 +762,7 @@ function AccountMenu({
   const { t } = useTranslation();
   const { data } = useSession();
   const logout = useLogout();
+  const { start } = useTour();
   const panelId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -817,6 +848,18 @@ function AccountMenu({
             variant="secondary"
             size="sm"
             className="w-full justify-start"
+            icon={<Compass aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => {
+              close(false);
+              start("welcome", { replay: true });
+            }}
+          >
+            {t("tours.common.welcomeReplay")}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full justify-start"
             icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
             onClick={() => logout.mutate()}
           >
@@ -830,13 +873,26 @@ function AccountMenu({
 
 /** The phone drawer's foot: the same things as the account menu, inline, since a popover
  *  inside a modal drawer would only complicate its focus trap. */
-function DrawerFooter() {
+function DrawerFooter({ onStartTour }: { onStartTour: () => void }) {
   const { t } = useTranslation();
   const { data } = useSession();
   const logout = useLogout();
+  const { start } = useTour();
   return (
     <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
       <ThemeToggle />
+      <Button
+        variant="secondary"
+        size="sm"
+        className="w-full justify-start"
+        icon={<Compass aria-hidden="true" className="h-4 w-4" />}
+        onClick={() => {
+          onStartTour();
+          start("welcome", { replay: true });
+        }}
+      >
+        {t("tours.common.welcomeReplay")}
+      </Button>
       <div className="flex items-center justify-between gap-2">
         {data?.user.username ? (
           <span

@@ -29,6 +29,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from finpanel.core.http import request
 from finpanel.modules.investments.exchange.provider import (
     ExchangeAuthError,
     ExchangeBalance,
@@ -40,6 +41,9 @@ from finpanel.modules.investments.exchange.provider import (
 from finpanel.modules.investments.pricing._common import body, decimal
 from finpanel.modules.investments.quiet import quiet
 
+# Kraken's balance answer, decoded, and the whole call: a few KB, a few seconds.
+MAX_BODY_BYTES = 1_000_000
+DEADLINE_S = 30.0
 HOST = "api.kraken.com"
 BASE = f"https://{HOST}"
 BALANCE_PATH = "/0/private/BalanceEx"
@@ -111,7 +115,8 @@ def _retry_at(errors: list[str]) -> datetime | None:
     for error in errors:
         if error.startswith(_THROTTLED):
             stamp = error[len(_THROTTLED) :].lstrip(": ").strip()
-            if stamp.isdigit():
+            # A Unix time has at most 11 digits until the year 5138; a longer one is none.
+            if stamp.isascii() and stamp.isdigit() and len(stamp) <= 11:
                 return datetime.fromtimestamp(int(stamp), UTC)
     return None
 
@@ -165,7 +170,15 @@ class KrakenClient:
             # A key with characters no header can carry is no key Kraken issued.
             raise ExchangeAuthError("The key isn't one Kraken issues") from None
         try:
-            response = await self._client.post(BASE + path, content=postdata, headers=headers)
+            response = await request(
+                self._client,
+                "POST",
+                BASE + path,
+                max_bytes=MAX_BODY_BYTES,
+                deadline=DEADLINE_S,
+                content=postdata,
+                headers=headers,
+            )
         except httpx.HTTPError:
             raise ExchangeUnavailable("Kraken did not answer") from None
         if response.status_code == 429:

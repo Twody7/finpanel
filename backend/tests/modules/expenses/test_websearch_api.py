@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import date
 
 import httpx
@@ -27,6 +27,8 @@ class FakeBrave:
         self.status = 200
         self.fail: Exception | None = None
         self.delay = 0.0
+        # When set, the raw answer body (a stream, as off the network) and its coding.
+        self.packed: tuple[bytes, str] | None = None
         self.payload: object = {
             "web": {
                 "results": [
@@ -47,6 +49,15 @@ class FakeBrave:
             raise self.fail
         if self.delay:
             await asyncio.sleep(self.delay)
+        if self.packed is not None:
+            body, coding = self.packed
+
+            async def chunks() -> AsyncIterator[bytes]:
+                yield body
+
+            return httpx.Response(
+                self.status, headers={"Content-Encoding": coding}, content=chunks()
+            )
         return httpx.Response(self.status, json=self.payload)
 
 
@@ -312,3 +323,34 @@ async def test_another_households_entry_is_not_found(
         with pytest.raises(NotFound):
             await websearch.web_search(s, uuid.uuid4(), tx_id, api_key=KEY, client=client)
     assert brave.requests == []
+
+
+async def test_a_stacked_gzip_answer_is_refused_unread(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    brave: FakeBrave,
+) -> None:
+    """httpx inflates every coding an answer stacks, with no output limit: 658 bytes of
+    `gzip, gzip` were 630 MB. Only one gzip or deflate is read, a bounded step at a time."""
+    import gzip
+    import zlib
+
+    packer = zlib.compressobj(9, zlib.DEFLATED, 31)
+    inner = b"".join(packer.compress(b"\0" * (1 << 20)) for _ in range(300)) + packer.flush()
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    await _set_key(logged_in)
+    import tracemalloc
+
+    tracemalloc.start()
+    try:
+        brave.packed = (gzip.compress(inner), "gzip, gzip")
+        r = await logged_in.get(_url(tx_id))
+        assert r.status_code == 502
+        brave.packed = (inner, "gzip")
+        r = await logged_in.get(_url(tx_id))
+        assert r.status_code == 502 and "can't read" in r.json()["detail"]
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 50_000_000, peak

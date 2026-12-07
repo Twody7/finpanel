@@ -2,7 +2,7 @@
 
 Real banks need HTTPS. Enable Banking accepts only an `https://` redirect URL for a real-bank (Production) application, and finpanel in production mode doesn't start with a `FINPANEL_PUBLIC_URL` that isn't `https://`.
 
-finpanel doesn't handle certificates itself. You put a reverse proxy in front of it, which serves `https://` and passes requests to finpanel's web port (`127.0.0.1:8080`). Pick one:
+finpanel doesn't handle certificates itself. You put a reverse proxy in front of it, which serves `https://` and passes requests to finpanel's web port (`127.0.0.1:8080`). If you changed `FINPANEL_HTTP_PORT`, use your port wherever this guide says 8080. Pick one:
 
 - [Caddy with a domain name](#caddy-with-a-domain-name): a machine with its own domain name, reachable from wherever you are. Caddy gets and renews a real certificate.
 - [Caddy on one computer](#caddy-on-one-computer): finpanel only on the computer it runs on, with Caddy's own certificate. Nothing is exposed to the network.
@@ -12,7 +12,7 @@ Whichever you pick, finish with [Your address and the redirect URL](#your-addres
 
 ## Caddy with a domain name
 
-With [Caddy](https://caddyserver.com) on the same machine as finpanel, and a domain name pointing at it, the whole `Caddyfile` is:
+Install [Caddy](https://caddyserver.com) on the same machine as finpanel: `brew install caddy` on macOS, or [Caddy's install page](https://caddyserver.com/docs/install) for Linux and Windows (its Linux packages run Caddy as a service that starts with the machine). With a domain name pointing at the machine, the whole `Caddyfile` is:
 
 ```
 finpanel.example.com {
@@ -32,7 +32,7 @@ and tell finpanel the proxy's address, as in [Trust your proxy](#trust-your-prox
 
 ## Caddy on one computer
 
-To use real banks on the computer finpanel runs on, give finpanel a local `https://` address with Caddy's own certificate authority. Nothing is exposed to the network. Save this as `Caddyfile` and run `caddy run` in the same folder (`caddy start` runs it in the background):
+To use real banks on the computer finpanel runs on, give finpanel a local `https://` address with Caddy's own certificate authority. Nothing is exposed to the network. Install [Caddy](https://caddyserver.com/docs/install) (`brew install caddy` on macOS), save this as `Caddyfile` and run `caddy run` in the same folder (`caddy start` runs it in the background):
 
 ```
 {
@@ -45,6 +45,8 @@ https://finpanel.localhost:8443 {
 	reverse_proxy 127.0.0.1:8080
 }
 ```
+
+`caddy run` and `caddy start` stop when the computer restarts. On macOS, to keep Caddy running, save the `Caddyfile` as `$(brew --prefix)/etc/Caddyfile` instead and run `brew services start caddy`.
 
 `default_bind` keeps Caddy on loopback, and `disable_redirects` stops it from opening an http-to-https redirect listener on port 80. The port is 8443 rather than 443 because macOS lets an ordinary user listen below port 1024 only on all interfaces, so it refuses a loopback-only listener on 443. Port 8443 needs no admin rights anywhere.
 
@@ -117,10 +119,15 @@ With the default (`127.0.0.1/32`, no proxy trusted), every request through a pro
 
 If the proxy runs on another machine, set `FINPANEL_HTTP_BIND=0.0.0.0` so finpanel's port listens beyond this computer, trust that machine's address, and never expose plain HTTP beyond the proxy.
 
+Trusting the gateway trusts every program on this computer that connects to finpanel's port, not only the proxy. finpanel therefore answers only at the address in `FINPANEL_PUBLIC_URL`, at IP addresses, and at names no one can register on the internet (`localhost`, names without a dot, and names ending in `.localhost`, `.local`, `.internal`, `.home.arpa` or `.lan`). Any other name gets the error 421, so a web page can't reach finpanel by pointing its own name at your computer. Caddy and Tailscale pass the address on as it is. If you use another proxy, have it pass the `Host` header on unchanged (for nginx: `proxy_set_header Host $host;`). To open finpanel under another name too, such as a name your router gives it (`nas.fritz.box`) or a second proxy's, list it in `.env`: `FINPANEL_ALLOWED_HOSTS=nas.fritz.box` (several names separated by commas), then run `docker compose up -d`.
+
 ## Your address and the redirect URL
 
 `FINPANEL_PUBLIC_URL` is the address you open finpanel at. finpanel builds Enable Banking's redirect URL from it, never from what the browser shows: the redirect URL is that address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`.
 
 - A plain `http://` address works only with `FINPANEL_ENV=development`, and only for a test-bank (Sandbox) application: Enable Banking refuses `http://` redirect URLs for Production.
+- Coming from a trial on `http://localhost` with test banks: set `FINPANEL_ENV=production` with your new address, and restart finpanel (`docker compose up -d`). Your Sandbox application can't be turned into a real-bank one: register a new, Production application.
 - If `FINPANEL_PUBLIC_URL` is wrong (say, still an old address while you actually open finpanel through a proxy), Enable Banking rejects every bank sign-in with a redirect mismatch. finpanel's guide always shows the exact redirect URL it sends: register that value, verbatim, and nothing else.
 - If finpanel's address changes later (from `http` to `https`, or to another machine), add the new redirect URL to your Enable Banking application's "Allowed redirect URLs": on its card, open the ⋮ menu and choose "Edit". Until then, connecting or reconnecting a bank fails, and finpanel says which address to add.
+
+Next: [connect your banks](enable-banking.md) with a real-bank (Production) application.

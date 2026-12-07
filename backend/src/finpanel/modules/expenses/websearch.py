@@ -7,7 +7,6 @@ which a filter drops for this host.
 
 from __future__ import annotations
 
-import asyncio
 import html
 import json
 import logging
@@ -20,6 +19,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import BadGateway, Conflict, NotFound
+from finpanel.core.http import ResponseTooLarge, request
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.expenses.errors import SearchKeyRefused, Unprocessable
 from finpanel.modules.expenses.normalise import search_text
@@ -93,18 +93,6 @@ def _results(payload: Any) -> list[WebResultOut]:
     return out
 
 
-async def _body(response: httpx.Response) -> bytes | None:
-    """The answer's bytes, or None once it grows past MAX_BODY_BYTES."""
-    chunks: list[bytes] = []
-    size = 0
-    async for chunk in response.aiter_bytes():
-        size += len(chunk)
-        if size > MAX_BODY_BYTES:
-            return None
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 async def web_search(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -126,17 +114,24 @@ async def web_search(
         raise Unprocessable("This entry's description has nothing to search for")
     body: bytes | None = None
     try:
-        async with asyncio.timeout(TIMEOUT_SECONDS):
-            async with client.stream(
-                "GET",
-                BRAVE_URL,
-                params={"q": query, "count": RESULTS},
-                headers={"Accept": "application/json", "X-Subscription-Token": api_key},
-            ) as response:
-                status = response.status_code
-                if status == 200:
-                    body = await _body(response)
-    except (httpx.HTTPError, TimeoutError) as exc:
+        # Bounded: at most MAX_BODY_BYTES once inflated, one gzip or deflate at most, within
+        # TIMEOUT_SECONDS in all.
+        response = await request(
+            client,
+            "GET",
+            BRAVE_URL,
+            max_bytes=MAX_BODY_BYTES,
+            deadline=TIMEOUT_SECONDS,
+            params={"q": query, "count": RESULTS},
+            headers={"Accept": "application/json", "X-Subscription-Token": api_key},
+        )
+        status = response.status_code
+        if status == 200:
+            body = response.content
+    except ResponseTooLarge:
+        # It answered, with more (or more tightly packed) than finpanel reads: unreadable.
+        status = 200
+    except httpx.HTTPError as exc:
         # The type only: an httpx error's text carries the request URL, query and all.
         log.warning("web search failed", extra={"error_type": type(exc).__name__})
         raise BadGateway(

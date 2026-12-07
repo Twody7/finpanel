@@ -9,14 +9,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from finpanel.core.decimals import exact
 from finpanel.modules.expenses.schemas import RuleAmount, Schedule
 from finpanel.modules.plan.compute import RoundingStep
 
 Role = Literal["everyday", "savings", "investing"]
 PlanStatus = Literal["waiting", "ready", "planned", "done", "closed"]
 TransferState = Literal["todo", "matched", "manual", "skipped"]
-AmountIn = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4)]
-ShareIn = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+AmountIn = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4), exact(4)]
+ShareIn = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2), exact(2)]
+OneOffAmount = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=4), exact(4)]
 
 
 class PlanAccountIn(BaseModel):
@@ -255,7 +257,7 @@ class LineIn(BaseModel):
 
 class OneOffIn(BaseModel):
     label: str = Field(min_length=1, max_length=120)
-    amount: Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=4)]
+    amount: OneOffAmount
     category_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
@@ -268,7 +270,7 @@ class OneOffIn(BaseModel):
 
 class OneOffPatch(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=120)
-    amount: Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=4)] | None = None
+    amount: OneOffAmount | None = None
     category_id: uuid.UUID | None = None
     clear_category: bool = False
 

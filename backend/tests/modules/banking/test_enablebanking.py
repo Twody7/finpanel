@@ -541,3 +541,108 @@ async def test_a_transaction_code_sent_as_an_object_is_stored_as_its_code(
     assert all(c is None or len(c) <= 40 for c in codes)
     mccs = [t.merchant_category_code for t in page.transactions]
     assert mccs[5] == "5411" and mccs[6] is None
+
+
+async def test_request_lines_to_enable_banking_never_reach_the_log(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """httpx logs each request line at INFO: a disconnect's names the bank session id (a
+    credential, stored encrypted), a sync's the account uid and the dates it reads (S3-2)."""
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={})
+
+    provider = _provider(private_key_pem, handler)
+    await provider.delete_session("SESSION-ID-SECRET-1234")
+    # The capture works: a host that isn't Enable Banking's still logs.
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as other:
+        await other.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")
+    assert "www.ecb.europa.eu" in caplog.text
+    assert "SESSION-ID-SECRET-1234" not in caplog.text
+    assert "enablebanking" not in caplog.text
+
+
+async def test_an_answer_too_large_once_decoded_is_unavailable(private_key_pem: str) -> None:
+    import gzip
+
+    def bomb(_request: httpx.Request) -> httpx.Response:
+        payload = b'{"aspsps": [], "pad": "' + b"0" * 60_000_000 + b'"}'
+        return httpx.Response(
+            200, content=gzip.compress(payload), headers={"Content-Encoding": "gzip"}
+        )
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, bomb).list_banks("PT")
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["javascript:alert(1)", "http://bank.example/authorize", "data:text/html,x", "//bank.example"],
+)
+async def test_an_authorisation_url_that_isnt_https_is_refused(
+    private_key_pem: str, url: str
+) -> None:
+    """The browser is sent wherever this URL says (O-5): only an https page is one."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"url": url})
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, handler).start_authorization(
+            AuthorizationRequest(
+                aspsp_name="Mock ASPSP",
+                aspsp_country="PT",
+                psu_type="personal",
+                valid_until=datetime(2026, 12, 12, tzinfo=UTC),
+                state="state-token",
+                redirect_url="http://localhost:8080/api/v1/banking/callback",
+            )
+        )
+
+
+async def test_a_banks_logo_url_is_never_passed_on(private_key_pem: str) -> None:
+    """A third party's image URL would make the browser ask Enable Banking's CDN (and the
+    CSP blocks it anyway): banks are shown by their initial."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        bank = {"name": "Mock ASPSP", "country": "PT", "logo": "https://logo.example/m.png"}
+        return httpx.Response(200, json={"aspsps": [bank]})
+
+    (bank,) = await _provider(private_key_pem, handler).list_banks("PT")
+    assert not hasattr(bank, "logo")
+
+
+@pytest.mark.parametrize("validity", [b"1e400", b"-1e400", b"1e30", b"-5"])
+async def test_a_consent_validity_out_of_range_is_no_days(
+    private_key_pem: str, validity: bytes
+) -> None:
+    """JSON's 1e400 is a float infinity: int() of it raised OverflowError, a 500 on the bank
+    list (O-1)."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b'{"aspsps": [{"name": "Mock ASPSP", "country": "PT", '
+            b'"maximum_consent_validity": ' + validity + b"}]}",
+        )
+
+    (bank,) = await _provider(private_key_pem, handler).list_banks("PT")
+    assert bank.max_consent_days == 0
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-sNaN", "1e20", "-1e14", "1e-99999999"])
+async def test_an_amount_no_account_can_hold_is_unavailable(
+    private_key_pem: str, amount: str
+) -> None:
+    """PostgreSQL stores NaN in a Numeric (and every total it reaches turns NaN), refuses
+    1e20 and asyncpg can't send 1e-99999999: none is an amount (O-1)."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        balance = {"balance_amount": {"amount": amount, "currency": "EUR"}, "balance_type": "CLBD"}
+        return httpx.Response(200, json={"balances": [balance]})
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, handler).fetch_balances("uid-1")

@@ -11,6 +11,8 @@ type Props = {
   /** The earliest month reachable, when there is one: ‹ is disabled there. */
   min?: string;
   onChange: (month: string) => void;
+  /** A guided tour's `data-tour` hook for the switcher. */
+  tour?: string;
 };
 
 /**
@@ -20,13 +22,14 @@ type Props = {
 export const MONTH_SWITCHER_BOX = "h-10 w-52 sm:w-60";
 
 /** ‹ September 2026 ›. Later months are reachable only up to `max` (see ExpensesPage). */
-export function MonthSwitcher({ month, max, min, onChange }: Props) {
+export function MonthSwitcher({ month, max, min, onChange, tour }: Props) {
   const { t, i18n } = useTranslation();
   const locale = displayLocale(i18n.language, useLocale());
   return (
     <div
       className={`flex items-center gap-1 rounded-md border border-border bg-surface px-1 ${MONTH_SWITCHER_BOX}`}
       role="group"
+      data-tour={tour}
       aria-label={t("expenses.month.label")}
     >
       <IconButton

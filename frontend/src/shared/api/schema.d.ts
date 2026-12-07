@@ -72,6 +72,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/auth/tours/{tour_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Mark Tour Seen */
+    put: operations["mark_tour_seen_api_v1_auth_tours__tour_id__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/tours": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Tours Off */
+    put: operations["set_tours_off_api_v1_auth_tours_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/auth/logout": {
     parameters: {
       query?: never;
@@ -2899,8 +2933,6 @@ export interface components {
       country: string;
       /** Bic */
       bic: string | null;
-      /** Logo */
-      logo: string | null;
       /** Psu Types */
       psu_types: string[];
       /** Beta */
@@ -5939,6 +5971,30 @@ export interface components {
       /** Code */
       code: string;
     };
+    /** ToursOffIn */
+    ToursOffIn: {
+      /** Off */
+      off: boolean;
+    };
+    /** ToursOut */
+    ToursOut: {
+      /** Seen */
+      seen: (
+        | "welcome"
+        | "dashboard"
+        | "expenses"
+        | "plan"
+        | "investments"
+        | "networth"
+        | "utilities"
+        | "children"
+        | "trackers"
+        | "admin"
+        | "accounts"
+      )[];
+      /** Off */
+      off: boolean;
+    };
     /** TrackerAccountIn */
     TrackerAccountIn: {
       /**
@@ -6280,6 +6336,7 @@ export interface components {
       must_change_password: boolean;
       /** Setup Completed */
       setup_completed: boolean;
+      tours: components["schemas"]["ToursOut"];
     };
     /** UtilitiesOut */
     UtilitiesOut: {
@@ -6660,6 +6717,81 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionInfo"];
+        };
+      };
+    };
+  };
+  mark_tour_seen_api_v1_auth_tours__tour_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tour_id:
+          | "welcome"
+          | "dashboard"
+          | "expenses"
+          | "plan"
+          | "investments"
+          | "networth"
+          | "utilities"
+          | "children"
+          | "trackers"
+          | "admin"
+          | "accounts";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToursOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_tours_off_api_v1_auth_tours_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToursOffIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToursOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

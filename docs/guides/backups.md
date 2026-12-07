@@ -1,6 +1,6 @@
 # Backups and your encryption key
 
-finpanel backs itself up every day on its own. It can also send each backup to your Google Drive, and you can restore a backup from the browser. You can also back up and restore by hand. Both run in a small container beside the database, so your computer needs only Docker (Docker Desktop on macOS and Windows; Compose 2.23 or later) and the `finpanel` folder: no bash, make or openssl. Run the commands below from the `finpanel` folder in any terminal, PowerShell included.
+finpanel backs itself up every day on its own. It can also send each backup to your Google Drive, and you can restore a backup from the browser. You can also back up and restore by hand. Both run in a small container beside the database, so your computer needs only Docker (Docker Desktop on macOS and Windows; Compose 2.23.1 or later) and the `finpanel` folder: no bash, make or openssl. Run the commands below from the `finpanel` folder in any terminal, PowerShell included.
 
 ## Back up by hand
 
@@ -23,7 +23,9 @@ docker compose up -d
 ```
 
 - Restore reads files from the `backups` folder only. On Windows, `backups\finpanel-….sql.enc` works too.
-- Restore refuses a database that already holds data. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
+- Restore loads the backup as finpanel's own database user (`finpanel_app`, see [Install](install.md#where-your-data-lives)), never as the database's administrator, and refuses any command in the file that isn't SQL (a shell command, a switch to another database): a backup someone tampered with, even with your key, can't reach beyond finpanel's database. Whatever database user the backup was made with, its tables then belong to `finpanel_app`.
+- Unlike a restore from the browser, it doesn't first load the backup into a separate database to check that it holds only finpanel's own tables and database code: whatever SQL the file holds runs in finpanel's database, as `finpanel_app`. Anyone who knows your key can make a file that passes the `.hmac` check, so restore this way only backups you made yourself.
+- Restore refuses a database that already holds finpanel's tables, and every finpanel that has started once does, a new one included. Add `--replace` (`docker compose run --rm --build restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the backup's in a single transaction: on any error, nothing changes.
 - `make restore FILE=backups/<file>.sql.enc` is a shortcut for the same command; add `REPLACE=1` for `--replace`.
 - After a restore, the notification bell can say "Last automatic backup was … ago" or "No automatic backup has succeeded yet" until the next automatic backup or **Back up now**.
 
@@ -40,9 +42,11 @@ Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp i
 - Only automatic backups are ever deleted, oldest first, and only after a new one has been written. The ones you make with `docker compose run --rm backup`, and the safety copies a restore makes first (`finpanel-manual-…`, see [Restore from the browser](#restore-from-the-browser)), are never deleted.
 - **Back up now** in Admin → Backups makes one straight away. It counts as automatic: it is named and deleted like the scheduled ones.
 - Admin → Backups shows the last successful and the next backup, in UTC and in your device's time. Admin → Jobs lists the same job.
+- If the computer was asleep or off at the backup's time, the backup runs once it's awake again.
 - While a schedule is on, the notification bell says so if a backup fails, or if none has succeeded for twice the interval.
-- A backup holds all of finpanel's data: investments, prices, exchange rates, logos and children's savings included.
-- Automatic backups leave out the job history shown in Admin → Jobs, and with it any job still waiting to run when the backup was made. After restoring one, a logo finpanel hadn't fetched yet comes with the next daily run (23:30 UTC). A recalculation of past investment values that was still waiting (after a backdated trade or an import) doesn't run: those days' stored values, and a closed month's investments figure, stay as they were until a trade dated on or before them is recorded or deleted. The Investments page's change figures are worked out from your trades, so they are right either way.
+- A backup holds all of finpanel's data, every table of its database (the in-app backups leave out the job history, see below): accounts, balances and transactions, categories and rules, imports, the monthly plan and closed months, utilities, trackers, investments (prices, exchange rates, logos and sectors included), net worth, children's savings, logins with their two-factor setup, settings and stored keys (encrypted), and the audit log. A test restores a backup holding something in every table and checks each comes back row for row.
+- A backup doesn't hold your encryption key or your `.env` file. Without the key, a backup can't be opened: keep it apart from the backups (see [Your encryption key](#your-encryption-key)), and keep a copy of `.env` if you changed it.
+- The backups finpanel makes itself (automatic ones, **Back up now** and the safety copy before a restore) leave out the job history shown in Admin → Jobs, and with it any job still waiting to run when the backup was made; one made with `docker compose run --rm backup` keeps both. After restoring one, a logo finpanel hadn't fetched yet comes with the next daily run (23:30 UTC). A recalculation of past investment values that was still waiting (after a backdated trade or an import) doesn't run: those days' stored values, and a closed month's investments figure, stay as they were until a trade dated on or before them is recorded or deleted. The Investments page's change figures are worked out from your trades, so they are right either way.
 
 Automatic backups protect you from mistakes and a broken database, not from losing this computer. Copy the `backups` folder somewhere else as well, or [send each backup to Google Drive](#copies-on-google-drive), and keep your encryption key apart from them.
 
@@ -112,13 +116,15 @@ The restart relies on Docker starting finpanel again. If you don't run finpanel 
 
 ### The database user
 
-The backup's tables are granted to the database user it was made with, so keep the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it). With another user, the restore is refused ("This backup belongs to another database user.") and nothing changes. finpanel's database user must also be allowed to create databases: the one `docker-compose.yml` creates is.
+finpanel restores as its own database user, `finpanel_app`, which `db-init` sets up (see [Install](install.md#where-your-data-lives)): it may create databases and users, as a restore needs, without being the database's administrator. Whatever database user a backup was made with, its tables then belong to `finpanel_app`, so a backup from an older finpanel, made while the administrator (`POSTGRES_USER`) owned everything, restores too. If the restore is refused with "This backup belongs to another database user.", set `POSTGRES_USER` in `.env` to the old machine's (`finpanel` unless you changed it), run `docker compose up -d`, and restore again.
+
+While a restore puts the restored database in place, finpanel ends its own connections to the current one. It can't end the administrator's: if you have a database prompt open (`docker compose exec db psql …`), close it first, or the restore stops with nothing changed.
 
 ### If you changed who may log in to the database
 
 So that a tampered backup can't reach beyond it, finpanel loads the backup as a temporary database user that it creates for that one restore and deletes afterwards. That user logs in to the database with a password, over the network Docker sets up between finpanel's containers. The database as `docker-compose.yml` sets it up lets any database user log in that way.
 
-If you changed the database's login rules (its `pg_hba.conf` file) so that only finpanel's own database user may log in, the temporary user is turned away. Every restore from the browser then stops with "finpanel couldn't read this backup in, so nothing changed", and your data stays as it was. Restore from [the command line](#restore) instead, or let any database user log in with a password from finpanel's own network again.
+If you changed the database's login rules (its `pg_hba.conf` file) so that only finpanel's own database user (`finpanel_app`) may log in, the temporary user is turned away. Every restore from the browser then stops with "finpanel couldn't read this backup in, so nothing changed", and your data stays as it was. Restore from [the command line](#restore) instead, or let any database user log in with a password from finpanel's own network again.
 
 ### If finpanel stopped in the middle of a restore
 
@@ -138,7 +144,7 @@ Then run `docker compose restart api worker`. Old copies left behind are deleted
 
 ## On Linux
 
-On Linux (including a folder inside WSL), the worker writes as its own user. Create the folder yourself before the first `docker compose up`, give the worker your group, and your group read, write and search on it, then start:
+On Linux (including a folder inside WSL), the worker writes as its own user. The `backups` folder comes with the download, owned by you (`mkdir -p` below creates it only if it's missing). Before the first `docker compose up`, give the worker your group, and your group read, write and search on the folder, then start:
 
 ```bash
 mkdir -p backups
@@ -158,21 +164,51 @@ Its files are then yours to read (mode 640, your group). Docker Desktop on macOS
 finpanel encrypts every secret it stores (the bank private key, provider API keys, Google Drive's client secret and connection, and two-factor secrets) with an **encryption key**, also called the master key. Recovery codes aren't encrypted: finpanel keeps only a one-way hash of each, which can't be turned back into the code.
 
 - On first start, finpanel generates one and keeps it in `/data/master.key` on the `key-data` volume, separate from the database volume, so a copy of the database alone reveals nothing.
-- The setup wizard shows the key once and asks you to save it, for example in a password manager. It is shown only during setup, and for at most 24 hours after the login was created. Every display is recorded in the audit log.
+- The setup wizard shows the key once and asks you to save it, for example in a password manager. It is shown only during setup, and for at most 24 hours after the first login was created. Adding or removing people does not show it again. Every display is recorded in the audit log.
 - While you still have the computer finpanel runs on, `docker compose exec api cat /data/master.key`, run in the `finpanel` folder, prints a generated key.
 - A restore from the browser that makes a safety copy (from Admin, or from the first screen after you start over) and brings another key keeps the generated key it replaces as `/data/master.key.before-restore-<timestamp>`, the key to that safety copy (see [Restore from the browser](#restore-from-the-browser)). A new install has no safety copy, so it keeps no key. finpanel never uses a kept key as its key, and never deletes it.
 - To manage the key yourself instead, set `FINPANEL_MASTER_KEY` (32 random bytes as base64: `openssl rand -base64 32`) or `FINPANEL_MASTER_KEY_FILE` in `.env` before the first start. It then takes precedence and is never displayed.
 
 A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password derived from that key, plus the `.hmac` sidecar that restore verifies before any SQL reaches the database. The command-line backup and restore (`docker compose run … backup` and `restore`) use `FINPANEL_MASTER_KEY` from `.env` when it is set, else the generated key on the `key-data` volume. They don't read `FINPANEL_MASTER_KEY_FILE`: if you use that, also set the same key as `FINPANEL_MASTER_KEY`. A restore from the browser uses the key you paste.
 
+### Changing the key
+
+If you think someone saw your key, change it. finpanel then makes a new inner key, encrypts every stored secret again with it, and deletes what the old key could open, in one step: if anything fails before that step, nothing changes. In the `finpanel` folder, stop finpanel first:
+
+```bash
+docker compose stop api worker
+```
+
+- **finpanel generated your key** (you never set `FINPANEL_MASTER_KEY`): run
+
+  ```bash
+  docker compose run --rm api python -m finpanel.rotate_key
+  ```
+
+  It makes a new key in `/data/master.key` and keeps the old one beside it as `/data/master.key.before-rotate-<date>`. Start finpanel again with `docker compose up -d`, then save the new key where you keep the old one: `docker compose exec api cat /data/master.key` prints it.
+- **You set the key yourself**: run the same command, and type the new key twice when it asks (32 random bytes as base64). To make one, `docker compose run --rm -T api python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"` prints a new key; copy it into your password manager first. To pass it from a file instead, write the file so only you can read it, for example `(umask 077; docker compose run --rm -T api python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())" > new.key)`, then run `docker compose run --rm -T api python -m finpanel.rotate_key < new.key`. Put the new key in `.env` as `FINPANEL_MASTER_KEY` (or in the file `FINPANEL_MASTER_KEY_FILE` names), save a copy, delete `new.key`, then run `docker compose up -d`.
+
+With `make` installed, `make rotate-master-key` (or `make rotate-master-key < new.key`) stops finpanel and runs the same command.
+
+Once the change is done, finpanel can't read its stored secrets with the old key, so start it with the new one. The key never goes on a command line, so it doesn't show in your shell history or the computer's list of running processes. If the command stops after the database was told to save the change (a lost connection, Ctrl-C at the very end), it says so and keeps both keys: delete neither. A generated key sorts itself out at the next `docker compose up -d`, which keeps whichever key opens your data. A key you set: start with the new one, and if finpanel says the key doesn't match, with the old one.
+
+**Backups made before the change still need the old key.** Keep the old key as long as you keep those backups. Backups made after the change use the new key. To restore an older one:
+
+- **From the browser**, paste the old key ([The encryption key](#the-encryption-key)). If finpanel generated its key, it takes on the old key with the restore.
+- **On the command line**, the restore uses the key finpanel has now, so first set the old key as `FINPANEL_MASTER_KEY` in `.env`. Keep it set afterwards: finpanel then starts with the old key. To go back to a generated key instead, put the old key back in `/data/master.key` (the copy kept as `master.key.before-rotate-<date>` holds it: `docker compose run --rm api cp /data/master.key.before-rotate-<date> /data/master.key`), then remove `FINPANEL_MASTER_KEY` from `.env` before you start finpanel again.
+
+Either way, the restored finpanel uses the old key again, so change it once more afterwards.
+
 **Losing the key** keeps your transactions, categories and settings, but every stored secret (two-factor secrets, the bank private key, provider API keys, the Google Drive connection) becomes permanently unreadable, and existing backups can no longer be decrypted. Two-factor sign-in stops working too, recovery codes included: finpanel reads the two-factor secret before it checks a recovery code. To get back in, [start over with a new login](reset-login.md). Keep the key backed up somewhere other than the database backups themselves.
 
 ## Restore on a new machine
 
-1. [Install finpanel](install.md) on the new machine, with the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it), and start it.
+1. [Install finpanel](install.md) on the new machine and start it. Keeping the old machine's `POSTGRES_USER` in `.env` (`finpanel` unless you changed it) is safest for a backup from an older finpanel.
 2. Open finpanel. On its first screen, choose **Restore from a backup**, then give it the backup's two files, your saved key and the setup token from `docker compose logs api`.
 3. Sign in as before.
 
 The restored finpanel is already connected to the same Google Drive folder as the old one. If the old machine still runs finpanel, stop it there (`docker compose down` in its `finpanel` folder): two finpanels sending to one folder delete each other's backups. The sign-in page after the restore says so, and so does Admin → Backups until you dismiss it. Don't choose **Disconnect** on the old one: both use the same access, so Disconnect ends it for the new one too (then choose **Reconnect** on the new one).
 
 On the command line instead: before the first start, set your saved key as `FINPANEL_MASTER_KEY` in `.env`, copy the backup and its `.hmac` into the new `backups` folder, run `docker compose up -d`, then follow [Restore](#restore) with `--replace`.
+
+Next: keep copies off this computer by [sending each backup to Google Drive](google-drive.md).

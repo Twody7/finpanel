@@ -28,12 +28,15 @@ export function StartPanel({
       body={t("investments.empty.body")}
       action={
         <div className="flex flex-col items-center gap-2">
-          <TradeButton onClick={onTrade} />
-          {onImport && <ImportButton onClick={onImport} />}
+          <TradeButton onClick={onTrade} tour="investments.trade" />
+          {onImport && (
+            <ImportButton onClick={onImport} tour="investments.import" />
+          )}
           <AppLink
             to="/admin/integrations"
             search={{ kraken: "connect" }}
             className={buttonClass("secondary")}
+            data-tour="investments.kraken"
           >
             <KeyRound aria-hidden="true" className="h-4 w-4" />
             {t("accounts.kraken.dialog.title")}

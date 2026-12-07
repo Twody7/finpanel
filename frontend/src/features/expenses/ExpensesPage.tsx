@@ -8,6 +8,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
@@ -20,6 +21,7 @@ import { MONTH_SWITCHER_BOX, MonthSwitcher } from "./MonthSwitcher";
 import { RulesTab } from "./rules/RulesTab";
 import { OverviewTab } from "./overview/OverviewTab";
 import { currentMonth, maxMonth } from "./month";
+import "./tour";
 import { TransactionsTab } from "./transactions/TransactionsTab";
 import {
   EXPENSES_TABS,
@@ -86,26 +88,30 @@ export function ExpensesPage() {
       <PageHeader
         title={t("expenses.title")}
         actions={
-          !usesMonth ? (
-            // Holds the header's height, so leaving rule mode moves nothing.
-            <div
-              aria-hidden="true"
-              data-testid="month-slot-empty"
-              className={MONTH_SWITCHER_BOX}
-            />
-          ) : month ? (
-            <MonthSwitcher
-              month={month}
-              max={max}
-              onChange={(m) => go({ month: m })}
-            />
-          ) : (
-            // Holds the switcher's place while the landing month loads, so nothing shifts.
-            <div
-              data-testid="month-placeholder"
-              className={MONTH_SWITCHER_BOX}
-            />
-          )
+          <>
+            {!usesMonth ? (
+              // Holds the header's height, so leaving rule mode moves nothing.
+              <div
+                aria-hidden="true"
+                data-testid="month-slot-empty"
+                className={MONTH_SWITCHER_BOX}
+              />
+            ) : month ? (
+              <MonthSwitcher
+                month={month}
+                max={max}
+                onChange={(m) => go({ month: m })}
+                tour="expenses.month"
+              />
+            ) : (
+              // Holds the switcher's place while the landing month loads, so nothing shifts.
+              <div
+                data-testid="month-placeholder"
+                className={MONTH_SWITCHER_BOX}
+              />
+            )}
+            <ShowMeAround />
+          </>
         }
       />
       {/* Tabs and their panel stay together: the page's blocks are gap-6 apart, these are
@@ -115,6 +121,7 @@ export function ExpensesPage() {
           tabs={EXPENSES_TABS.map((key) => ({
             key,
             label: t(`expenses.tabs.${key}`),
+            tour: `expenses.${key}`,
             icon: (() => {
               const Icon = TAB_ICONS[key];
               return (

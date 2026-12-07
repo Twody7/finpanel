@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from finpanel.core.decimals import exact
 from finpanel.modules.jobs.schemas import JobRunOut
 
 
@@ -14,7 +15,6 @@ class BankOut(BaseModel):
     name: str
     country: str
     bic: str | None
-    logo: str | None
     psu_types: list[str]
     beta: bool
     max_consent_days: int
@@ -93,13 +93,21 @@ WALLET_HOLDS_NO_MONEY = (
 NEEDS_MONEY = "Choose a currency and enter the opening balance"
 
 
+# A balance typed by hand, as Numeric(18, 4) stores it: under 1e14 either way, four places.
+ManualAmount = Annotated[
+    Decimal,
+    Field(max_digits=18, decimal_places=4, allow_inf_nan=False),
+    exact(4),
+]
+
+
 class ManualAccountIn(BaseModel):
     display_name: AccountName
     manual_kind: Literal["broker_cash", "exchange_cash", "crypto_wallet", "cash", "other"]
     # Both for every type but a crypto wallet, which holds coins, never money: it takes
     # neither, and is stored in the household's base currency.
     currency: str | None = Field(default=None, min_length=3, max_length=3)
-    amount: Decimal | None = None
+    amount: ManualAmount | None = None
 
     @model_validator(mode="after")
     def _money_of_the_kind(self) -> ManualAccountIn:
@@ -122,7 +130,7 @@ class AccountPatch(BaseModel):
 
 
 class BalanceIn(BaseModel):
-    amount: Decimal
+    amount: ManualAmount
 
 
 class DeletionItemOut(BaseModel):

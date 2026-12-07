@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import NotFound
@@ -47,6 +48,30 @@ async def enqueue(
     session.add(run)
     await session.flush()
     return run
+
+
+async def enqueue_once(
+    session: AsyncSession, job_name: str, registry: JobRegistry = job_registry
+) -> JobRun:
+    """Run now: the job's whole run (`{}` payload) already queued or running, else a new one.
+    A run for one target (`{"account_id": ...}`) is not the whole job and never answers it.
+    A transaction-scoped advisory lock on the job's name makes two clicks at once queue one."""
+    _ensure_registered(job_name, registry)
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext("jobs.run_now:" + job_name)))
+    )
+    q = (
+        select(JobRun)
+        .where(
+            JobRun.job_name == job_name,
+            JobRun.status.in_(("queued", "running")),
+            JobRun.payload == cast({}, JSONB),
+        )
+        .order_by((JobRun.status == "running").desc(), JobRun.created_at, JobRun.id)
+        .limit(1)
+    )
+    existing = (await session.execute(q)).scalar_one_or_none()
+    return existing if existing is not None else await enqueue(session, job_name, None, registry)
 
 
 async def active_runs_by(

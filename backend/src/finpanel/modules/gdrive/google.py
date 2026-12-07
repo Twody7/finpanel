@@ -12,15 +12,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import urlsplit
 
 import httpx
 
+from finpanel.core.http import request
 from finpanel.modules.gdrive.provider import (
     Denied,
     DeviceCode,
@@ -56,7 +59,6 @@ class _QuietGoogleRequests(logging.Filter):
 # addFilter ignores a filter it already holds, so re-importing this module adds nothing.
 _QUIET = _QuietGoogleRequests()
 logging.getLogger("httpx").addFilter(_QUIET)
-logging.getLogger("httpcore").addFilter(_QUIET)
 
 OAUTH_BASE = "https://oauth2.googleapis.com"
 DRIVE_BASE = "https://www.googleapis.com/drive/v3"
@@ -68,6 +70,13 @@ DEFAULT_VERIFICATION_URL = "https://www.google.com/device"
 # Resumable uploads take chunks in multiples of 256 KiB, the last one excepted.
 CHUNK = 8 * 256 * 1024
 _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+# One call in all, and its decoded answer (httpx's timeout is per read, and it inflates gzip
+# whole). A chunk's PUT carries 2 MB up, so it gets longer.
+_DEADLINE_S = 60.0
+_CHUNK_DEADLINE_S = 600.0
+_MAX_BODY_BYTES = 5_000_000
+# 1,000 files a page: retention never needs more than this many pages.
+_MAX_LIST_PAGES = 50
 # Failed tries in a row (a dropped connection, a 5xx) before an upload gives up for this run.
 _RESUME_TRIES = 3
 # A request Google timed out (408) or a 5xx: worth another try.
@@ -154,12 +163,28 @@ def _created(value: Any) -> datetime | None:
         return None
 
 
+def _whole(value: Any, low: int, high: int) -> int:
+    """A whole number from low to high, from a JSON number or a numeric string; ValueError for
+    anything else (JSON's 1e400 is a float infinity, a 400-digit integer no clock reaches)."""
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
+        value = int(value)
+    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError("not a whole number in range")
+    return value
+
+
 def _file(body: dict[str, Any]) -> DriveFile:
     size = body.get("size")
+    try:
+        size = _whole(size, 0, 10**15)
+    except ValueError:
+        size = None
     return DriveFile(
         id=str(body.get("id") or ""),
         name=str(body.get("name") or ""),
-        size=int(size) if isinstance(size, str) and size.isdigit() else None,
+        size=size,
         created=_created(body.get("createdTime")),
     )
 
@@ -183,6 +208,23 @@ def _content_range(offset: int, length: int, size: int) -> str:
 def _next_offset(response: httpx.Response) -> int:
     match = _RANGE.fullmatch(response.headers.get("Range", ""))
     return int(match.group(1)) + 1 if match else 0
+
+
+def _verification_page(value: object) -> str:
+    """The page the person opens to approve: Google's own https site, else its usual page."""
+    url = str(value) if value else ""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return DEFAULT_VERIFICATION_URL
+    ok = (
+        parts.scheme == "https"
+        and parts.hostname in ("www.google.com", "google.com")
+        and port in (None, 443)
+        and not parts.username
+    )
+    return url if ok else DEFAULT_VERIFICATION_URL
 
 
 class GoogleDriveProvider:
@@ -224,7 +266,14 @@ class GoogleDriveProvider:
 
     async def _token_call(self, path: str, data: dict[str, str]) -> tuple[int, dict[str, Any]]:
         try:
-            response = await self._client.post(f"{self._oauth}{path}", data=data)
+            response = await request(
+                self._client,
+                "POST",
+                f"{self._oauth}{path}",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_S,
+                data=data,
+            )
         except httpx.HTTPError as exc:
             raise DriveUnreachable("Could not reach Google") from exc
         return response.status_code, _json(response)
@@ -243,7 +292,10 @@ class GoogleDriveProvider:
         return DriveRefused(f"Google answered {status}{suffix}")
 
     def _remember(self, access: str, expires_in: Any) -> None:
-        seconds = expires_in if isinstance(expires_in, int) else 3600
+        try:
+            seconds = _whole(expires_in, 0, 86400) if isinstance(expires_in, int) else 3600
+        except ValueError:
+            seconds = 3600
         self._access = access
         self._access_until = time.monotonic() + max(seconds - _TOKEN_MARGIN_S, 0)
 
@@ -256,14 +308,12 @@ class GoogleDriveProvider:
         try:
             return DeviceCode(
                 user_code=str(body["user_code"]),
-                verification_url=str(
-                    body.get("verification_url")
-                    or body.get("verification_uri")
-                    or DEFAULT_VERIFICATION_URL
+                verification_url=_verification_page(
+                    body.get("verification_url") or body.get("verification_uri")
                 ),
                 device_code=str(body["device_code"]),
-                interval=int(body.get("interval", 5)),
-                expires_in=int(body["expires_in"]),
+                interval=_whole(body.get("interval", 5), 1, 300),
+                expires_in=_whole(body["expires_in"], 1, 86400),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise DriveUnreachable("Google sent an unreadable device code") from exc
@@ -321,7 +371,14 @@ class GoogleDriveProvider:
         if not self._refresh:
             return
         with contextlib.suppress(httpx.HTTPError):
-            await self._client.post(f"{self._oauth}/revoke", data={"token": self._refresh})
+            await request(
+                self._client,
+                "POST",
+                f"{self._oauth}/revoke",
+                max_bytes=_MAX_BODY_BYTES,
+                deadline=_DEADLINE_S,
+                data={"token": self._refresh},
+            )
 
     # --- Drive -------------------------------------------------------------------------
 
@@ -341,9 +398,12 @@ class GoogleDriveProvider:
         while True:
             token = await self._access_token()
             try:
-                response = await self._client.request(
+                response = await request(
+                    self._client,
                     method,
                     url,
+                    max_bytes=_MAX_BODY_BYTES,
+                    deadline=_DEADLINE_S,
                     params=params,
                     json=json,
                     headers={**(headers or {}), "Authorization": f"Bearer {token}"},
@@ -434,7 +494,25 @@ class GoogleDriveProvider:
         session = r.headers.get("Location")
         if not session:
             raise DriveUnreachable("Google Drive did not open an upload")
+        # The backup's chunks go wherever this names: only an https URL on the upload host.
+        if not self._on_upload_host(session):
+            raise DriveUnreachable("Google Drive named an upload address finpanel won't use")
         return str(session)
+
+    def _on_upload_host(self, url: str) -> bool:
+        try:
+            parts, expected = urlsplit(url), urlsplit(self._upload)
+            port = parts.port
+        except ValueError:
+            return False
+        return (
+            parts.scheme == "https"
+            and parts.hostname is not None
+            and parts.hostname == expected.hostname
+            and port in (None, 443)
+            and not parts.username
+            and not parts.password
+        )
 
     async def upload(self, folder_id: str, name: str, path: Path) -> DriveFile:
         size = (await asyncio.to_thread(path.stat)).st_size
@@ -447,15 +525,25 @@ class GoogleDriveProvider:
                 try:
                     if failures:
                         # After a failed try, ask Google how much it kept.
-                        answer = await self._client.put(
-                            session, content=b"", headers={"Content-Range": f"bytes */{size}"}
+                        answer = await request(
+                            self._client,
+                            "PUT",
+                            session,
+                            max_bytes=_MAX_BODY_BYTES,
+                            deadline=_DEADLINE_S,
+                            content=b"",
+                            headers={"Content-Range": f"bytes */{size}"},
                         )
                     else:
                         chunk = await asyncio.to_thread(_read_chunk, f, offset)
                         if size and not chunk:
                             raise DriveUnreachable("The backup file changed during the upload")
-                        answer = await self._client.put(
+                        answer = await request(
+                            self._client,
+                            "PUT",
                             session,
+                            max_bytes=_MAX_BODY_BYTES,
+                            deadline=_CHUNK_DEADLINE_S,
                             content=chunk,
                             headers={"Content-Range": _content_range(offset, len(chunk), size)},
                         )
@@ -497,7 +585,7 @@ class GoogleDriveProvider:
         query = f"'{_checked_id(folder_id)}' in parents and trashed = false"
         files: list[DriveFile] = []
         page: str | None = None
-        while True:
+        for _ in range(_MAX_LIST_PAGES):
             params = {
                 "q": query,
                 "fields": "nextPageToken,files(id,name,size,createdTime)",
@@ -517,6 +605,7 @@ class GoogleDriveProvider:
             if not isinstance(token, str) or not token:
                 return files
             page = token
+        raise DriveUnreachable("Google Drive kept listing more pages")
 
     async def delete(self, file_id: str) -> None:
         r = await self._api("DELETE", f"{self._drive}/files/{_checked_id(file_id)}")

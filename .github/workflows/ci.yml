@@ -2,7 +2,9 @@ name: ci
 on:
   pull_request:
   push: { branches: [main] }
-permissions: { contents: read, pull-requests: write, security-events: write }
+# Read-only by default: every job runs dependency code (uv sync, pnpm install, the suites).
+# Only gitleaks, which runs no dependency, may comment on a pull request.
+permissions: { contents: read }
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -74,23 +76,31 @@ jobs:
       # project; on Linux this also checks the files land owned by the runner's user.
       - run: ./scripts/tests/backup-roundtrip.sh
 
-  security:
+  gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions: { contents: read, pull-requests: write }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { fetch-depth: 0 }
       - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
       - run: cd backend && uv sync --frozen --extra dev
       # pip-audit isn't a project dependency, so it runs via `uvx` in its own throwaway tool
       # environment rather than `uv run`; that environment can't see backend/uv.lock directly
       # (pip-audit's project-path/--locked mode doesn't understand the uv.lock format), so
       # export the locked dependencies to a plain requirements file first and audit that.
+      # --all-extras: the dev extra's packages run on CI runners and developers' machines too.
       - run: |
           cd backend
-          uv export --frozen --no-hashes --no-emit-project -o /tmp/requirements-audit.txt
+          uv export --frozen --all-extras --no-hashes --no-emit-project -o /tmp/requirements-audit.txt
           uvx pip-audit -r /tmp/requirements-audit.txt
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with: { version: 9 }

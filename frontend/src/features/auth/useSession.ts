@@ -8,6 +8,7 @@ import {
 import { closeGuideOnSignOut } from "@/app/guideSignOut";
 import { api, setCsrfToken, unwrap } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
+import type { ToursState } from "@/app/tours/types";
 
 export type SessionInfo = {
   user: {
@@ -17,6 +18,8 @@ export type SessionInfo = {
     setup_completed: boolean;
     /** Signed in with a temporary password, still to be replaced. */
     must_change_password?: boolean;
+    /** Guided tours: which were seen, and whether they are off. Absent on an older api. */
+    tours?: ToursState;
   };
   csrf_token: string;
 };
@@ -60,11 +63,14 @@ export function useSession() {
   });
 }
 
-/** A 403 sign-in-unfinished or a 401 sign-in-expired: the session decides what shows next. */
+/** A 403 sign-in-unfinished, a 401 sign-in-expired, or a 401 session-ended (the server
+ *  signed this browser out, after too many wrong passwords asked again): the session decides
+ *  what shows next. */
 export const endsSignIn = (e: unknown): boolean =>
   isApiError(e) &&
   ((e.status === 403 && e.type === "sign-in-unfinished") ||
-    (e.status === 401 && e.type === "sign-in-expired"));
+    (e.status === 401 &&
+      (e.type === "sign-in-expired" || e.type === "session-ended")));
 
 /**
  * Reads the session again whenever any other call says sign-in isn't finished (someone reset

@@ -179,7 +179,7 @@ export function ConnectDialog({ open, onClose }: Props) {
                     // Inside a scrolling box an offset ring would be clipped; draw it inset.
                     className="flex min-h-12 items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px]"
                   >
-                    <BankMark name={bank.name} logo={bank.logo} />
+                    <BankMark name={bank.name} />
                     <span className="min-w-0 flex-1 font-medium">
                       {bank.name}
                     </span>
@@ -204,7 +204,7 @@ export function ConnectDialog({ open, onClose }: Props) {
         {selectedBank && (
           <>
             <div className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
-              <BankMark name={selectedBank.name} logo={selectedBank.logo} />
+              <BankMark name={selectedBank.name} />
               <span className="min-w-0 flex-1 text-sm font-medium">
                 {selectedBank.name}
               </span>
@@ -272,22 +272,11 @@ export function ConnectDialog({ open, onClose }: Props) {
 }
 
 /**
- * The bank's own logo, untouched (a third-party mark is never recoloured or cropped into a
- * tint), or its initial when it has none or the image fails. Decorative either way: the name
- * is right beside it as real text.
+ * The bank's initial. Never its logo: that is a third party's image the browser would fetch
+ * from Enable Banking's CDN (and the CSP refuses it). Decorative: the name is right beside it
+ * as real text.
  */
-function BankMark({ name, logo }: { name: string; logo: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (logo && !failed) {
-    return (
-      <img
-        src={logo}
-        alt=""
-        className="h-8 w-8 shrink-0 rounded border border-border bg-surface object-contain p-0.5"
-        onError={() => setFailed(true)}
-      />
-    );
-  }
+function BankMark({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import secrets
 import uuid
 from collections.abc import Callable
 from typing import Literal
@@ -32,6 +31,7 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core import bootstrap_token
 from finpanel.core.audit import record as audit
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf
@@ -118,6 +118,7 @@ async def _restore(
     before_swap: restore.Check | None,
     via: Literal["admin", "setup"],
     actor: uuid.UUID | None,
+    actor_name: str | None,
     ip: str | None,
 ) -> restore.Outcome:
     """The restore and what follows it, request or not. The slot comes back on every outcome
@@ -136,6 +137,7 @@ async def _restore(
                 safety=safety_step,
                 via=via,
                 before_swap=before_swap,
+                by=restore.Actor(actor, actor_name, ip),
             )
             restarts = outcome.state == "restarting"
         except restore.RestoreRefused as exc:
@@ -176,6 +178,7 @@ async def _run(
     before_swap: restore.Check | None,
     via: Literal["admin", "setup"],
     actor: uuid.UUID | None,
+    actor_name: str | None = None,
 ) -> RestoreOut:
     app = request.app
     ip = client_ip(request)
@@ -203,6 +206,7 @@ async def _run(
             before_swap=before_swap,
             via=via,
             actor=actor,
+            actor_name=actor_name,
             ip=ip,
         )
     )
@@ -251,6 +255,7 @@ async def admin_restore(
         )
         await db.commit()
         raise BadRequest(WRONG_PASSWORD, extra={"reason": "password"})
+    actor_name = await auth_service.username_of(db, actor)
     await audit(
         db,
         "backup.restore_started",
@@ -274,6 +279,7 @@ async def admin_restore(
         before_swap=None,
         via="admin",
         actor=actor,
+        actor_name=actor_name,
     )
 
 
@@ -293,8 +299,8 @@ async def setup_restore(
     login exists, and 5 tries an hour per address (main.py). The token travels in a header, so
     guard.py checks it before the body is read; it is checked again here, and the "no login
     yet" once more right before the swap."""
-    expected: str = request.app.state.bootstrap_token
-    if not secrets.compare_digest(setup_token.strip().encode(), expected.encode()):
+    state = request.app.state
+    if not bootstrap_token.accepts(state.settings, state.bootstrap_token, setup_token):
         raise Forbidden("Setup token required")
     if await household_service.has_users(db):
         raise Conflict(SETUP_DONE, extra={"reason": "setup_done"})

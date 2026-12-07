@@ -24,7 +24,6 @@ MOCK_BANK = ProviderBank(
     name="Mock ASPSP",
     country="PT",
     bic="MOCKPTP1",
-    logo=None,
     psu_types=("personal",),
     beta=False,
     max_consent_days=180,

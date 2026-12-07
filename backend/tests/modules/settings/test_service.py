@@ -12,6 +12,7 @@ from finpanel.modules.settings.service import (
     data_key_unwraps,
     rotate_master_key,
 )
+from finpanel.rotate_key import SECRET_COLUMNS
 
 MASTER = b"\x01" * 32
 
@@ -71,7 +72,7 @@ async def test_rotate_master_key_keeps_secrets_readable(
     old = SettingsService(db, DataKeyProvider(MASTER), registry)
     await old.set("demo.api_key", "sk-1", actor_user_id=None)
     new_master = b"\x02" * 32
-    await rotate_master_key(db, MASTER, new_master)
+    await rotate_master_key(db, MASTER, new_master, SECRET_COLUMNS)
     new = SettingsService(db, DataKeyProvider(new_master), registry)
     assert await new.get("demo.api_key") == "sk-1"
 

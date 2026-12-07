@@ -3,7 +3,7 @@ services:
     ports: ["127.0.0.1:5432:5432"]
   api:
     build: { context: ./backend }
-    command: ["sh", "-c", "python -m finpanel.modules.backup.startup && python -c 'from finpanel.core.config import get_settings; from finpanel.core.migrations import run_migrations; run_migrations(get_settings().database_url.get_secret_value())' && uvicorn finpanel.main:create_app --factory --host 0.0.0.0 --port 8000 --reload"]
+    command: ["sh", "-c", "python -m finpanel.modules.backup.startup && python -c 'from finpanel.core.config import get_settings; from finpanel.core.migrations import run_migrations; run_migrations(get_settings().database_url.get_secret_value())' && uvicorn finpanel.main:create_app --factory --host 0.0.0.0 --port 8000 --no-proxy-headers --reload"]
     environment:
       FINPANEL_ENV: development
       FINPANEL_PUBLIC_URL: http://localhost:5173

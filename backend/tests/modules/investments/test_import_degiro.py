@@ -310,3 +310,14 @@ def test_degiro_refuses_a_file_with_too_many_rows() -> None:
     many = T_HEAD_EN + "x\n" * (statement.MAX_ROWS + 1)
     with pytest.raises(StatementError, match="20,000"):
         degiro.parse(PORTFOLIO_EN.encode(), many.encode())
+
+
+@pytest.mark.parametrize("tiny", ["1e-30", "1e-999999999"])
+def test_degiro_refuses_a_quantity_too_small_to_be_one(tiny: str) -> None:
+    """`1e-999999999` passed the magnitude check, then plain() wrote out a billion zeros."""
+    broken = TRANSACTIONS_PT.replace('"10"', f'"{tiny}"', 1)
+    with pytest.raises(StatementError, match="quantity"):
+        degiro.parse(PORTFOLIO_PT.encode(), broken.encode())
+    broken = TRANSACTIONS_PT.replace('"120,00"', f'"{tiny}"', 1)
+    with pytest.raises(StatementError, match="price"):
+        degiro.parse(PORTFOLIO_PT.encode(), broken.encode())

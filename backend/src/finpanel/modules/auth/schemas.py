@@ -18,12 +18,37 @@ class LoginResponse(BaseModel):
     status: Literal["ok", "totp_required"]
 
 
+TourId = Literal[
+    "welcome",
+    "dashboard",
+    "expenses",
+    "plan",
+    "investments",
+    "networth",
+    "utilities",
+    "children",
+    "trackers",
+    "admin",
+    "accounts",
+]
+
+
+class ToursOut(BaseModel):
+    seen: list[TourId]
+    off: bool
+
+
+class ToursOffIn(BaseModel):
+    off: bool
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     totp_enabled: bool
     must_change_password: bool
     setup_completed: bool
+    tours: ToursOut
 
 
 class SessionInfo(BaseModel):

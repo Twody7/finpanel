@@ -127,6 +127,8 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 <a id="step-7"></a>
 ## Step 7 of 8: Paste the ID and secret into finpanel
 
+In finpanel, open Admin → Integrations: the Google Drive card is there.
+
 **Do this**
 
 1. Copy the **"Client ID"** from Google and paste it into Client ID on the Google Drive card.

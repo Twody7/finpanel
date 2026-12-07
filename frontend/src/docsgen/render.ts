@@ -38,6 +38,7 @@ import {
   DRIVE_TROUBLESHOOT,
   driveAltKey,
   type DriveShot,
+  type DriveStepId,
 } from "../features/gdrive/guide/steps";
 
 type Vars = Record<string, string | number>;
@@ -119,7 +120,16 @@ const DOC = {
       "You've chosen real banks, and your finpanel's address starts with https://.",
     sandbox: "You've chosen test banks.",
   } satisfies Record<Env, string>,
+  // The app shows the guide docked beside the Enable Banking card; read on GitHub, the
+  // sentences that click finpanel's button or fill its box say where that card is.
+  inCard: "In finpanel (Admin → Integrations → Enable Banking), ",
+  // Where the walk through finpanel goes on once a bank is connected.
+  next: "Next: [Your first month](install.md#your-first-month): give your accounts their roles and start categorising.",
 };
+
+/** A sentence of the app's continued after one of the docs' own openings. */
+const lowerFirst = (text: string) =>
+  text.charAt(0).toLowerCase() + text.slice(1);
 
 /** The guide's copy for one environment, with Enable Banking's labels filled in (`useEbCopy`). */
 function ebCopy(env: Env) {
@@ -249,14 +259,23 @@ function stepBlock(id: StepId, env: Env, steps: Record<string, string>): Block {
       };
     case "certificate":
       return {
-        doItems: [s("do0"), s("do1"), s("do2"), s("do3")],
+        doItems: [
+          DOC.inCard + lowerFirst(s("do0")),
+          s("do1"),
+          s("do2"),
+          s("do3"),
+        ],
         copy: [DOC.certificate],
         extra: [s("note")],
         shots,
         done: s("done"),
       };
     case "appId":
-      return { doItems: [s("do1"), s("do2")], shots, done: s("done") };
+      return {
+        doItems: [s("do1"), DOC.inCard + lowerFirst(s("do2"))],
+        shots,
+        done: s("done"),
+      };
     case "link":
       return {
         intro: [s("why")],
@@ -373,6 +392,7 @@ function renderGuide(has: (f: string) => boolean): string {
     t("finished.body"),
     quoted(t("finished.addressChange")),
     DOC.redirect,
+    DOC.next,
     `*${t("screensAsOf", { month })}*`,
   ];
   return `${parts.join("\n\n")}\n`;
@@ -390,6 +410,15 @@ const DRIVE_SHOTS_FROM_DOCS = "../../frontend/public/guide/google-drive/";
 /** The one sentence only the doc needs: the app shows the guide where this stands. */
 const DRIVE_IN_APP =
   "finpanel shows this same guide under Admin → Integrations, beside the Google Drive card.";
+
+/**
+ * Where finpanel's own steps happen: the panel sits beside the Google Drive card, so the app
+ * needs no such line; read on GitHub, "the Google Drive card" needs a place.
+ */
+const DRIVE_WHERE: Partial<Record<DriveStepId, string>> = {
+  paste:
+    "In finpanel, open Admin → Integrations: the Google Drive card is there.",
+};
 
 /** The guide's copy with Google's labels filled in (`useDriveCopy`), as Markdown text. */
 function driveCopy() {
@@ -436,6 +465,8 @@ function renderDriveGuide(has: (file: string) => boolean): string {
       ];
       if (step.url) out.push(`[${s("open")}](${step.url})`);
       if (step.why) out.push(quoted(s("why")));
+      const where = DRIVE_WHERE[step.id];
+      if (where) out.push(where);
       out.push(
         `**${g("doThis")}**`,
         Array.from(

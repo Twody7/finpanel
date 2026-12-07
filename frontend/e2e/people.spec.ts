@@ -66,6 +66,11 @@ test("a person added in the Household card finishes their own sign-in, and Remov
   await p2.getByRole("checkbox", { name: /saved these codes/i }).check();
   await p2.getByRole("button", { name: "Open finpanel" }).click();
   await expect(p2).toHaveURL(/\/$/);
+  // A person added after the tours shipped has them on: the welcome opens on their first visit.
+  const welcome = p2.getByRole("dialog", { name: "Welcome tour" });
+  await expect(welcome).toBeVisible();
+  await welcome.getByRole("button", { name: "Not now" }).click();
+  await expect(welcome).toBeHidden();
   await expect(p2.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   // Back on the first browser: sam has signed in; Remove asks for your password again.

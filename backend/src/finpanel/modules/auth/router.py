@@ -22,7 +22,7 @@ from finpanel.core.deps import (
 )
 from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
-from finpanel.modules.auth import service
+from finpanel.modules.auth import service, tours
 from finpanel.modules.auth.errors import (
     AccountLockedError,
     SignInExpiredError,
@@ -40,6 +40,9 @@ from finpanel.modules.auth.schemas import (
     SessionInfo,
     SessionOut,
     TotpCode,
+    TourId,
+    ToursOffIn,
+    ToursOut,
     UserOut,
 )
 from finpanel.modules.household import service as household_service
@@ -94,9 +97,32 @@ async def session_info(
             totp_enabled=user.totp_enabled,
             must_change_password=user.must_change_password,
             setup_completed=bool(household and household.setup_completed),
+            tours=tours.tours_of(user),
         ),
         csrf_token=sess.csrf_token,
     )
+
+
+@router.put("/tours/{tour_id}", response_model=ToursOut, dependencies=[Depends(require_csrf)])
+async def mark_tour_seen(
+    tour_id: TourId,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ToursOut:
+    out = await tours.mark_seen(db, user.id, tour_id)
+    await db.commit()
+    return out
+
+
+@router.put("/tours", response_model=ToursOut, dependencies=[Depends(require_csrf)])
+async def set_tours_off(
+    body: ToursOffIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ToursOut:
+    out = await tours.set_off(db, user.id, body.off)
+    await db.commit()
+    return out
 
 
 @router.post(
@@ -192,12 +218,16 @@ async def totp_login(
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])
 async def totp_enroll(
+    request: Request,
     body: EnrolRequest | None = None,
     user: User = Depends(signed_in_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> EnrolResponse:
-    uri = await service.start_totp_enrolment(db, user, keys, body.password if body else None)
+    uri = await service.start_totp_enrolment(
+        db, user, keys, body.password if body else None, sess.id, client_ip(request)
+    )
     await db.commit()
     return EnrolResponse(otpauth_uri=uri)
 
@@ -206,10 +236,11 @@ async def totp_enroll(
 async def totp_confirm(
     body: TotpCode,
     user: User = Depends(signed_in_user),
+    sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> RecoveryCodes:
-    codes = await service.confirm_totp(db, user, body.code, keys)
+    codes = await service.confirm_totp(db, user, body.code, keys, sess.id)
     if codes is None:
         raise BadRequest("Invalid code")
     await db.commit()
@@ -221,12 +252,13 @@ async def totp_confirm(
 )
 async def change_password(
     body: ChangePassword,
+    request: Request,
     user: User = Depends(signed_in_user),
     sess: Session = Depends(current_session),
     db: AsyncSession = Depends(get_session),
 ) -> Response:
     if not await service.change_password(
-        db, user, body.current_password, body.new_password, sess.id
+        db, user, body.current_password, body.new_password, sess.id, client_ip(request)
     ):
         raise BadRequest("Invalid current password")
     await db.commit()

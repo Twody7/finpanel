@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { ShowMeAround } from "@/app/tours/ShowMeAround";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale } from "@/shared/format";
@@ -24,6 +25,7 @@ import { RefreshPricesButton } from "./RefreshPricesButton";
 import { SplitDonuts, SplitDonutsSkeleton, splitShown } from "./SplitDonuts";
 import { StartPanel } from "./StartPanel";
 import { symbolList, when } from "./units";
+import "./tour";
 
 /**
  * The household's page, in reading order at every width: the figures, the split (a full
@@ -80,6 +82,7 @@ export function InvestmentsPage() {
     <section className={PAGE}>
       <PageHeader
         title={t("investments.title")}
+        actions={<ShowMeAround />}
         description={
           data ? (
             <UpdatedLine overview={data} />

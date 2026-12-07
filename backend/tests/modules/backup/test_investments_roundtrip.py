@@ -74,7 +74,7 @@ KRAKEN_KEY = "INVENTEDkrakenKEY0123456789abcdefghijklmnopqrstuvwxyzAB"
 KRAKEN_SECRET = base64.b64encode(b"an invented kraken private key").decode()
 
 
-async def _seed_investments(url: str) -> None:
+async def seed_investments(url: str) -> None:
     """Invented holdings for a household with one child: a broker account of the household's,
     one in the child's name, a DEGIRO import with its starting units, a child's buy, prices,
     rates, both kinds of logo row, snapshots and a closed month. Then a thing owned and a debt,
@@ -358,7 +358,7 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
 ) -> None:
     url = await restore_db()
     await seed(url, MASTER_KEY)
-    await _seed_investments(url)
+    await seed_investments(url)
     before = await _rows(url)
     # Each table holds what was seeded, so an empty table can't pass as equal.
     assert {table: len(rows) for table, rows in before.items()} == {

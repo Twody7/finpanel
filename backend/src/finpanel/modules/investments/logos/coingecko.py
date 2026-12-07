@@ -7,12 +7,14 @@ key, when saved, goes in its header as for prices (`pricing/coingecko.py`).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
+from finpanel.modules.investments.logos import provider
 from finpanel.modules.investments.logos.provider import (
     TIMEOUT_S,
     Image,
@@ -67,14 +69,17 @@ class CoinGeckoLogos:
             headers[KEY_HEADER] = self.api_key
         body = bytearray()
         try:
-            async with self._client.stream(
-                "GET",
-                f"{BASE}/coins/{quote(coin_id, safe='')}",
-                params=_ONLY_IMAGE,
-                headers=headers,
-                timeout=TIMEOUT_S,
-                follow_redirects=False,
-            ) as response:
+            async with (
+                asyncio.timeout(provider.DEADLINE_S),
+                self._client.stream(
+                    "GET",
+                    f"{BASE}/coins/{quote(coin_id, safe='')}",
+                    params=_ONLY_IMAGE,
+                    headers=headers,
+                    timeout=TIMEOUT_S,
+                    follow_redirects=False,
+                ) as response,
+            ):
                 if transient(response.status_code):
                     raise LogoUnavailable(f"CoinGecko answered {response.status_code}")
                 if response.status_code != 200:
@@ -85,7 +90,7 @@ class CoinGeckoLogos:
                     body += chunk
                     if len(body) > _MAX_DETAILS:
                         return None
-        except httpx.HTTPError:
+        except (httpx.HTTPError, TimeoutError):
             raise LogoUnavailable("CoinGecko did not answer") from None
         try:
             return json.loads(bytes(body))

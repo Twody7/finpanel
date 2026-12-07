@@ -21,6 +21,7 @@ import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
 import { ReturnPanel } from "./ReturnPanel";
 import { useReturnFromBank } from "./useReturnFromBank";
+import "./tour";
 import { useSyncTrackingContext } from "./syncTrackingContext";
 import { SyncAllButton, useSyncAllBlockedReason } from "./SyncAllButton";
 import { syncableAccounts } from "./syncSummary";
@@ -163,6 +164,7 @@ export function AccountsTab() {
                 variant="secondary"
                 icon={<Plus aria-hidden="true" className="h-4 w-4" />}
                 onClick={() => setManualOpen(true)}
+                data-tour="accounts.manual"
               >
                 {t("accounts.addManual")}
               </Button>
@@ -170,6 +172,7 @@ export function AccountsTab() {
                 <Button
                   icon={<Landmark aria-hidden="true" className="h-4 w-4" />}
                   onClick={() => setConnectOpen(true)}
+                  data-tour="accounts.connect"
                 >
                   {t("accounts.connect")}
                 </Button>
@@ -220,12 +223,17 @@ export function AccountsTab() {
           body={t("accounts.empty.notConfigured.body")}
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="secondary" onClick={() => setManualOpen(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => setManualOpen(true)}
+                data-tour="accounts.manual"
+              >
                 {t("accounts.addManual")}
               </Button>
               <AppLink
                 to="/admin/integrations"
                 className={buttonClass("primary")}
+                data-tour="accounts.setup"
               >
                 {t("accounts.empty.notConfigured.action")}
               </AppLink>
@@ -241,10 +249,17 @@ export function AccountsTab() {
           body={t("accounts.empty.none.body")}
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="secondary" onClick={() => setManualOpen(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => setManualOpen(true)}
+                data-tour="accounts.manual"
+              >
                 {t("accounts.addManual")}
               </Button>
-              <Button onClick={() => setConnectOpen(true)}>
+              <Button
+                onClick={() => setConnectOpen(true)}
+                data-tour="accounts.connect"
+              >
                 {t("accounts.connect")}
               </Button>
             </div>

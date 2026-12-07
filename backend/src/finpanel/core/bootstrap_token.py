@@ -44,6 +44,29 @@ def resolve(settings: Settings) -> str:
     return _write(path)
 
 
+def current(settings: Settings, started_with: str) -> str:
+    """The token in force now, read on every use: `reset-account` rotates the file while the
+    api runs, and the old token (printed to the api log at the first start) must stop working
+    at once, not at the next restart. Never writes: with the file gone, the token the api
+    started with stands."""
+    if settings.bootstrap_token is not None and settings.bootstrap_token.get_secret_value():
+        return settings.bootstrap_token.get_secret_value()
+    try:
+        stored = token_path(settings).read_text().strip()
+    except OSError:
+        stored = ""
+    return stored or started_with
+
+
+def accepts(settings: Settings, started_with: str, given: str | None) -> bool:
+    """Whether `given` is the token in force, compared in constant time as bytes (any text,
+    non-ASCII included, is simply refused)."""
+    if not given:
+        return False
+    expected = current(settings, started_with)
+    return secrets.compare_digest(given.strip().encode(), expected.encode())
+
+
 def rotate(settings: Settings) -> str:
     """Replace the stored token (used after `reset-account`, which reopens bootstrap).
 

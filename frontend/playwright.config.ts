@@ -37,6 +37,7 @@ export default defineConfig({
         "investments.spec.ts",
         "utilities.spec.ts",
         "trackers.spec.ts",
+        "tours.spec.ts",
         // Restores over the shared instance: its own project below, run last by e2e.sh.
         "restore.spec.ts",
         // `make screenshots` captures, on their own demo stack (playwright.shots.config.ts).
@@ -94,6 +95,14 @@ export default defineConfig({
       name: "trackers",
       testMatch: "trackers.spec.ts",
       dependencies: ["utilities"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+    // Turns tours on for the shared person (and off again), which would put an overlay over
+    // any spec running beside it: it runs after all of them.
+    {
+      name: "tours",
+      testMatch: "tours.spec.ts",
+      dependencies: ["trackers"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
     // The fresh-install restore: ./scripts/e2e.sh runs it on its own (`--project restore`),

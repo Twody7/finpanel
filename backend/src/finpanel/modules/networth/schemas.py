@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from finpanel.core.decimals import exact
 from finpanel.modules.networth.models import OWED_KINDS
 
 Kind = Literal["property", "vehicle", "other_asset", "mortgage", "loan", "other_debt"]
@@ -14,7 +15,7 @@ Side = Literal["owned", "owed"]
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 # Numeric(18,4): at most 14 whole digits and 4 decimals.
-Amount = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4)]
+Amount = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4), exact(4)]
 
 
 class ItemIn(BaseModel):

@@ -287,3 +287,21 @@ def test_xtb_limits_unpacked_size_sheets_and_rows() -> None:
     wb.save(out)
     with pytest.raises(StatementError, match="20,000 rows"):
         xtb.parse(out.getvalue())
+
+
+def test_a_number_too_long_for_a_cell_is_unreadable_not_a_crash() -> None:
+    """openpyxl's int() refuses more than 4,300 digits while it walks the rows."""
+    wb = openpyxl.Workbook()
+    wb.active.append(["Food", 1])
+    saved = io.BytesIO()
+    wb.save(saved)
+    source = zipfile.ZipFile(io.BytesIO(saved.getvalue()))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>1</v>", b"<v>" + b"1" * 5000 + b"</v>")
+            target.writestr(info, data)
+    with pytest.raises(StatementError, match="readable"):
+        statement.read_sheets(out.getvalue(), "The report")

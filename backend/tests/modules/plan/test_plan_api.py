@@ -355,3 +355,15 @@ async def test_an_override_on_a_bill_added_by_hand_works(
     )
     assert bill["category_id"] is None
     assert bill["basis"] == "entered"
+
+
+async def test_a_one_off_the_database_cannot_hold_is_a_422(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    r = await logged_in.post(
+        f"/api/v1/plan/{THIS}/one-offs",
+        headers=await csrf(logged_in),
+        json={"label": "Gift", "amount": "1e-99999999"},
+    )
+    assert r.status_code == 422

@@ -82,7 +82,7 @@ finpanel makes its own key and keeps the private half on the computer it runs on
 
 **Do this**
 
-1. Click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
+1. In finpanel (Admin → Integrations → Enable Banking), click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
 2. In Enable Banking, skip step 4. Don't run the openssl commands it shows: they make a different key that finpanel can't use.
 3. Copy the certificate below. Paste it into the box under step 5, **"Put your newly generated public certificate here"**.
 4. Click **"Register"**.
@@ -103,7 +103,7 @@ This certificate is a block of text that proves requests come from this finpanel
 **Do this**
 
 1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
-2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
+2. In finpanel (Admin → Integrations → Enable Banking), paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
 
 ![A new test-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06s-new-card-sandbox.webp)
 
@@ -114,12 +114,12 @@ This certificate is a block of text that proves requests come from this finpanel
 
 **Do this**
 
-1. On the Accounts tab, click **"Connect a bank"** and choose one of the test banks.
+1. In Admin → Accounts, click **"Connect a bank"** and choose one of the test banks.
 2. You sign in at the test bank and approve. That gives finpanel read access.
 
-![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
+![finpanel's Admin → Accounts, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
 
-**Done when:** Your bank's accounts appear on the Accounts tab.
+**Done when:** Your bank's accounts appear in Admin → Accounts.
 
 ### If something goes wrong
 
@@ -238,7 +238,7 @@ finpanel makes its own key and keeps the private half on the computer it runs on
 
 **Do this**
 
-1. Click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
+1. In finpanel (Admin → Integrations → Enable Banking), click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
 2. In Enable Banking, skip step 4. Don't run the openssl commands it shows: they make a different key that finpanel can't use.
 3. Copy the certificate below. Paste it into the box under step 5, **"Put your newly generated public certificate here"**.
 4. Click **"Register"**.
@@ -259,7 +259,7 @@ This certificate is a block of text that proves requests come from this finpanel
 **Do this**
 
 1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
-2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
+2. In finpanel (Admin → Integrations → Enable Banking), paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
 
 ![A new real-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06-new-card.webp)
 
@@ -291,12 +291,12 @@ You don't need **"Request unrestriction"**.
 
 **Do this**
 
-1. On the Accounts tab, click **"Connect a bank"** and choose the same bank.
+1. In Admin → Accounts, click **"Connect a bank"** and choose the same bank.
 2. You sign in at your bank once more. This time finpanel gets read access.
 
-![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
+![finpanel's Admin → Accounts, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
 
-**Done when:** Your bank's accounts appear on the Accounts tab.
+**Done when:** Your bank's accounts appear in Admin → Accounts.
 
 ### If something goes wrong
 
@@ -322,10 +322,12 @@ A free real-bank application only reads linked accounts. On its card, click **"L
 
 ## Enable Banking is set up
 
-finpanel now updates your accounts on its own. Connect more banks from the Accounts tab at any time.
+finpanel now updates your accounts on its own, every 6 hours by default: change it per account under Manage, in "How often it syncs". Connect more banks from Admin → Accounts at any time.
 
 If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose **"Edit"**.
 
 Your finpanel's address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`. finpanel's guide shows the exact one to copy.
+
+Next: [Your first month](install.md#your-first-month): give your accounts their roles and start categorising.
 
 *Enable Banking's screens as of October 2026. If a screen looks different, look for the labels in quotes.*

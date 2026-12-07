@@ -56,7 +56,7 @@ from finpanel.modules.banking.schemas import (
     BalanceOut,
 )
 from finpanel.modules.household import service as household_service
-from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.modules.settings.service import DataKeyProvider, Reseal, SecretColumns
 
 # Long enough for a bank's login and SCA, short enough that an abandoned attempt cannot be
 # picked up later.
@@ -1587,3 +1587,15 @@ async def tracker_accounts(
         )
     )
     return {aid: tid for aid, tid in rows.all() if tid is not None}
+
+
+async def _reseal_sessions(session: AsyncSession, reseal: Reseal) -> None:
+    """A master-key rotation's step (`settings.service.rotate_master_key`): every bank
+    session id sealed again under the new data key."""
+    for connection in (await session.execute(select(BankConnection).with_for_update())).scalars():
+        connection.session_id_encrypted = reseal(connection.session_id_encrypted, _SESSION_AAD)
+
+
+SECRET_COLUMNS = SecretColumns(
+    columns=("bank_connection.session_id_encrypted",), reseal=_reseal_sessions
+)

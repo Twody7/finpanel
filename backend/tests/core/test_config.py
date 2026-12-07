@@ -1,6 +1,8 @@
 import base64
+from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import make_url
 
 from finpanel.core.config import Settings
 
@@ -81,4 +83,34 @@ def test_api_rate_limit_must_be_positive(monkeypatch: pytest.MonkeyPatch) -> Non
         monkeypatch.setenv(k, v)
     monkeypatch.setenv("FINPANEL_RATE_LIMIT_API_PER_MINUTE", "0")
     with pytest.raises(ValueError, match="rate_limit_api_per_minute"):
+        Settings()
+
+
+def test_the_database_password_comes_from_its_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """docker-compose.yml names finpanel's role in DATABASE_URL and leaves its password in the
+    file db-init wrote on the key-data volume."""
+    for k, v in _base().items():
+        monkeypatch.setenv(k, v)
+    secret = tmp_path / "database.password"
+    secret.write_text("s3cret/with:odd@chars\n")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://finpanel_app@db:5432/finpanel")
+    monkeypatch.setenv("FINPANEL_DATABASE_PASSWORD_FILE", str(secret))
+    url = make_url(Settings().database_url.get_secret_value())
+    assert (url.username, url.password, url.host, url.database) == (
+        "finpanel_app",
+        "s3cret/with:odd@chars",
+        "db",
+        "finpanel",
+    )
+
+
+def test_a_missing_database_password_file_says_what_writes_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for k, v in _base().items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("FINPANEL_DATABASE_PASSWORD_FILE", str(tmp_path / "missing"))
+    with pytest.raises(ValueError, match="db-init"):
         Settings()

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import uuid
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from finpanel.core.decimals import exact
 from finpanel.modules.expenses.schemas import ImportSheetOut
 
 
@@ -59,17 +60,16 @@ _LIMIT = Decimal(10) ** 14
 class ReadingIn(BaseModel):
     """One month's consumption; null clears it."""
 
-    consumption: Decimal | None
+    consumption: Annotated[Decimal, exact(4)] | None
 
     @field_validator("consumption")
     @classmethod
     def _bounds(cls, v: Decimal | None) -> Decimal | None:
         if v is None:
             return v
-        if not v.is_finite() or v < 0 or v >= _LIMIT:
+        # Finite, at most four decimals and a plain zero: `exact(4)` has seen to it.
+        if v < 0 or v >= _LIMIT:
             raise ValueError("consumption must be from 0 to below 1e14")
-        if v != v.quantize(Decimal("0.0001")):
-            raise ValueError("at most 4 decimals")
         return v
 
 
@@ -85,8 +85,9 @@ class UtilityImportPreviewOut(BaseModel):
 class UtilitySheetIn(BaseModel):
     sheet: str = Field(min_length=1, max_length=100)
     category_id: uuid.UUID
-    consumption: dict[int, Decimal] = {}  # month 1..12 -> value
-    paid: dict[int, Decimal] = {}
+    # month 1..12 -> value: rounded to four places by the import, finite and bounded there.
+    consumption: dict[int, Annotated[Decimal, exact(4)]] = {}
+    paid: dict[int, Annotated[Decimal, exact(4)]] = {}
 
 
 class UtilityImportIn(BaseModel):

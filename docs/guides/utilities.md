@@ -29,7 +29,7 @@ Paid is never typed. It's what Expenses shows for that category in that month, s
 
 - For a month you imported into Expenses from a spreadsheet, it's that import's total.
 - Otherwise, it's the entries sorted into the category for that month, bank or added by hand.
-- Where Expenses has nothing for a month, the amount from a spreadsheet you imported here fills in, marked "from your sheet". It never appears in Expenses, the Monthly plan or Home.
+- Where Expenses has nothing for a month, the amount from a spreadsheet you imported here fills in, marked "from your sheet". It never appears in Expenses, the Monthly plan or the Dashboard.
 
 A Paid from Expenses links to exactly the entries it adds up. **Per unit** is Paid divided by Used, shown to four decimals, and only appears when a month has both. Hide amounts masks Paid and Per unit and leaves Used visible.
 

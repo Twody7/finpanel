@@ -222,7 +222,10 @@ function MonthEntries({ month }: { month: string }) {
         icon={<Landmark />}
         title={t("expenses.empty.noAccounts")}
         action={
-          <div className="flex flex-col items-center gap-2">
+          <div
+            data-tour="expenses.empty"
+            className="flex flex-col items-center gap-2"
+          >
             <Link
               to="/admin/{-$tab}"
               params={{ tab: "accounts" }}
