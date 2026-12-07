@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Twody7/finpanel/actions/workflows/ci.yml"><img src="https://github.com/Twody7/finpanel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue" alt="License: PolyForm Noncommercial 1.0.0"></a>
 </p>
 
 <img src="docs/images/readme/hero-home.webp" alt="finpanel's Dashboard: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
@@ -202,4 +202,4 @@ Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Financial Modeling Prep
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+finpanel is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share it for personal and other noncommercial use; commercial use needs the maintainer's permission. Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).

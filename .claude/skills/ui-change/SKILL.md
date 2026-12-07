@@ -18,7 +18,7 @@ cards never nested) still apply on top of this.
 - **Real choices go to the person, with pictures.** When there are genuinely different
   directions (not a conventional default), offer 2–3 options with ASCII mockups or live variants
   injected in the browser, and recommend one. Don't ask about things with an obvious answer.
-- **Stay generic: this is open source.** No logic tuned to one household's spreadsheet, bank or
+- **Stay generic: the code is public and other households run it.** No logic tuned to one household's spreadsheet, bank or
   labels; no hard-coded word lists guessing meaning (month names, "Total" in N languages). Show the
   data as it is and let the person map it, with conveniences rather than heuristics. Never copy
   real amounts, merchants or labels from screenshots or QA data into code, tests or fixtures.
