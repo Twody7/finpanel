@@ -54,8 +54,13 @@ const SHOTS = [
   "docs/images/app/expenses-triage.gif",
   "docs/images/app/home.webp",
   "docs/images/app/import.webp",
+  "docs/images/app/investments.webp",
   "docs/images/app/monthly-plan.gif",
+  "docs/images/app/net-worth.webp",
   "docs/images/app/rules.webp",
+  "docs/images/app/tracker.webp",
+  "docs/images/app/utilities.webp",
+  "docs/images/app/welcome-tour.gif",
   "frontend/public/guide/enable-banking/app-accounts-connect.webp",
 ];
 // Files earlier specs produced and the current ones don't: removed when present.
