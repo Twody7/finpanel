@@ -21,7 +21,7 @@ WORKDIR /app
 # repository's releases, as the archive also holds betas.
 # psql comes in the same package; the in-app restore loads backups with it.
 # renovate: datasource=deb depName=postgresql-client-16 registryUrl=https://apt.postgresql.org/pub/repos/apt?suite=trixie-pgdg&components=main&binaryArch=amd64
-ARG PG_CLIENT_VERSION=16.15-1.pgdg13+2
+ARG PG_CLIENT_VERSION=16.16-1.pgdg13+1
 # The repository's signing key is pinned by checksum; when it changes, check the new one
 # against https://www.postgresql.org/download/linux/debian/ before updating the sum. curl
 # fetches it and leaves again.
