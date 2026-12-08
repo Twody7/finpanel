@@ -2,6 +2,8 @@ name: ci
 on:
   pull_request:
   push: { branches: [main] }
+  # Run workflow on the Actions tab: a run of main without a change to push.
+  workflow_dispatch:
 # Read-only by default: every job runs dependency code (uv sync, pnpm install, the suites).
 # Only gitleaks, which runs no dependency, may comment on a pull request.
 permissions: { contents: read }
