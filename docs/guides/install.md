@@ -152,7 +152,7 @@ To update to the latest version:
 1. Make a backup first: **Back up now** in Admin → Backups, or `docker compose run --rm --build backup`.
 2. Run `git pull`, then `docker compose up -d --build`.
 
-finpanel has no numbered releases yet: `git pull` brings the newest version. When the api starts, it brings the database up to date for the new version. That can't be undone: you can't go back to an older finpanel with the same data, and an older finpanel refuses a backup made by a newer one.
+`git pull` brings the newest version. Each release is listed, with what changed, on the [Releases page](https://github.com/Twody7/finpanel/releases): read it before you update. When the api starts, it brings the database up to date for the new version. That can't be undone: you can't go back to an older finpanel with the same data, and an older finpanel refuses a backup made by a newer one.
 
 ## Where your data lives
 
