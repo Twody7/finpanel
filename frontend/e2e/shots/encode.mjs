@@ -60,7 +60,6 @@ const SHOTS = [
   "docs/images/app/rules.webp",
   "docs/images/app/tracker.webp",
   "docs/images/app/utilities.webp",
-  "docs/images/app/welcome-tour.gif",
   "frontend/public/guide/enable-banking/app-accounts-connect.webp",
 ];
 // Files earlier specs produced and the current ones don't: removed when present.
@@ -72,6 +71,8 @@ const RETIRED = [
   "docs/images/app/eb-card.webp",
   "docs/images/app/eb-connected.webp",
   "docs/images/app/eb-guide-phone.webp",
+  // The README no longer shows the welcome tour.
+  "docs/images/app/welcome-tour.gif",
 ];
 const posix = (path) => path.split(sep).join("/");
 

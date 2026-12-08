@@ -12,8 +12,7 @@ import {
 
 // The README's images, in the app's dark theme (open()'s default), on the household
 // `seed.py bank --no-confirm` filled in. Serial: the triage GIF sorts entries and the plan GIF
-// confirms the month, which Home then shows; the welcome tour's GIF turns tours on for the demo
-// person and off again, so it runs last.
+// confirms the month, which Home then shows.
 test.describe.configure({ mode: "serial" });
 
 const APP = "docs/images/app";
@@ -40,18 +39,6 @@ async function pageDownTo(page: Page, region: string) {
     page.getByRole("region", { name: region, exact: true }),
   ]);
   return { x: main.x, y: 0, width: main.width, height: box.y + box.height };
-}
-
-/** Turns the signed-in person's guided tours on or off. */
-async function setTours(page: Page, off: boolean) {
-  const session = (await (
-    await page.request.get("/api/v1/auth/session")
-  ).json()) as { csrf_token: string };
-  const res = await page.request.put("/api/v1/auth/tours", {
-    data: { off },
-    headers: { "X-CSRF-Token": session.csrf_token },
-  });
-  expect(res.ok()).toBeTruthy();
 }
 
 /** From the top of the window down to the foot of `region`, the window's whole width. */
@@ -375,48 +362,4 @@ test("A tracker followed by its total so far", async ({ browser }) => {
   );
   await still(page, `${APP}/tracker`, await pageDownTo(page, "Entries"));
   await context.close();
-});
-
-test("Welcome tour: its first steps", async ({ browser }) => {
-  const rec = await open(browser, {
-    session,
-    now: NOW,
-    viewport: { width: 1280, height: 800 },
-    video: true,
-  });
-  const { page } = rec;
-  await page.goto("/");
-  await expect(page.getByText("Everyday money")).toBeVisible();
-  // The demo person has tours off (seed.py): on for this capture only.
-  await setTours(page, false);
-  try {
-    await page.reload();
-    const card = page.getByRole("dialog", { name: "Welcome tour" });
-    await expect(card.getByRole("button", { name: "Start" })).toBeVisible();
-    await settle(page);
-    const from = Date.now();
-    await page.waitForTimeout(1600);
-    // Start opens the first step: the Dashboard's entry in the rail.
-    await glide(card.getByRole("button", { name: "Start" }));
-    await expect(
-      card.getByRole("heading", { name: "Dashboard" }),
-    ).toBeVisible();
-    for (const next of [
-      "Expenses",
-      "Monthly plan",
-      "Investments",
-      "Net worth",
-    ]) {
-      await page.waitForTimeout(1700);
-      await glide(card.getByRole("button", { name: "Next" }));
-      await expect(card.getByRole("heading", { name: next })).toBeVisible();
-    }
-    await page.waitForTimeout(2000);
-    await setTours(page, true);
-    await keepVideo(rec, `${APP}/welcome-tour`, from);
-  } catch (e) {
-    // Off again, so no later run of the demo meets an overlay.
-    await setTours(page, true).catch(() => undefined);
-    throw e;
-  }
 });

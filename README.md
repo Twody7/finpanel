@@ -120,12 +120,6 @@ Connect your own Google Drive and each backup is also copied there, encrypted be
 
 ![Admin → Backups: Google Drive connected with the last backup sent, beside Restore from a backup.](docs/images/app/drive-backups.webp)
 
-### Guided tours
-
-A short welcome tour shows a new person around, and each page has its own tour the first time it's opened. **Show me around** plays it again.
-
-![The welcome tour: Start, then the Dashboard, Expenses, Monthly plan, Investments and Net worth entries in turn.](docs/images/app/welcome-tour.gif)
-
 ## Your data stays with you
 
 Your financial data lives only in finpanel's database, on the machine you run it on, and in encrypted backups in your Google Drive if you connect it. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel sends data only to the services you set up:
