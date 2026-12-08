@@ -39,6 +39,12 @@ If you run a routine like this, finpanel was built for you.
 
 All the images below come from an invented household.
 
+### Dashboard
+
+Your everyday money, net worth, cash and investments, the month's spending and income, the last twelve months, your trackers and spending by category, on one page.
+
+![The Dashboard: the key figures, the last 12 months, a tracker and spending by category.](docs/images/app/home.webp)
+
 ### Expenses
 
 Rules sort most entries as they arrive. For the rest, pick a category; with **Create rule**, the next ones like it sort themselves. Undo is one click away. Click any entry to see all of it, and add cash payments or anything the bank doesn't show by hand.
@@ -51,23 +57,17 @@ A rule matches a description's text, or text and an exact amount when one shop n
 
 ![The Rules tab: a rule for an exact amount, and one that counts the salary in the next month.](docs/images/app/rules.webp)
 
+### Spreadsheet import
+
+With **Import** in Expenses, bring in the year you kept in a spreadsheet by mapping its columns to months, so your history starts in January.
+
+![Importing a spreadsheet: mapping the sheet's columns to months.](docs/images/app/import.webp)
+
 ### Monthly plan
 
 Once the month's income has landed, finpanel works out what's left after the bills still to come and splits it by your shares. Confirm the plan, then watch the transfer checklist tick off as the transfers arrive.
 
 ![Confirming the month's plan, then the transfer checklist ticking off a transfer that arrived.](docs/images/app/monthly-plan.gif)
-
-### Dashboard
-
-Your everyday money, net worth, cash and investments, the month's spending and income, the last twelve months, your trackers and spending by category, on one page.
-
-![The Dashboard: the key figures, the last 12 months, a tracker and spending by category.](docs/images/app/home.webp)
-
-### Net worth
-
-Two figures side by side: **Liquid** (your cash, your investments and anything quick to sell) and **Total** (everything you own, minus your debts). Each shows how it moved since last month and since 31 December, and the chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Assets and debts**, and update its value when it changes. See [Net worth](docs/guides/investments.md#net-worth).
-
-![Net worth: Total and Liquid with their changes, the history chart, the split, and a car, gold coins and a car loan.](docs/images/app/net-worth.webp)
 
 ### Investments
 
@@ -82,6 +82,12 @@ The [investments guide](docs/guides/investments.md) covers trades, prices, the i
 
 ![Investments: worth today, the last 30 days and since January, the split by kind, sector and holding, and the holdings with their logos.](docs/images/app/investments.webp)
 
+### Net worth
+
+Two figures side by side: **Liquid** (your cash, your investments and anything quick to sell) and **Total** (everything you own, minus your debts). Each shows how it moved since last month and since 31 December, and the chart follows both at every month end. Add what no bank tracks, like a home, a car or a loan, under **Assets and debts**, and update its value when it changes. See [Net worth](docs/guides/investments.md#net-worth).
+
+![Net worth: Total and Liquid with their changes, the history chart, the split, and a car, gold coins and a car loan.](docs/images/app/net-worth.webp)
+
 ### Utilities
 
 Mark an expense category as a utility, give it a unit (kWh, m³, litres) and type in each month's reading from the bill. What you paid comes from Expenses, so finpanel shows the price per unit and how use and price moved against last month, last year and the average. See the [utilities guide](docs/guides/utilities.md).
@@ -94,12 +100,6 @@ Follow a project apart from your living costs: a build, a side business, a weddi
 
 ![A tracker followed by its total so far: what the garden studio cost, by category, and its entries.](docs/images/app/tracker.webp)
 
-### Guided tours
-
-A short welcome tour shows a new person around, and each page has its own tour the first time it's opened. **Show me around** plays it again.
-
-![The welcome tour: Start, then the Dashboard, Expenses, Monthly plan, Investments and Net worth entries in turn.](docs/images/app/welcome-tour.gif)
-
 ### Bank sync
 
 Connect your banks through Enable Banking, and accounts, balances and transactions arrive on their own. Each account shows its role, its last sync and when the bank's consent ends. **Sync all** brings everything up to date. Several people can share one finpanel: add them in **Admin → General → People**, each with their own password and two-factor sign-in.
@@ -110,12 +110,6 @@ finpanel ships no Enable Banking application: you register your own, free, so no
 
 <img src="docs/images/app/eb-guide-docked.webp" alt="finpanel's Enable Banking guide open beside the Integrations page, at the step that fills in the application's details." width="100%">
 
-### Spreadsheet import
-
-With **Import** in Expenses, bring in the year you kept in a spreadsheet by mapping its columns to months, so your history starts in January.
-
-![Importing a spreadsheet: mapping the sheet's columns to months.](docs/images/app/import.webp)
-
 ### Backups
 
 finpanel backs itself up every day, encrypted, and keeps the newest 14. **Back up now** takes one straight away.
@@ -125,6 +119,12 @@ finpanel backs itself up every day, encrypted, and keeps the newest 14. **Back u
 Connect your own Google Drive and each backup is also copied there, encrypted before it leaves. To go back, **Restore from a backup** takes the backup's two files and your encryption key, from Admin → Backups or on a fresh install's first screen. See the [backups guide](docs/guides/backups.md) and the [Google Drive guide](docs/guides/google-drive.md).
 
 ![Admin → Backups: Google Drive connected with the last backup sent, beside Restore from a backup.](docs/images/app/drive-backups.webp)
+
+### Guided tours
+
+A short welcome tour shows a new person around, and each page has its own tour the first time it's opened. **Show me around** plays it again.
+
+![The welcome tour: Start, then the Dashboard, Expenses, Monthly plan, Investments and Net worth entries in turn.](docs/images/app/welcome-tour.gif)
 
 ## Your data stays with you
 
