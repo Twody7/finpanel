@@ -239,6 +239,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
   stateRef.current = state;
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
+  const fetchingRef = useRef(fetching);
+  fetchingRef.current = fetching;
+  /** A replay asked for while the page was still loading: it starts once the page settles. */
+  const [pendingReplay, setPendingReplay] = useState<TourId | null>(null);
   const desktopRef = useRef(desktop);
   desktopRef.current = desktop;
 
@@ -284,6 +288,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (isRunning(stateRef.current)) return;
     const d = TOURS.get(id);
     if (!d) return;
+    // A replay counts what isn't on the page as missing: wait until the page has loaded, or
+    // a control still to come (Expenses' month switcher) would be skipped.
+    if (opts?.replay && fetchingRef.current > 0) {
+      setPendingReplay(id);
+      return;
+    }
     startPath.current = pathRef.current;
     savedFocus.current =
       document.activeElement instanceof HTMLElement
@@ -313,6 +323,18 @@ export function TourProvider({ children }: { children: ReactNode }) {
         : undefined,
     });
   }, []);
+
+  // The replay held above starts once nothing has fetched for SETTLE_MS; leaving the page
+  // drops it.
+  useEffect(() => {
+    if (!pendingReplay || fetching > 0) return;
+    const timer = setTimeout(() => {
+      setPendingReplay(null);
+      start(pendingReplay, { replay: true });
+    }, SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [pendingReplay, fetching, start]);
+  useEffect(() => setPendingReplay(null), [pathname]);
 
   const end = useCallback((reason: EndReason) => {
     blocked.current = pathRef.current;

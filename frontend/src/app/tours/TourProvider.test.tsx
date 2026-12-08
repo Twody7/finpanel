@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -364,6 +364,29 @@ function PageA() {
   );
 }
 
+/** Holds `<SlowPage>`'s data until the test lets it through. */
+let slowGate: { promise: Promise<boolean>; release: () => void } | null = null;
+function holdSlowPage() {
+  let release = () => {};
+  const promise = new Promise<boolean>((r) => (release = () => r(true)));
+  slowGate = { promise, release };
+  return slowGate;
+}
+
+/** A page whose control shows only once its data has loaded (Expenses' month switcher). */
+function SlowPage() {
+  const { data } = useQuery({
+    queryKey: ["slow-page"],
+    queryFn: () => slowGate?.promise ?? Promise.resolve(true),
+  });
+  return (
+    <div>
+      <ShowMeAround />
+      {data ? <div data-tour="t.slow">Loaded</div> : <p>Loading</p>}
+    </div>
+  );
+}
+
 function makeRouter(path: string) {
   const root = createRootRoute({
     component: () => (
@@ -407,6 +430,7 @@ function makeRouter(path: string) {
         </div>
       )),
       page("/k", () => <div data-tour="t.k">K</div>),
+      page("/s", SlowPage),
       page("/e", () => (
         <div>
           <ShowMeAround />
@@ -506,6 +530,7 @@ const overlay = () => document.querySelector(".z-\\[70\\]");
 describe("TourProvider", () => {
   afterEach(() => {
     dialogAtStart = false;
+    slowGate = null;
   });
 
   it("a first visit shows the opening card; Not now marks it seen and it stays away", async () => {
@@ -1024,6 +1049,30 @@ describe("TourProvider", () => {
     const card = await screen.findByRole("dialog");
     expect(within(card).getByText("1 of 1")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Done" })).toBeVisible();
+  });
+
+  it("Show me around clicked while the page still loads waits for it, and skips nothing", async () => {
+    registerTour({
+      id: "accounts",
+      icon: null,
+      opening: true,
+      matches: (p) => p === "/s",
+      steps: [intro, { id: "kone", target: "t.slow", kind: "look" }],
+    });
+    const gate = holdSlowPage();
+    const user = userEvent.setup();
+    setup("/s", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    // Its control isn't in the page yet: the replay waits rather than count it missing.
+    expect(screen.getByText("Loading")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "K tour" })).toBeNull();
+
+    act(() => gate.release());
+    const card = await tourCard("K tour");
+    expect(within(card).getByText("K one")).toBeInTheDocument();
+    expect(within(card).getByText("1 of 1")).toBeInTheDocument();
   });
 
   it("a replay counts the closed drawer's entries that are in the page, not the ones it doesn't list", async () => {
