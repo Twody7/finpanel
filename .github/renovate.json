@@ -10,6 +10,13 @@
   "vulnerabilityAlerts": { "labels": ["security"] },
   "packageRules": [
     {
+      "description": "A new PostgreSQL major can't open an older major's data: moving to one takes a dump and restore (or pg_upgrade), done by hand. Renovate proposes only updates within the current major.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "The backup image (deploy/backup/Dockerfile) runs the same Postgres as the db service: move their digests together.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
@@ -26,7 +33,7 @@
     {
       "customType": "regex",
       "description": "Dockerfile ARGs pinned under a `# renovate: datasource=... depName=... registryUrl=...` comment.",
-      "fileMatch": ["(^|/)Dockerfile$"],
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) registryUrl=(?<registryUrl>\\S+)\\nARG [A-Z0-9_]+=(?<currentValue>\\S+)"
       ],
