@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in finpanel doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **This issue is public.** Leave out anything about your money or your accounts: account numbers and IBANs, names, amounts, transaction descriptions, keys, tokens, passwords and your encryption key. Replace them with made-up values (`#12345678`, `Shop`, `10.00`) or `[removed]`. A security problem goes through [private reporting](https://github.com/Twody7/finpanel/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and where (the page, the dialog, the button).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      description: From a page you can name, what to click or type, one step per line.
+      placeholder: |
+        1. Open Expenses
+        2. Pick a category for an entry
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: finpanel version
+      description: The release you installed (for example v0.1.0), or the output of `git log -1 --format=%h` in your finpanel folder.
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where finpanel runs
+      options:
+        - Docker Desktop on macOS
+        - Docker Desktop on Windows
+        - Docker on Linux
+        - Something else (say below)
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: Its name and version, and whether on a phone.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: If it helps, lines from `docker compose logs api worker` around the moment it happened. Read them first and remove anything personal.
+      render: text
+  - type: checkboxes
+    id: nothing-personal
+    attributes:
+      label: Before you send it
+      options:
+        - label: I removed account numbers, names, amounts, transaction details, keys and tokens from everything above, the logs and any screenshot.
+          required: true
