@@ -164,7 +164,15 @@ test("deletes it, then undoes the delete", async ({ page }) => {
   await rowAction(page, "Delete transaction");
   await expect(page.getByText(`Deleted “${SHOP}”`)).toBeVisible();
   await expect(row(page)).toHaveCount(0);
+  // The Undo's own request: when the row doesn't come back, this says whether Undo was sent
+  // and what the server answered, rather than only that the row is missing.
+  const undelete = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.url().endsWith("/api/v1/transactions/undelete"),
+  );
   await page.getByRole("button", { name: "Undo" }).click();
+  expect((await undelete).status()).toBe(201);
   await expect(row(page)).toContainText("4.20");
   // Back with its outcome, not only its fields.
   await expect(row(page)).toContainText("Food");
