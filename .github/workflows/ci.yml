@@ -140,3 +140,14 @@ jobs:
       # developer/CI .env) since smoke.sh already tore its stack down; it tears its own
       # stack down again on exit via trap, success or failure.
       - run: ./scripts/e2e.sh
+      # A failed spec keeps its trace (playwright.config.ts: retain-on-failure): every request,
+      # the console and the page at each step, for a failure nobody watched. The stack's data
+      # is invented and thrown away with it.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
