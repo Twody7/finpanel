@@ -12,7 +12,7 @@ overrides:
   zod@<4.6.6: ^4.6.6
   undici@<8.12.2: ^8.12.2
   seroval@<1.6.11: 1.6.11
-  seroval-plugins@<1.6.11: 1.6.11
+  seroval-plugins@<1.6.11: 1.9.0
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.2
   postcss-selector-parser@<6.1.5: ^6.1.6
 
@@ -1718,11 +1718,11 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  seroval-plugins@1.6.11:
-    resolution: {integrity: sha512-LmB3nd8pL39jKHKvnpTUjcjBtNwR8MLty/ydAR8qbfXt5j6/6KqR1atuw8cVmD2/lDxAkvAwq5tI/HsisD9Fqg==}
-    engines: {node: '>=10'}
+  seroval-plugins@1.9.0:
+    resolution: {integrity: sha512-ddtf+2TXibqr8vjqbRCgszdiXrP8Zj1J6Xp+oyJHSIAv2ug66FCjBlJfjYYZEs3UUn9J4QuKxlGMpaFS9+YsEg==}
+    engines: {node: '>=20'}
     peerDependencies:
-      seroval: 1.6.11
+      seroval: ^1.8.0
 
   seroval@1.6.11:
     resolution: {integrity: sha512-hpb6XnMCGN/A+79Uf8V7/iTGkyyyazNn5X0CoCAp7Uy9vT3RT8jZ9GLcnxGoVjg3P8AArbe4ZVHq6C8oT2a0kA==}
@@ -2495,7 +2495,7 @@ snapshots:
       '@tanstack/history': 1.162.2
       cookie-es: 3.1.1
       seroval: 1.6.11
-      seroval-plugins: 1.6.11(seroval@1.6.11)
+      seroval-plugins: 1.9.0(seroval@1.6.11)
 
   '@tanstack/store@0.9.3': {}
 
@@ -3550,7 +3550,7 @@ snapshots:
 
   semver@7.8.5: {}
 
-  seroval-plugins@1.6.11(seroval@1.6.11):
+  seroval-plugins@1.9.0(seroval@1.6.11):
     dependencies:
       seroval: 1.6.11
 
