@@ -10,6 +10,11 @@
   "vulnerabilityAlerts": { "labels": ["security"] },
   "packageRules": [
     {
+      "description": "frontend/package.json's pnpm.overrides are security floors (`pkg@<fixed>: fixed`): each lifts only the vulnerable versions some dependency still pulls in. Moving a target forces that version on every package matched, across majors too (brace-expansion 2 to 5), and seroval and seroval-plugins must move as a pair. They are changed by hand, with the advisory that made them.",
+      "matchDepTypes": ["pnpm.overrides"],
+      "enabled": false
+    },
+    {
       "description": "A new PostgreSQL major can't open an older major's data: moving to one takes a dump and restore (or pg_upgrade), done by hand. Renovate proposes only updates within the current major.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
