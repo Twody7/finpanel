@@ -11,7 +11,7 @@ overrides:
   source-map-js@<1.2.2: ^1.2.2
   zod@<4.6.6: ^4.6.6
   undici@<8.12.2: ^8.12.2
-  seroval@<1.6.11: 1.6.11
+  seroval@<1.6.11: 1.9.1
   seroval-plugins@<1.6.11: 1.6.11
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.2
   postcss-selector-parser@<6.1.5: ^6.1.6
@@ -1722,11 +1722,11 @@ packages:
     resolution: {integrity: sha512-LmB3nd8pL39jKHKvnpTUjcjBtNwR8MLty/ydAR8qbfXt5j6/6KqR1atuw8cVmD2/lDxAkvAwq5tI/HsisD9Fqg==}
     engines: {node: '>=10'}
     peerDependencies:
-      seroval: 1.6.11
+      seroval: 1.9.1
 
-  seroval@1.6.11:
-    resolution: {integrity: sha512-hpb6XnMCGN/A+79Uf8V7/iTGkyyyazNn5X0CoCAp7Uy9vT3RT8jZ9GLcnxGoVjg3P8AArbe4ZVHq6C8oT2a0kA==}
-    engines: {node: '>=10'}
+  seroval@1.9.1:
+    resolution: {integrity: sha512-sbu29ChyHTsd9QlGijwu1O89KPToJWudE2rIZAjybMd7jfZv3ZeWG2XUxhmI6JZPQityPb6MI0c6NmfqYuNfKg==}
+    engines: {node: '>=20'}
 
   set-cookie-parser@3.1.2:
     resolution: {integrity: sha512-5/r/lTwbJ3zQ+qwdUFZYeRNqda7P5HD8zQKqlSjdGt1/S0cjLAphHusj4Y58ahDtWn/g32xrIS58/ikOvwl0Lw==}
@@ -2494,8 +2494,8 @@ snapshots:
     dependencies:
       '@tanstack/history': 1.162.2
       cookie-es: 3.1.1
-      seroval: 1.6.11
-      seroval-plugins: 1.6.11(seroval@1.6.11)
+      seroval: 1.9.1
+      seroval-plugins: 1.6.11(seroval@1.9.1)
 
   '@tanstack/store@0.9.3': {}
 
@@ -3550,11 +3550,11 @@ snapshots:
 
   semver@7.8.5: {}
 
-  seroval-plugins@1.6.11(seroval@1.6.11):
+  seroval-plugins@1.6.11(seroval@1.9.1):
     dependencies:
-      seroval: 1.6.11
+      seroval: 1.9.1
 
-  seroval@1.6.11: {}
+  seroval@1.9.1: {}
 
   set-cookie-parser@3.1.2: {}
 
