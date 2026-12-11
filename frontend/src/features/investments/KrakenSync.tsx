@@ -4,13 +4,16 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale } from "@/shared/format";
 import { InfoTip } from "@/shared/ui/InfoTip";
 import type { Overview } from "./api";
-import { when } from "./units";
+import { clockTime, when } from "./units";
 
 type Exchange = Overview["exchanges"][number];
 
 export type KrakenState =
   | { kind: "refused"; accountId: string }
-  | { kind: "limited" | "error"; at: string | null }
+  | { kind: "limited"; at: string | null }
+  /** `retryAt`: Kraken didn't answer and finpanel tries again then, on its own (the earliest
+   * try, while every failed account has one). */
+  | { kind: "error"; at: string | null; retryAt: string | null }
   | { kind: "disconnected" }
   | { kind: "waiting" }
   | { kind: "ok"; at: string };
@@ -35,8 +38,14 @@ export function krakenState(exchanges: Exchange[]): KrakenState | null {
   if (connected.length === 0) return { kind: "disconnected" };
   const refused = connected.find((e) => e.last_sync_status === "credentials");
   if (refused) return { kind: "refused", accountId: refused.account_id };
-  if (connected.some((e) => e.last_sync_status === "error"))
-    return { kind: "error", at: oldest(connected) };
+  const failed = connected.filter((e) => e.last_sync_status === "error");
+  if (failed.length > 0) {
+    const tries = failed.map((e) => e.retry_at ?? null);
+    const retryAt = tries.every((at): at is string => at !== null)
+      ? (tries.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null)
+      : null;
+    return { kind: "error", at: oldest(connected), retryAt };
+  }
   if (connected.some((e) => e.last_sync_status === "rate_limited"))
     return { kind: "limited", at: oldest(connected) };
   const at = oldest(connected);
@@ -96,11 +105,15 @@ export function KrakenSync({ state }: { state: KrakenState }) {
           <InfoTip
             tone="warning"
             label={t("investments.updated.kraken.tipLabel")}
-            tip={t(
+            tip={
               state.kind === "limited"
-                ? "investments.updated.kraken.limitedTip"
-                : "investments.updated.kraken.errorTip",
-            )}
+                ? t("investments.updated.kraken.limitedTip")
+                : state.retryAt
+                  ? t("investments.updated.kraken.retryingTip", {
+                      time: clockTime(new Date(state.retryAt), locale),
+                    })
+                  : t("investments.updated.kraken.errorTip")
+            }
           />
         </span>
       );

@@ -373,6 +373,59 @@ test("a refused key says so in the header and links to Replace key on Integratio
   );
 });
 
+test("a Kraken sync that hit a problem points to Accounts, where Sync is", async () => {
+  renderPage(
+    overviewFixture({
+      exchanges: [exchange({ last_sync_status: "error", retry_at: null })],
+    }),
+  );
+  await header();
+  expect(
+    screen.getByRole("button", { name: "Kraken sync" }),
+  ).toHaveAccessibleDescription(
+    "Last Kraken sync hit a problem. Details and Sync on Accounts.",
+  );
+});
+
+test("while finpanel tries Kraken again on its own, the tip says when", async () => {
+  renderPage(
+    overviewFixture({
+      exchanges: [
+        exchange({ last_sync_status: "error", retry_at: at(24, 10, 25) }),
+        exchange({
+          account_id: "k2",
+          last_sync_status: "error",
+          retry_at: at(24, 10, 10),
+        }),
+      ],
+    }),
+  );
+  await header();
+  // The earliest try, in the household's clock (en-GB).
+  expect(
+    screen.getByRole("button", { name: "Kraken sync" }),
+  ).toHaveAccessibleDescription(
+    "Kraken isn't answering. finpanel tries again at 10:10.",
+  );
+});
+
+test("one failed Kraken account with no try to come outweighs another being retried", async () => {
+  renderPage(
+    overviewFixture({
+      exchanges: [
+        exchange({ last_sync_status: "error", retry_at: at(24, 10, 25) }),
+        exchange({ account_id: "k2", last_sync_status: "error" }),
+      ],
+    }),
+  );
+  await header();
+  expect(
+    screen.getByRole("button", { name: "Kraken sync" }),
+  ).toHaveAccessibleDescription(
+    "Last Kraken sync hit a problem. Details and Sync on Accounts.",
+  );
+});
+
 test("a disconnected Kraken says so, and the ↻ no longer names it", async () => {
   renderPage(overviewFixture({ exchanges: [exchange({ connected: false })] }));
   await header();
