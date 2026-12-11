@@ -22,7 +22,7 @@
     "@dnd-kit/utilities": "3.2.2",
     "@fontsource-variable/inter": "5.3.1",
     "@fontsource/jetbrains-mono": "5.3.1",
-    "@tanstack/react-query": "5.102.8",
+    "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.170.33",
     "@zxcvbn-ts/core": "4.2.0",
     "@zxcvbn-ts/language-common": "4.1.3",
