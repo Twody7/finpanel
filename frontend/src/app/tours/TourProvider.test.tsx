@@ -15,7 +15,9 @@ import i18n from "@/shared/i18n";
 import { useGuide } from "@/app/guide";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
-import { resetPendingTours } from "./api";
+import { useMediaQuery } from "@/shared/useMediaQuery";
+import { resetPendingTours, useSetToursOff } from "./api";
+import { usePageTour } from "./pageTour";
 import { TOURS, registerTour } from "./registry";
 import { ShowMeAround } from "./ShowMeAround";
 import { TourProvider } from "./TourProvider";
@@ -387,11 +389,57 @@ function SlowPage() {
   );
 }
 
+/**
+ * What the app puts around the page: the account menu's replay of the page's tour ("Replay",
+ * as Layout's item does), a phone Menu button, controls that start a replay and then leave
+ * the page (as the account menu and the drawer do), a way to turn tours off, and the tour
+ * running now.
+ */
+function Chrome() {
+  const { start, running } = useTour();
+  const phone = !useMediaQuery("(min-width: 768px)");
+  const id = usePageTour(phone);
+  const setOff = useSetToursOff();
+  const [gone, setGone] = useState<string[]>([]);
+  const leaving = (name: string, returnTo?: "menu") =>
+    !gone.includes(name) && (
+      <button
+        type="button"
+        onClick={() => {
+          if (!id) return;
+          start(id, { replay: true, returnTo });
+          setGone((g) => [...g, name]);
+        }}
+      >
+        {name}
+      </button>
+    );
+  return (
+    <>
+      {id && (
+        <button type="button" onClick={() => start(id, { replay: true })}>
+          Replay
+        </button>
+      )}
+      <button type="button" data-tour="welcome.menu">
+        Phone menu
+      </button>
+      {leaving("From the drawer", "menu")}
+      {leaving("From the account menu")}
+      <button type="button" onClick={() => setOff(true)}>
+        Turn tours off
+      </button>
+      <output aria-label="Running tour">{running ?? ""}</output>
+    </>
+  );
+}
+
 function makeRouter(path: string) {
   const root = createRootRoute({
     component: () => (
       <TourProvider>
         <GuideButtons />
+        <Chrome />
         <main id="content" tabIndex={-1}>
           <Outlet />
         </main>
@@ -525,6 +573,7 @@ function setup(path: string, tours: Tours = { seen: [], off: false }) {
 }
 
 const tourCard = (name = "Test tour") => screen.findByRole("dialog", { name });
+const runningTour = () => screen.getByRole("status", { name: "Running tour" });
 const overlay = () => document.querySelector(".z-\\[70\\]");
 
 describe("TourProvider", () => {
@@ -590,9 +639,7 @@ describe("TourProvider", () => {
   it("Next on a click step makes the move itself", async () => {
     const user = userEvent.setup();
     const { router } = setup("/a", { seen: ["expenses"], off: false });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     await user.click(
       within(await tourCard()).getByRole("button", { name: "Next" }),
     );
@@ -608,9 +655,7 @@ describe("TourProvider", () => {
   it("Back across routes goes back to the step's page", async () => {
     const user = userEvent.setup();
     const { router } = setup("/a", { seen: ["expenses"], off: false });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     await user.click(
       within(await tourCard()).getByRole("button", { name: "Next" }),
     );
@@ -683,14 +728,13 @@ describe("TourProvider", () => {
     expect(screen.queryByRole("dialog", { name: "Test tour" })).toBeNull();
   });
 
-  it("with tours off nothing starts, but Show me around replays from step 1 and marks nothing", async () => {
+  it("with tours off nothing starts and Show me around never shows; the menu's replay runs from step 1 and marks the tour seen", async () => {
     const user = userEvent.setup();
     const { puts } = setup("/a", { seen: [], off: true });
-    const button = await screen.findByRole("button", {
-      name: "Show me around",
-    });
+    const button = await screen.findByRole("button", { name: "Replay" });
     await new Promise((r) => setTimeout(r, 400));
     expect(screen.queryByRole("dialog", { name: "Test tour" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
 
     await user.click(button);
     const card = await tourCard();
@@ -700,7 +744,7 @@ describe("TourProvider", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Test tour" })).toBeNull(),
     );
-    expect(puts).toEqual([]);
+    await waitFor(() => expect(puts).toEqual(["expenses"]));
   });
 
   it("a dialog open on arrival holds the start until it closes", async () => {
@@ -758,9 +802,7 @@ describe("TourProvider", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup("/m", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     let card = await tourCard("Missing tour");
     expect(within(card).getByText("1 of 3")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Next" }));
@@ -784,9 +826,7 @@ describe("TourProvider", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup("/h", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     // A replay on the loaded page knows at once the hidden step won't show.
     const card = await tourCard("Hidden tour");
     expect(within(card).getByText("1 of 2")).toBeInTheDocument();
@@ -798,9 +838,7 @@ describe("TourProvider", () => {
   it("titleFromTarget takes the card's title from the highlighted control's text", async () => {
     const user = userEvent.setup();
     setup("/h", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     // Next from "here" skips the hidden step, known absent, and lands on "last".
     await user.click(
       within(await tourCard("Hidden tour")).getByRole("button", {
@@ -851,35 +889,25 @@ describe("TourProvider", () => {
   it("while nothing is drawn yet, Esc is a silent reset: no mark, and Tab is left alone", async () => {
     const user = userEvent.setup();
     const { puts } = setup("/e");
-    await screen.findByRole("button", { name: "Show me around" });
-    // The tour starts with nothing to show: Show me around hides, nothing is drawn.
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Show me around" }),
-      ).toBeNull(),
-    );
+    // The tour starts with nothing to show: nothing is drawn.
+    await waitFor(() => expect(runningTour()).toHaveTextContent("investments"));
     expect(overlay()).toBeNull();
     const first = screen.getByRole("button", { name: "First button" });
     first.focus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Second button" })).toHaveFocus();
     await user.keyboard("{Escape}");
-    expect(
-      await screen.findByRole("button", { name: "Show me around" }),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(runningTour()).toHaveTextContent(""));
     await new Promise((r) => setTimeout(r, 300));
     expect(puts).toEqual([]);
     expect(screen.queryByRole("dialog", { name: "Empty tour" })).toBeNull();
+    // A tour that gave up for want of anything to show isn't held back: nothing to offer.
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
   });
 
   it("while nothing is drawn yet, a route change is a silent reset with no mark", async () => {
     const { router, puts } = setup("/e");
-    await screen.findByRole("button", { name: "Show me around" });
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Show me around" }),
-      ).toBeNull(),
-    );
+    await waitFor(() => expect(runningTour()).toHaveTextContent("investments"));
     await nav(router, "/c");
     await new Promise((r) => setTimeout(r, 300));
     expect(puts).toEqual([]);
@@ -889,11 +917,7 @@ describe("TourProvider", () => {
   it("while nothing is drawn yet, leaving a tour whose steps carry routes is a silent reset: no mark, no card", async () => {
     const { router, puts } = setup("/r");
     await screen.findByText("Routed page");
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Show me around" }),
-      ).toBeNull(),
-    );
+    await waitFor(() => expect(runningTour()).toHaveTextContent("admin"));
     // Any frame showing its card would be caught here.
     let flashed = false;
     const seen = new MutationObserver(() => {
@@ -911,9 +935,7 @@ describe("TourProvider", () => {
   it("crossing 768px refilters the steps; a target without a box shows its card with no cut-out", async () => {
     const user = userEvent.setup();
     setup("/w", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     const card = await tourCard("Width tour");
     expect(within(card).getByText("Rail title")).toBeInTheDocument();
     expect(within(card).getByText("1 of 2")).toBeInTheDocument();
@@ -942,9 +964,7 @@ describe("TourProvider", () => {
   it("a click step without `to`: clicking the control moves on once the next step's control shows", async () => {
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     await user.click(
       within(await tourCard("Drawer tour")).getByRole("button", {
         name: "Next",
@@ -971,9 +991,7 @@ describe("TourProvider", () => {
   it("a click step without `to`: Next opens the registered drawer, then moves on", async () => {
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     await user.click(
       within(await tourCard("Drawer tour")).getByRole("button", {
         name: "Next",
@@ -1014,22 +1032,121 @@ describe("TourProvider", () => {
     expect(await tourCard("Guide tour")).toBeInTheDocument();
   });
 
-  it("Show me around is hidden while a tour runs and absent where there is no tour", async () => {
+  it("a tour that ends on another tour's page holds that one back: Show me around shows with the page, replays it, and never comes back", async () => {
     const user = userEvent.setup();
-    const { router } = setup("/c", { seen: [], off: true });
-    await screen.findByText("No tour here");
+    const { router, puts } = setup("/a");
+    await user.click(
+      within(await tourCard()).getByRole("button", { name: "Start" }),
+    );
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText("One title")),
+    );
+    // Never while a tour runs, even one of another page.
     expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
 
-    await nav(router, "/a");
-    const button = await screen.findByRole("button", {
-      name: "Show me around",
-    });
-    await user.click(button);
-    await tourCard();
+    // A link out of the tour ends it on /m, whose own tour has not been seen.
+    await nav(router, "/m");
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("button", { name: "Show me around" }),
+        ).toBeInTheDocument(),
+      // With the page, not after the auto start's settling time.
+      { timeout: 100 },
+    );
+    await waitFor(() => expect(puts).toEqual(["expenses"]));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("dialog", { name: "Missing tour" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Show me around" }));
+    const card = await tourCard("Missing tour");
+    // A replay: no opening card.
+    expect(within(card).getByText("Here title")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "End tour" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Missing tour" })).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+    await waitFor(() => expect(puts).toEqual(["expenses", "plan"]));
+    await new Promise((r) => setTimeout(r, 400));
     expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
   });
 
-  it("Show me around on a page missing some steps counts only what is there: 1 of 1, Done", async () => {
+  it("Show me around stays away on a first visit, once the tour is seen, and with tours off", async () => {
+    const first = setup("/a");
+    await tourCard();
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+    first.view.unmount();
+
+    for (const tours of [
+      { seen: ["expenses"], off: false },
+      { seen: [], off: true },
+    ]) {
+      const { view } = setup("/a", tours);
+      await screen.findByRole("button", { name: "Replay" });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(
+        screen.queryByRole("button", { name: "Show me around" }),
+      ).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Test tour" })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("turning tours off hides a held Show me around at once", async () => {
+    const user = userEvent.setup();
+    const { router } = setup("/a");
+    await user.click(
+      within(await tourCard()).getByRole("button", { name: "Start" }),
+    );
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText("One title")),
+    );
+    await nav(router, "/m");
+    await screen.findByRole("button", { name: "Show me around" });
+    await user.click(screen.getByRole("button", { name: "Turn tours off" }));
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+    // The menu's replay stays.
+    expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+  });
+
+  it("a seen write that failed never brings Show me around back", async () => {
+    const user = userEvent.setup();
+    const { router, queryClient } = setup("/a");
+    server.use(
+      http.put(
+        "/api/v1/auth/tours/plan",
+        () => new HttpResponse(null, { status: 500 }),
+      ),
+    );
+    await user.click(
+      within(await tourCard()).getByRole("button", { name: "Start" }),
+    );
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText("One title")),
+    );
+    await nav(router, "/m");
+    await user.click(
+      await screen.findByRole("button", { name: "Show me around" }),
+    );
+    await user.click(
+      within(await tourCard("Missing tour")).getByRole("button", {
+        name: "End tour",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Missing tour" })).toBeNull(),
+    );
+    // The server still says unseen; the write waiting to be retried wins.
+    await act(() => queryClient.refetchQueries({ queryKey: ["session"] }));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("button", { name: "Show me around" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Missing tour" })).toBeNull();
+  });
+
+  it("a replay on a page missing some steps counts only what is there: 1 of 1, Done", async () => {
     registerTour({
       id: "dashboard",
       icon: null,
@@ -1043,15 +1160,13 @@ describe("TourProvider", () => {
     });
     const user = userEvent.setup();
     setup("/", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     const card = await screen.findByRole("dialog");
     expect(within(card).getByText("1 of 1")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Done" })).toBeVisible();
   });
 
-  it("Show me around clicked while the page still loads waits for it, and skips nothing", async () => {
+  it("a replay asked for while the page still loads waits for it, and skips nothing", async () => {
     registerTour({
       id: "accounts",
       icon: null,
@@ -1062,9 +1177,7 @@ describe("TourProvider", () => {
     const gate = holdSlowPage();
     const user = userEvent.setup();
     setup("/s", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     // Its control isn't in the page yet: the replay waits rather than count it missing.
     expect(screen.getByText("Loading")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "K tour" })).toBeNull();
@@ -1078,9 +1191,7 @@ describe("TourProvider", () => {
   it("a replay counts the closed drawer's entries that are in the page, not the ones it doesn't list", async () => {
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     expect(
       within(await tourCard("Drawer tour")).getByText("1 of 4"),
     ).toBeInTheDocument();
@@ -1120,9 +1231,7 @@ describe("TourProvider", () => {
     wide = false;
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     const card = () => screen.getByRole("dialog", { name: "Drawer tour" });
     await tourCard("Drawer tour");
     await user.click(within(card()).getByRole("button", { name: "Next" }));
@@ -1153,19 +1262,39 @@ describe("TourProvider", () => {
     expect(await tourCard("Guide tour")).toBeInTheDocument();
   });
 
-  it("when a replay ends, the focus goes back to Show me around", async () => {
+  it("when a replay ends, the focus goes back to the control that started it", async () => {
     const user = userEvent.setup();
     setup("/a", { seen: [], off: true });
-    const button = await screen.findByRole("button", {
-      name: "Show me around",
-    });
+    const button = await screen.findByRole("button", { name: "Replay" });
     await user.click(button);
     const card = await tourCard();
     await user.click(within(card).getByRole("button", { name: "End tour" }));
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("a replay from the phone drawer, whose control is gone at the end, gives the focus to the Menu button", async () => {
+    const user = userEvent.setup();
+    setup("/a", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "From the drawer" }),
+    );
+    const card = await tourCard();
+    await user.click(within(card).getByRole("button", { name: "End tour" }));
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Show me around" }),
-      ).toHaveFocus(),
+      expect(screen.getByRole("button", { name: "Phone menu" })).toHaveFocus(),
+    );
+  });
+
+  it("a replay from a control that is gone at the end, not in the drawer, gives the focus to the page", async () => {
+    const user = userEvent.setup();
+    setup("/a", { seen: [], off: true });
+    await user.click(
+      await screen.findByRole("button", { name: "From the account menu" }),
+    );
+    const card = await tourCard();
+    await user.click(within(card).getByRole("button", { name: "End tour" }));
+    await waitFor(() =>
+      expect(document.getElementById("content")).toHaveFocus(),
     );
   });
 
@@ -1174,9 +1303,7 @@ describe("TourProvider", () => {
     slotAlways = true;
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     const card = await tourCard("Drawer tour");
     expect(card.closest("[data-tour-slot]")).toBeNull();
     expect(card.closest("nav")).toBeNull();
@@ -1187,9 +1314,7 @@ describe("TourProvider", () => {
     wide = false;
     const user = userEvent.setup();
     setup("/p", { seen: [], off: true });
-    await user.click(
-      await screen.findByRole("button", { name: "Show me around" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Replay" }));
     let card = await tourCard("Drawer tour");
     expect(card.closest("[data-tour-slot]")).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Next" }));

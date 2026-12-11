@@ -23,7 +23,7 @@ export function subscribeTours(listener: () => void): () => void {
 
 /**
  * The tour that belongs to a pathname. `/` is the welcome on its own, and the Dashboard tour when
- * replayed with Show me around. Otherwise the one registered tour whose `matches` accepts it.
+ * replayed from the account menu. Otherwise the one registered tour whose `matches` accepts it.
  */
 export function tourForPath(
   pathname: string,

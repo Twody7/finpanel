@@ -45,6 +45,7 @@ import {
 } from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 import { GuidePanelHost } from "./guide";
+import { usePageTour } from "./tours/pageTour";
 import { useTour } from "./tours/TourContext";
 
 const PIN_KEY = "sidebarPinned";
@@ -856,6 +857,7 @@ function AccountMenu({
           >
             {t("tours.common.welcomeReplay")}
           </Button>
+          <PageTourItem phone={false} onStart={() => close(false)} />
           <Button
             variant="secondary"
             size="sm"
@@ -868,6 +870,42 @@ function AccountMenu({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Replays the tour of the page in view, named after it ("Expenses tour", the Dashboard tour on
+ * `/`, the Accounts tour on Admin → Accounts), right below Welcome tour. Absent where the page
+ * has no tour or nothing to show on this device; offered with tours off too. From the phone
+ * drawer, the focus comes back to Menu when the tour ends.
+ */
+function PageTourItem({
+  phone,
+  onStart,
+}: {
+  phone: boolean;
+  onStart: () => void;
+}) {
+  const { t } = useTranslation();
+  const { start } = useTour();
+  const id = usePageTour(phone);
+  if (!id) return null;
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      className="w-full justify-start"
+      icon={<Compass aria-hidden="true" className="h-4 w-4" />}
+      onClick={() => {
+        onStart();
+        start(
+          id,
+          phone ? { replay: true, returnTo: "menu" } : { replay: true },
+        );
+      }}
+    >
+      {t(`tours.${id}.name`)}
+    </Button>
   );
 }
 
@@ -888,11 +926,12 @@ function DrawerFooter({ onStartTour }: { onStartTour: () => void }) {
         icon={<Compass aria-hidden="true" className="h-4 w-4" />}
         onClick={() => {
           onStartTour();
-          start("welcome", { replay: true });
+          start("welcome", { replay: true, returnTo: "menu" });
         }}
       >
         {t("tours.common.welcomeReplay")}
       </Button>
+      <PageTourItem phone onStart={onStartTour} />
       <div className="flex items-center justify-between gap-2">
         {data?.user.username ? (
           <span

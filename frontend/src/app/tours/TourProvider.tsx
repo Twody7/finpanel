@@ -27,6 +27,7 @@ import { useMediaQuery } from "@/shared/useMediaQuery";
 import { AppLink } from "../AppLink";
 import { useGuide } from "../guide";
 import { useMarkTourSeen, useSetToursOff, useToursState } from "./api";
+import { hasSteps } from "./pageTour";
 import {
   IDLE,
   counter,
@@ -150,18 +151,17 @@ const focusable = (el: HTMLElement | null): el is HTMLElement =>
   (typeof el.checkVisibility !== "function" || el.checkVisibility());
 
 /**
- * Focus back where it was when the tour began, if that is still usable. A replay's Show me
- * around may have been rendered again meanwhile: the one on the page now takes it. Else the
- * page itself.
+ * Focus back where it was when the tour began, if that is still usable. Else, for a run
+ * started from the phone drawer (closed since), the Menu button that opens it. Else the page.
  */
-function restoreFocus(saved: HTMLElement | null, replay: boolean) {
-  const replayButton = replay
-    ? document.querySelector<HTMLElement>("[data-tour-replay]")
+function restoreFocus(saved: HTMLElement | null, menu: boolean) {
+  const menuButton = menu
+    ? document.querySelector<HTMLElement>('[data-tour="welcome.menu"]')
     : null;
   const to = focusable(saved)
     ? saved
-    : focusable(replayButton)
-      ? replayButton
+    : focusable(menuButton)
+      ? menuButton
       : document.getElementById("content");
   to?.focus({ preventScroll: true });
 }
@@ -242,7 +242,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const fetchingRef = useRef(fetching);
   fetchingRef.current = fetching;
   /** A replay asked for while the page was still loading: it starts once the page settles. */
-  const [pendingReplay, setPendingReplay] = useState<TourId | null>(null);
+  const [pendingReplay, setPendingReplay] = useState<{
+    id: TourId;
+    returnTo?: "menu";
+  } | null>(null);
   const desktopRef = useRef(desktop);
   desktopRef.current = desktop;
 
@@ -250,6 +253,9 @@ export function TourProvider({ children }: { children: ReactNode }) {
   const savedFocus = useRef<HTMLElement | null>(null);
   /** No tour starts on its own on this path (a tour just ended or gave up here). */
   const blocked = useRef<string | null>(null);
+  /** The path a tour last ended on, until the next route change: the page's own tour, kept
+   *  from starting there, is what Show me around offers (`held`). */
+  const [endedOn, setEndedOn] = useState<string | null>(null);
   /** The path the tour itself is moving to; any other route change ends it. */
   const navigatingTo = useRef<string | null>(null);
   /** A click step's `to`: the tour moves on once it has rendered. */
@@ -265,12 +271,12 @@ export function TourProvider({ children }: { children: ReactNode }) {
   /** Stops the watch a click step without `to` left running (see advanceWhenNextShows). */
   const stopAdvanceWatch = useRef<(() => void) | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  /** Whether the run is a replay (focus may go back to Show me around after it). */
-  const replayRun = useRef(false);
+  /** The run was started from the phone drawer: focus may go back to Menu after it. */
+  const fromDrawer = useRef(false);
   /** Where focus goes once the tour's layers are gone and the page has re-rendered. */
   const pendingFocus = useRef<{
     el: HTMLElement | null;
-    replay: boolean;
+    menu: boolean;
   } | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<Found | null>(null);
@@ -291,7 +297,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     // A replay counts what isn't on the page as missing: wait until the page has loaded, or
     // a control still to come (Expenses' month switcher) would be skipped.
     if (opts?.replay && fetchingRef.current > 0) {
-      setPendingReplay(id);
+      setPendingReplay({ id, returnTo: opts.returnTo });
       return;
     }
     startPath.current = pathRef.current;
@@ -311,7 +317,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     setLayout(null);
     const phone = !desktopRef.current;
     const replay = !!opts?.replay;
-    replayRun.current = replay;
+    fromDrawer.current = opts?.returnTo === "menu";
     dispatch({
       type: "start",
       def: d,
@@ -330,7 +336,10 @@ export function TourProvider({ children }: { children: ReactNode }) {
     if (!pendingReplay || fetching > 0) return;
     const timer = setTimeout(() => {
       setPendingReplay(null);
-      start(pendingReplay, { replay: true });
+      start(pendingReplay.id, {
+        replay: true,
+        returnTo: pendingReplay.returnTo,
+      });
     }, SETTLE_MS);
     return () => clearTimeout(timer);
   }, [pendingReplay, fetching, start]);
@@ -352,15 +361,33 @@ export function TourProvider({ children }: { children: ReactNode }) {
 
   const holdsRail = !!step && !!step.target && !!def?.holdsRail && desktop;
 
+  // The page's own tour, kept from starting because another tour ended here: offered by Show
+  // me around from the first render after that end, until it is seen. Never while a run is
+  // on screen or ending (its seen mark is written with the reset), with tours off, or when it
+  // has nothing to show on this device.
+  const pageTour = tourForPath(pathname);
+  const pageDef = pageTour ? TOURS.get(pageTour) : undefined;
+  const held: TourId | null =
+    state.phase === "idle" &&
+    !pendingReplay &&
+    !tours.off &&
+    endedOn === pathname &&
+    !!pageDef &&
+    !tours.seen.includes(pageDef.id) &&
+    hasSteps(pageDef, !desktop)
+      ? pageDef.id
+      : null;
+
   const api = useMemo<TourApi>(
     () => ({
       running: running?.tour ?? null,
+      held,
       start,
       holdsRail,
       drawerSlot,
       registerDrawer,
     }),
-    [running?.tour, start, holdsRail, drawerSlot, registerDrawer],
+    [running?.tour, held, start, holdsRail, drawerSlot, registerDrawer],
   );
 
   // ---- Ending ---------------------------------------------------------------------------
@@ -374,7 +401,11 @@ export function TourProvider({ children }: { children: ReactNode }) {
     handledEnd.current = state;
     // A tour that comes due here now waits for a later visit (one at a time). Go to Accounts
     // is on its way to the page whose tour comes due on arrival.
-    if (state.reason !== "goToAccounts") blocked.current = pathRef.current;
+    if (state.reason !== "goToAccounts") {
+      blocked.current = pathRef.current;
+      setEndedOn(pathRef.current);
+    }
+    // In the same effect as the reset: the run is never off screen with its tour unseen.
     if (state.markSeen) markSeen(state.tour);
     if (state.setOff) setToursOff(true);
     navigatingTo.current = null;
@@ -390,19 +421,19 @@ export function TourProvider({ children }: { children: ReactNode }) {
         : null;
     pendingFocus.current = {
       el: opener ?? savedFocus.current,
-      replay: state.replay,
+      menu: fromDrawer.current,
     };
     savedFocus.current = null;
     dispatch({ type: "reset" });
   }, [state, markSeen, setToursOff, slot]);
 
-  // After the reset has rendered (Show me around shown again), on the next frame.
+  // After the reset has rendered, on the next frame.
   useEffect(() => {
     if (state.phase !== "idle" || !pendingFocus.current) return;
-    const { el, replay } = pendingFocus.current;
+    const { el, menu } = pendingFocus.current;
     pendingFocus.current = null;
     const raf = requestAnimationFrame(() => {
-      if (!isRunning(stateRef.current)) restoreFocus(el, replay);
+      if (!isRunning(stateRef.current)) restoreFocus(el, menu);
     });
     return () => cancelAnimationFrame(raf);
   }, [state.phase]);
@@ -415,6 +446,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     lastPath.current = pathname;
     clock.current.movedAt = Date.now();
     if (blocked.current !== pathname) blocked.current = null;
+    setEndedOn((p) => (p === pathname ? p : null));
     if (ending.current || !isRunning(stateRef.current)) {
       navigatingTo.current = null;
       return;
@@ -487,7 +519,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
         setHoldTick((n) => n + 1);
         return;
       }
-      if (forDevice(d.steps, !desktopRef.current).length <= firstStep(d)) {
+      if (!hasSteps(d, !desktopRef.current)) {
         blocked.current = pathname;
         return;
       }

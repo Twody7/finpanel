@@ -124,11 +124,11 @@ describe("tour engine", () => {
     expect(s).toBe(IDLE);
   });
 
-  it("a replay starts at step 1 and its end marks nothing", () => {
+  it("a replay starts at step 1, and its end marks it seen like any run's", () => {
     let s = start(ABC, true);
     expect(s).toMatchObject({ phase: "step", index: 1, replay: true });
     s = next(s, { type: "end", reason: "close" });
-    expect(s).toMatchObject({ phase: "ended", markSeen: false });
+    expect(s).toMatchObject({ phase: "ended", markSeen: true });
   });
 
   it("a tour without an opening card starts on its first step", () => {
