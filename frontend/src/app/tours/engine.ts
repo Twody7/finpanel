@@ -1,7 +1,7 @@
 import type { TourDefinition, TourId, TourStep } from "./types";
 
-/** How a tour ended. Every one marks it seen unless it was a replay; `stopAll` also turns
- *  tours off. `external-navigation` is a route change the tour didn't make (Back, a link, a
+/** How a tour ended. Every one marks it seen, a replay's too (else a held Show me around
+ *  would come back after it); `stopAll` also turns tours off. `external-navigation` is a route change the tour didn't make (Back, a link, a
  *  typed address). */
 export type EndReason =
   | "notNow"
@@ -108,7 +108,7 @@ function ended(
     tour: s.tour,
     replay: s.replay,
     reason,
-    markSeen: !s.replay,
+    markSeen: true,
     setOff: reason === "stopAll",
   };
 }

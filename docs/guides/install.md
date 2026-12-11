@@ -214,7 +214,7 @@ docker compose up -d
 
 ## Your first month
 
-Once a bank is connected ([Enable Banking guide](enable-banking.md)), a few settings make finpanel follow your month. Each page also offers a short tour the first time you open it; **Show me around**, at the top of a page, plays it again, and **Welcome tour** in the account menu replays the quick look at where everything lives.
+Once a bank is connected ([Enable Banking guide](enable-banking.md)), a few settings make finpanel follow your month. Each page also offers a short tour the first time you open it. The account menu plays them again: **Welcome tour** replays the quick look at where everything lives, and the item below it (**Expenses tour** on Expenses, for one) replays the tour of the page you are on.
 
 - **Account roles**: in Admin → Accounts, open an account's **Manage** and give it a role: Everyday for the accounts that pay the bills, Savings or Investing for where the rest goes. New accounts ask for a name and a role as they arrive.
 - **Show in Expenses**, in the same place, decides whether an account's entries are listed in Expenses. A role sets it (on for Everyday, off for Savings and Investing); you can change it.

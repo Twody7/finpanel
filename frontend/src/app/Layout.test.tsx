@@ -17,7 +17,9 @@ import {
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
 import { Layout } from "./Layout";
+import { TOURS, registerTour } from "./tours/registry";
 import { TourContext, type TourApi } from "./tours/TourContext";
+import type { TourStep } from "./tours/types";
 
 test("the section link is current on one of its pages", async () => {
   const rootRoute = createRootRoute({
@@ -610,6 +612,7 @@ describe("guided tours in the layout", () => {
   function api(over: Partial<TourApi> = {}): TourApi {
     return {
       running: null,
+      held: null,
       start: vi.fn(),
       holdsRail: false,
       drawerSlot: vi.fn(),
@@ -618,7 +621,7 @@ describe("guided tours in the layout", () => {
     };
   }
 
-  function showWith(value: TourApi) {
+  function showWith(value: TourApi, path = "/") {
     const rootRoute = createRootRoute({
       component: () => (
         <TestProviders>
@@ -630,11 +633,56 @@ describe("guided tours in the layout", () => {
         </TestProviders>
       ),
     });
+    const child = (p: string) =>
+      createRoute({ getParentRoute: () => rootRoute, path: p });
     const router = createRouter({
-      routeTree: rootRoute,
-      history: createMemoryHistory({ initialEntries: ["/"] }),
+      routeTree: rootRoute.addChildren([
+        child("/"),
+        child("/expenses/{-$tab}"),
+        child("/admin/{-$tab}"),
+      ]),
+      history: createMemoryHistory({ initialEntries: [path] }),
     });
     return render(<RouterProvider router={router} />);
+  }
+
+  const look = (id: string, device?: "phone" | "desktop"): TourStep => ({
+    id,
+    target: `t.${id}`,
+    kind: "look",
+    ...(device ? { device } : {}),
+  });
+  const intro: TourStep = { id: "intro", target: null, kind: "centred" };
+  /** The page tours the menus may offer (the real ones register with their pages). */
+  function registerPageTours() {
+    registerTour({
+      id: "dashboard",
+      icon: null,
+      opening: false,
+      matches: () => false,
+      steps: [look("months")],
+    });
+    registerTour({
+      id: "accounts",
+      icon: null,
+      opening: true,
+      matches: (p) => p === "/admin/accounts",
+      steps: [intro, look("list")],
+    });
+    registerTour({
+      id: "admin",
+      icon: null,
+      opening: true,
+      matches: (p) => p.startsWith("/admin") && p !== "/admin/accounts",
+      steps: [intro, look("tabs")],
+    });
+  }
+  afterEach(() => TOURS.clear());
+
+  async function openAccountMenu() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^account/i }));
+    return { user, panel: screen.getByRole("group", { name: /^account$/i }) };
   }
 
   const nav = () => document.getElementById("main-nav") as HTMLElement;
@@ -670,7 +718,90 @@ describe("guided tours in the layout", () => {
       const menu = await screen.findByRole("button", { name: "Menu" });
       await user.click(menu);
       await user.click(screen.getByRole("button", { name: "Welcome tour" }));
-      expect(value.start).toHaveBeenCalledWith("welcome", { replay: true });
+      // Its control is gone once the drawer closes: the focus comes back to Menu.
+      expect(value.start).toHaveBeenCalledWith("welcome", {
+        replay: true,
+        returnTo: "menu",
+      });
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.matchMedia = realMatchMedia;
+    }
+  });
+
+  test.each([
+    ["/", "Dashboard tour", "dashboard"],
+    ["/admin/accounts", "Accounts tour", "accounts"],
+    ["/admin/integrations", "Admin tour", "admin"],
+  ])(
+    "on %s the account menu offers the %s right below Welcome tour, even with tours off",
+    async (path, label, id) => {
+      registerPageTours();
+      const value = api();
+      // The test session carries no tours: it reads as off.
+      showWith(value, path);
+      const { user, panel } = await openAccountMenu();
+      const welcome = within(panel).getByRole("button", {
+        name: "Welcome tour",
+      });
+      const item = within(panel).getByRole("button", { name: label });
+      expect(welcome.nextElementSibling).toBe(item);
+      expect(item).toHaveClass("w-full", "justify-start");
+      await user.click(item);
+      expect(value.start).toHaveBeenCalledWith(id, { replay: true });
+      expect(screen.getByRole("button", { name: /^account/i })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    },
+  );
+
+  test("the account menu offers no page tour where the page has none, or none on this device", async () => {
+    registerPageTours();
+    // Expenses has no tour registered here.
+    const first = showWith(api(), "/expenses");
+    let { panel } = await openAccountMenu();
+    expect(
+      within(panel)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Welcome tour", "Log out"]);
+    first.unmount();
+
+    // A tour whose steps are all for phones has nothing to show on a desktop.
+    TOURS.clear();
+    registerTour({
+      id: "dashboard",
+      icon: null,
+      opening: false,
+      matches: () => false,
+      steps: [look("months", "phone")],
+    });
+    showWith(api(), "/");
+    ({ panel } = await openAccountMenu());
+    expect(
+      within(panel).queryByRole("button", { name: "Dashboard tour" }),
+    ).toBeNull();
+  });
+
+  test("on a phone the drawer's footer offers the page's tour below Welcome tour, closing the drawer first", async () => {
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = phone;
+    try {
+      registerPageTours();
+      const value = api();
+      showWith(value, "/admin/accounts");
+      const user = userEvent.setup();
+      const menu = await screen.findByRole("button", { name: "Menu" });
+      await user.click(menu);
+      const welcome = screen.getByRole("button", { name: "Welcome tour" });
+      const item = screen.getByRole("button", { name: "Accounts tour" });
+      expect(welcome.nextElementSibling).toBe(item);
+      await user.click(item);
+      expect(value.start).toHaveBeenCalledWith("accounts", {
+        replay: true,
+        returnTo: "menu",
+      });
       expect(menu).toHaveAttribute("aria-expanded", "false");
     } finally {
       window.matchMedia = realMatchMedia;

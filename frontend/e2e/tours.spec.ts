@@ -92,13 +92,19 @@ test("a first visit offers the tour; Start, Next, a click step, then End tour is
   await expect(page.getByRole("button", { name: "End tour" })).toHaveCount(0);
 });
 
-test("Show me around replays the page's tour from its first step", async ({
+test("the account menu replays the page's tour from its first step", async ({
   page,
 }) => {
   // Seen already, so no opening card comes first, whether or not the test above ran.
   await markSeen(page, "expenses");
   await page.goto("/expenses");
-  await page.getByRole("button", { name: "Show me around" }).click();
+  await expect(page.getByRole("heading", { name: "Expenses" })).toBeVisible();
+  // A seen tour is never offered in the page's header: the account menu replays it.
+  await expect(
+    page.getByRole("button", { name: "Show me around" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Expenses tour" }).click();
   // A replay skips the opening card and lands on the first step.
   const card = page.getByRole("dialog", { name: "Expenses tour" });
   await expect(

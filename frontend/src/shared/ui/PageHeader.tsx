@@ -33,8 +33,9 @@ export function PageHeader({
       </div>
       {actions && (
         // Capped at the header's width, so a wide control (a period frame that scrolls
-        // inside itself) can't push the page sideways on a phone.
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        // inside itself) can't push the page sideways on a phone. Hidden when its actions
+        // render nothing (a Show me around not offered), so a wrapped header gains no gap.
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 empty:hidden">
           {actions}
         </div>
       )}
