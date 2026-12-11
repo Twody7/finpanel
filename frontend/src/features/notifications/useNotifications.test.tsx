@@ -511,6 +511,23 @@ test("a failed Kraken sync with no error text still points to its row's Sync", a
   ).toBe("Press Sync on its row to try again.");
 });
 
+test("a Kraken try whose time is long past is a warning again, pointing to Sync", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      last_sync_status: "error",
+      last_sync_error: "Kraken isn't answering.",
+      sync_retry_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    },
+  ]);
+  await waitFor(() =>
+    expect(
+      result.current.notifications.find((n) => n.key.startsWith("kraken:"))
+        ?.body,
+    ).toBe("Kraken isn't answering. Press Sync on its row to try again."),
+  );
+});
+
 test("a Kraken sync finpanel is trying again on its own raises nothing", async () => {
   const { result } = setup([], {}, [
     {

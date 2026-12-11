@@ -5,6 +5,7 @@ import { displayLocale } from "@/shared/format";
 import { InfoTip } from "@/shared/ui/InfoTip";
 import type { Overview } from "./api";
 import { clockTime, when } from "./units";
+import { retryPending } from "@/features/accounts/status";
 
 type Exchange = Overview["exchanges"][number];
 
@@ -40,7 +41,10 @@ export function krakenState(exchanges: Exchange[]): KrakenState | null {
   if (refused) return { kind: "refused", accountId: refused.account_id };
   const failed = connected.filter((e) => e.last_sync_status === "error");
   if (failed.length > 0) {
-    const tries = failed.map((e) => e.retry_at ?? null);
+    // A try long past its time was cut short: no retry is pending for that account.
+    const tries = failed.map((e) =>
+      retryPending(e.retry_at) ? (e.retry_at ?? null) : null,
+    );
     const retryAt = tries.every((at): at is string => at !== null)
       ? (tries.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null)
       : null;

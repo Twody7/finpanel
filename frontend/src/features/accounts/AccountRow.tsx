@@ -29,7 +29,7 @@ import { AppLink } from "@/app/AppLink";
 import { linkSentence } from "@/shared/linkSentence";
 import { clockTime } from "@/features/investments/units";
 import { bankName, isRenamed } from "./names";
-import { syncTone } from "./status";
+import { retryPending, syncTone } from "./status";
 import { isWallet, useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
@@ -737,10 +737,15 @@ function StatusCell({
       );
     case "negative":
       // Kraken didn't answer and finpanel tries again on its own: say when, not "Failed".
-      if (account.kind === "exchange" && account.sync_retry_at)
+      if (
+        account.kind === "exchange" &&
+        account.sync_retry_at &&
+        retryPending(account.sync_retry_at)
+      )
         return (
           <FailedStatus
             account={account}
+            keepTogether
             badge={<Badge tone="warning">{t("accounts.sync.retrying")}</Badge>}
             line={
               <Trans
@@ -790,6 +795,22 @@ function StatusCell({
   }
 }
 
+/** The words after a status badge and the ⓘ: as they are, or as one unit that wraps whole. */
+function AfterBadge({
+  together,
+  children,
+}: {
+  together: boolean;
+  children: ReactNode;
+}) {
+  if (!together) return <>{children}</>;
+  return (
+    <span className="inline-flex items-center gap-x-2 whitespace-nowrap">
+      {children}
+    </span>
+  );
+}
+
 /**
  * "Failed · Stale since …" (or, while Kraken is tried again, "Retrying · Next try at …") and
  * an icon button that opens the error below, inside the cell, so opening it grows the row
@@ -799,11 +820,15 @@ function FailedStatus({
   account,
   badge,
   line,
+  keepTogether = false,
 }: {
   account: Account;
   badge: ReactNode;
   /** The muted words beside the badge, if any. */
   line: ReactNode;
+  /** The words and the ⓘ wrap as one unit, under the badge, never the ⓘ alone ("Next try at
+   * 05:45 ⓘ" on a phone). */
+  keepTogether?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -814,24 +839,26 @@ function FailedStatus({
     <div className="flex min-w-0 flex-col gap-1">
       <div className={BADGE_LINE}>
         {badge}
-        {line && <span className="text-xs text-text-muted">{line}</span>}
-        {account.last_sync_error && (
-          <IconButton
-            size="sm"
-            label={label}
-            // Open looks different from closed: the info mark becomes a "fold away" chevron.
-            icon={
-              open ? (
-                <ChevronUp aria-hidden="true" className="h-4 w-4" />
-              ) : (
-                <Info aria-hidden="true" className="h-4 w-4" />
-              )
-            }
-            aria-expanded={open}
-            aria-controls={open ? errorId : undefined}
-            onClick={() => setOpen((o) => !o)}
-          />
-        )}
+        <AfterBadge together={keepTogether}>
+          {line && <span className="text-xs text-text-muted">{line}</span>}
+          {account.last_sync_error && (
+            <IconButton
+              size="sm"
+              label={label}
+              // Open looks different from closed: the info mark becomes a "fold away" chevron.
+              icon={
+                open ? (
+                  <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                  <Info aria-hidden="true" className="h-4 w-4" />
+                )
+              }
+              aria-expanded={open}
+              aria-controls={open ? errorId : undefined}
+              onClick={() => setOpen((o) => !o)}
+            />
+          )}
+        </AfterBadge>
       </div>
       {open && account.last_sync_error && (
         // A scroller the keyboard can reach, named for what it holds.

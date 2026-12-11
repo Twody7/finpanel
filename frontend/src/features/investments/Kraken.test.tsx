@@ -409,6 +409,22 @@ test("while finpanel tries Kraken again on its own, the tip says when", async ()
   );
 });
 
+test("a try whose time is long past reads as a problem, not a retry", async () => {
+  renderPage(
+    overviewFixture({
+      exchanges: [
+        exchange({ last_sync_status: "error", retry_at: at(24, 9, 50) }),
+      ],
+    }),
+  );
+  await header();
+  expect(
+    screen.getByRole("button", { name: "Kraken sync" }),
+  ).toHaveAccessibleDescription(
+    "Last Kraken sync hit a problem. Details and Sync on Accounts.",
+  );
+});
+
 test("one failed Kraken account with no try to come outweighs another being retried", async () => {
   renderPage(
     overviewFixture({

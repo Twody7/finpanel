@@ -1413,6 +1413,7 @@ describe("Sync on a row whose sync failed", () => {
 });
 
 describe("Sync on a Kraken row whose sync failed", () => {
+  afterEach(() => vi.useRealTimers());
   const failedKraken = {
     ...krakenAccount,
     display_name: "Trading",
@@ -1572,6 +1573,7 @@ describe("Sync on a Kraken row whose sync failed", () => {
 
   test("while finpanel tries again on its own, the row says Retrying and when, keeping the details", async () => {
     const retryAt = new Date(2026, 10, 20, 5, 45).toISOString();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 5, 40) });
     show([{ ...failedKraken, sync_retry_at: retryAt }], []);
     const row = await rowOf("Trading");
     const badge = within(row).getByText("Retrying");
@@ -1582,6 +1584,14 @@ describe("Sync on a Kraken row whose sync failed", () => {
     expect(next.tagName).toBe("TIME");
     expect(next).toHaveAttribute("datetime", retryAt);
     expect(next.parentElement).toHaveTextContent("Next try at 05:45");
+    // "Next try at …" and its ⓘ are one unit: on a narrow row they wrap together, under the
+    // badge, never the ⓘ alone.
+    const unit = within(row)
+      .getByRole("button", { name: "Error details: Trading" })
+      .closest(".whitespace-nowrap");
+    expect(unit).not.toBeNull();
+    expect(unit).toHaveTextContent("Next try at 05:45");
+    expect(unit).not.toHaveTextContent("Retrying");
     // Sync stays: no need to wait for the try.
     expect(
       within(row).getByRole("button", { name: "Sync Trading" }),
@@ -1594,6 +1604,22 @@ describe("Sync on a Kraken row whose sync failed", () => {
     expect(within(row).getByRole("group")).toHaveTextContent(
       "Kraken isn't answering.",
     );
+  });
+
+  test("a try whose time is long past reads as Failed, not Retrying", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 5, 50) });
+    show(
+      [
+        {
+          ...failedKraken,
+          sync_retry_at: new Date(2026, 10, 20, 5, 45).toISOString(),
+        },
+      ],
+      [],
+    );
+    const row = await rowOf("Trading");
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+    expect(within(row).queryByText("Retrying")).not.toBeInTheDocument();
   });
 
   test("with no try to come, the row says Failed as a bank's does", async () => {

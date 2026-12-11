@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { consentState, syncTone } from "@/features/accounts/status";
+import {
+  consentState,
+  retryPending,
+  syncTone,
+} from "@/features/accounts/status";
 import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
 import { backupStaleTitle, useBackupStatus } from "@/features/backup/useBackup";
 import {
@@ -169,7 +173,7 @@ export function useNotifications() {
             search: { replaceKey: a.id },
             dismissable: false,
           });
-        } else if (tone === "negative" && !a.sync_retry_at) {
+        } else if (tone === "negative" && !retryPending(a.sync_retry_at)) {
           out.push({
             key: `kraken:${a.id}:incomplete:${a.last_synced_at ?? ""}`,
             tone: "warning",
