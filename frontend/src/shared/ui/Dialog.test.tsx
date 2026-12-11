@@ -279,11 +279,14 @@ function Hosted({
   back,
   closeDisabled = false,
   withFocus = false,
+  editing = true,
 }: {
   hostClose: () => void;
   back: () => void;
   closeDisabled?: boolean;
   withFocus?: boolean;
+  /** False shows the host's own view only, as RowViewDialog opens before ✏️ is pressed. */
+  editing?: boolean;
 }) {
   const ref = createRef<HTMLInputElement>();
   return (
@@ -294,16 +297,18 @@ function Hosted({
         title="Corner Grocer"
         size="md"
         hosted={
-          <Dialog
-            open
-            size="md"
-            onClose={back}
-            title="Edit transaction"
-            closeDisabled={closeDisabled}
-            initialFocus={withFocus ? ref : undefined}
-          >
-            <input aria-label="Description" ref={ref} />
-          </Dialog>
+          editing && (
+            <Dialog
+              open
+              size="md"
+              onClose={back}
+              title="Edit transaction"
+              closeDisabled={closeDisabled}
+              initialFocus={withFocus ? ref : undefined}
+            >
+              <input aria-label="Description" ref={ref} />
+            </Dialog>
+          )
         }
       >
         <p>The view</p>
@@ -368,7 +373,12 @@ test("a hosted Dialog's closeDisabled holds the host's close button, Escape and 
 });
 
 test("a hosted Dialog's initialFocus is focused when it shows", () => {
-  render(<Hosted hostClose={() => {}} back={() => {}} withFocus />);
+  // As in the app: the host is already open on its view when the editor shows in it. A field
+  // inside a <dialog> not yet open can't take focus (browsers, and jsdom from 30.1).
+  const { rerender } = render(
+    <Hosted hostClose={() => {}} back={() => {}} withFocus editing={false} />,
+  );
+  rerender(<Hosted hostClose={() => {}} back={() => {}} withFocus />);
   expect(screen.getByRole("textbox", { name: "Description" })).toHaveFocus();
 });
 
