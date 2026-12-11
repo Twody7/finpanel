@@ -50,6 +50,7 @@ If Kraken refuses the key, the form says why and what to do:
 - **Cash** (euros, dollars and the like) is the Kraken account's balance in Admin → Accounts, converted to the account's currency at the day's European Central Bank rate. It counts in Cash available on the Dashboard, never in what your investments are worth. A currency with no rate yet is left out, and the balance keeps its last full figure until it has one; ⓘ on the row says so.
 - The Kraken account never shows in **Expenses**, and takes no entries added by hand: everything in it comes from Kraken.
 - Kraken is asked again **every six hours**, with **Sync all** in Admin → Accounts, and with **↻** on the Investments page, which refreshes prices and Kraken together.
+- When a sync fails, its row in Admin → Accounts has **Sync** to try again now. When Kraken didn't answer, finpanel also tries again on its own, 10, 25 and 45 minutes later: the row says **Retrying** and when the next try is.
 - Kraken's units come **only from Kraken**. A holding held only at Kraken has no Buy or Sell; trade on Kraken and finpanel follows. Its **History** marks Kraken's entries "From Kraken", and they change only at Kraken. Trade never offers the Kraken account.
 - In the Monthly plan, a Kraken account with the Investing or Savings role can say what transfers to it look like (Admin → Monthly plan), so the checklist ticks the transfer when the money leaves your bank.
 

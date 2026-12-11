@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -439,6 +439,11 @@ ExternalSyncSkipped = Callable[["AsyncSession", uuid.UUID], Awaitable[list[tuple
 ExternalConnectionStatus = Callable[
     ["AsyncSession", list[uuid.UUID]], Awaitable[dict[uuid.UUID, str]]
 ]
+# (session, account ids) -> when the module tries again a sync that failed, for the accounts
+# with a try pending (Kraken's, when Kraken didn't answer).
+ExternalRetryTimes = Callable[
+    ["AsyncSession", list[uuid.UUID]], Awaitable[dict[uuid.UUID, datetime]]
+]
 
 
 class ExternalSyncRegistry:
@@ -457,6 +462,7 @@ class ExternalSyncRegistry:
         self._items: dict[str, ExternalSyncTargets] = {}
         self._statuses: dict[str, ExternalConnectionStatus] = {}
         self._skipped: dict[str, ExternalSyncSkipped] = {}
+        self._retries: dict[str, ExternalRetryTimes] = {}
 
     def register(
         self,
@@ -464,15 +470,19 @@ class ExternalSyncRegistry:
         targets: ExternalSyncTargets,
         connection_status: ExternalConnectionStatus | None = None,
         skipped: ExternalSyncSkipped | None = None,
+        retry_times: ExternalRetryTimes | None = None,
     ) -> None:
         """`connection_status` says, for the accounts the module syncs, how their link stands:
         banking shows it as the account's `connection_status`, as it does a bank's. `skipped`
-        names the accounts Sync all leaves waiting, with why, as it names banks'."""
+        names the accounts Sync all leaves waiting, with why, as it names banks'. `retry_times`
+        says when a failed sync is tried again on its own: the account's `sync_retry_at`."""
         self._items[name] = targets
         if connection_status is not None:
             self._statuses[name] = connection_status
         if skipped is not None:
             self._skipped[name] = skipped
+        if retry_times is not None:
+            self._retries[name] = retry_times
 
     async def skipped(
         self, session: AsyncSession, household_id: uuid.UUID
@@ -502,6 +512,30 @@ class ExternalSyncRegistry:
         for status in self._statuses.values():
             out.update(await status(session, account_ids))
         return out
+
+    async def retry_times(
+        self, session: AsyncSession, account_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, datetime]:
+        out: dict[uuid.UUID, datetime] = {}
+        if not account_ids:
+            return out
+        for times in self._retries.values():
+            out.update(await times(session, account_ids))
+        return out
+
+    async def target(
+        self, session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+    ) -> tuple[str | None, str | None]:
+        """One account as Sync all sees it, for its row's Sync: `(job_name, None)` when it can
+        sync now, `(None, reason)` when Sync all leaves it waiting (`skipped`), and
+        `(None, None)` when no module syncs it (disconnected, archived, or not theirs)."""
+        for job_name, found in await self.targets(session, household_id):
+            if found == account_id:
+                return job_name, None
+        for found, reason in await self.skipped(session, household_id):
+            if found == account_id:
+                return None, reason
+        return None, None
 
 
 external_sync = ExternalSyncRegistry()

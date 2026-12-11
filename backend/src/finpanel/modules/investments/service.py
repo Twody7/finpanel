@@ -461,17 +461,16 @@ async def overview(
         for row in open_accounts
         if owner is not None
     ]
-    connected = set(
-        (
-            await session.execute(
-                select(ExchangeConnection.account_id).where(
-                    ExchangeConnection.account_id.in_(
-                        [r.account.id for r in open_accounts if r.account.kind == "exchange"]
-                    )
-                )
+    # Each stored key, and when its account's failed sync is tried again (if it is).
+    keys = await session.execute(
+        select(ExchangeConnection.account_id, ExchangeConnection.retry_at).where(
+            ExchangeConnection.account_id.in_(
+                [r.account.id for r in open_accounts if r.account.kind == "exchange"]
             )
-        ).scalars()
+        )
     )
+    # Not dict(keys): a result has `keys()` (its columns), so dict() would read it as a mapping.
+    connected = {account_id: retry_at for account_id, retry_at in keys.tuples()}
     exchanges = [
         ExchangeOut(
             account_id=row.account.id,
@@ -479,6 +478,7 @@ async def overview(
             last_synced_at=row.account.last_synced_at,
             last_sync_status=row.account.last_sync_status,
             connected=row.account.id in connected,
+            retry_at=connected.get(row.account.id),
         )
         for row in open_accounts
         if row.account.kind == "exchange"

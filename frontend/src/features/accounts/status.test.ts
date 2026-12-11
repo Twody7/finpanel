@@ -1,4 +1,4 @@
-import { balanceDisplayedAt } from "./status";
+import { balanceDisplayedAt, retryPending } from "./status";
 
 test("a bank account shows when its balance was last confirmed, not when it last changed", () => {
   const recent = "2026-09-14T11:56:00Z";
@@ -56,4 +56,15 @@ test("a revoked connection with no active accounts is not shown, others always a
     [acct("c2")],
   );
   expect(shown.map((c) => c.id)).toEqual(["c2", "c3"]);
+});
+
+test("a retry is pending until its time is more than two minutes gone", () => {
+  const now = new Date("2026-11-20T05:45:00Z");
+  expect(retryPending(null, now)).toBe(false);
+  expect(retryPending(undefined, now)).toBe(false);
+  expect(retryPending("2026-11-20T05:55:00Z", now)).toBe(true);
+  // Due now, or a moment ago: the worker is on it.
+  expect(retryPending("2026-11-20T05:44:00Z", now)).toBe(true);
+  // Long past: the try was cut short, and nothing says when the next one is.
+  expect(retryPending("2026-11-20T05:42:59Z", now)).toBe(false);
 });

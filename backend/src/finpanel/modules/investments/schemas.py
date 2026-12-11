@@ -468,6 +468,8 @@ class ExchangeOut(BaseModel):
     last_sync_status: str | None
     # Whether its key is stored: false once disconnected (the account and its history stay).
     connected: bool
+    # When a sync Kraken didn't answer is tried again; None while no try is pending.
+    retry_at: datetime | None = None
 
 
 class OverviewOut(BaseModel):

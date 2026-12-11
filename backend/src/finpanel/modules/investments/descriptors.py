@@ -61,6 +61,7 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
         exchange.sync_targets,
         exchange.connection_statuses,
         exchange.skipped_targets,
+        exchange.retry_times,
     )
     account_dependents.register("investments", service.deletion_counts)
     account_deleting.register("investments", service.before_account_deleted)

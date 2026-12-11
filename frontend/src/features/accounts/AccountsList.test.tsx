@@ -1412,6 +1412,225 @@ describe("Sync on a row whose sync failed", () => {
   });
 });
 
+describe("Sync on a Kraken row whose sync failed", () => {
+  afterEach(() => vi.useRealTimers());
+  const failedKraken = {
+    ...krakenAccount,
+    display_name: "Trading",
+    last_sync_status: "error",
+    last_sync_error: "Kraken isn't answering.",
+    sync_retry_at: null,
+  };
+
+  test("a failed or limited Kraken row offers it; a fine, refused or disconnected one doesn't", async () => {
+    show(
+      [
+        failedKraken,
+        {
+          ...failedKraken,
+          id: "k2",
+          display_name: "Limited",
+          last_sync_status: "rate_limited",
+        },
+        { ...krakenAccount, id: "k3", display_name: "Fine" },
+        {
+          ...failedKraken,
+          id: "k4",
+          display_name: "Refused",
+          connection_status: "failed",
+          last_sync_status: "credentials",
+        },
+        {
+          ...failedKraken,
+          id: "k5",
+          display_name: "Gone",
+          connection_status: "revoked",
+        },
+      ],
+      [],
+    );
+    for (const name of ["Trading", "Limited"]) {
+      const row = await rowOf(name);
+      const sync = within(row).getByRole("button", { name: `Sync ${name}` });
+      const settings = within(row).getByRole("button", {
+        name: `Settings for ${name}`,
+      });
+      // Before the ⚙, which keeps the outer slot.
+      expect(
+        sync.compareDocumentPosition(settings) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    for (const name of ["Fine", "Refused", "Gone"])
+      expect(
+        within(await rowOf(name)).queryByRole("button", {
+          name: `Sync ${name}`,
+        }),
+      ).not.toBeInTheDocument();
+  });
+
+  test("it syncs that account alone, spinning until its run ends, then says it synced", async () => {
+    const posted: string[] = [];
+    let finished = false;
+    server.use(
+      http.get("/api/v1/accounts", () =>
+        HttpResponse.json([
+          finished
+            ? {
+                ...krakenAccount,
+                display_name: "Trading",
+                last_synced_at: new Date().toISOString(),
+              }
+            : failedKraken,
+        ]),
+      ),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+      http.post("/api/v1/accounts/:id/sync", ({ params }) => {
+        posted.push(String(params.id));
+        return HttpResponse.json(
+          {
+            account_id: "k1",
+            run: jobRun({
+              id: "kr1",
+              job_name: "investments.kraken_sync",
+              status: "queued",
+              payload: { account_id: "k1" },
+            }),
+          },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/v1/jobs/runs/:id", async () => {
+        await delay(60);
+        finished = true;
+        return HttpResponse.json(
+          jobRun({
+            id: "kr1",
+            job_name: "investments.kraken_sync",
+            metadata: {
+              status: "ok",
+              synced: 1,
+              by_status: { ok: 1 },
+              failures: [],
+              account_id: "k1",
+            },
+            payload: { account_id: "k1" },
+          }),
+        );
+      }),
+    );
+    render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+      wrapper: TestProviders,
+    });
+    const user = userEvent.setup();
+    const row = await rowOf("Trading");
+    const sync = within(row).getByRole("button", { name: "Sync Trading" });
+    await user.click(sync);
+    expect(posted).toEqual(["k1"]);
+    expect(await within(row).findByText("Syncing")).toBeInTheDocument();
+    expect(sync).toHaveAttribute("aria-busy", "true");
+    expect(
+      await within(row).findByText("✓ Synced just now"),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(row).queryByRole("button", { name: "Sync Trading" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  test("a refusal shows the server's words", async () => {
+    server.use(
+      http.get("/api/v1/accounts", () => HttpResponse.json([failedKraken])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+      http.post("/api/v1/accounts/:id/sync", () =>
+        HttpResponse.json(
+          {
+            type: "https://finpanel.dev/problems/conflict",
+            title: "Conflict",
+            status: 409,
+            detail:
+              "Kraken refused this account's key: replace it on Integrations first.",
+            reason: "replace_key",
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+      wrapper: TestProviders,
+    });
+    const row = await rowOf("Trading");
+    await userEvent
+      .setup()
+      .click(within(row).getByRole("button", { name: "Sync Trading" }));
+    expect(
+      await screen.findByText(
+        "Kraken refused this account's key: replace it on Integrations first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("while finpanel tries again on its own, the row says Retrying and when, keeping the details", async () => {
+    const retryAt = new Date(2026, 10, 20, 5, 45).toISOString();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 5, 40) });
+    show([{ ...failedKraken, sync_retry_at: retryAt }], []);
+    const row = await rowOf("Trading");
+    const badge = within(row).getByText("Retrying");
+    expect(badge.closest("[class*='warning']")).not.toBeNull();
+    expect(within(row).queryByText("Failed")).not.toBeInTheDocument();
+    // The household's clock (en-GB in the fixtures), on a <time> for the instant itself.
+    const next = within(row).getByText("05:45");
+    expect(next.tagName).toBe("TIME");
+    expect(next).toHaveAttribute("datetime", retryAt);
+    expect(next.parentElement).toHaveTextContent("Next try at 05:45");
+    // "Next try at …" and its ⓘ are one unit: on a narrow row they wrap together, under the
+    // badge, never the ⓘ alone.
+    const unit = within(row)
+      .getByRole("button", { name: "Error details: Trading" })
+      .closest(".whitespace-nowrap");
+    expect(unit).not.toBeNull();
+    expect(unit).toHaveTextContent("Next try at 05:45");
+    expect(unit).not.toHaveTextContent("Retrying");
+    // Sync stays: no need to wait for the try.
+    expect(
+      within(row).getByRole("button", { name: "Sync Trading" }),
+    ).toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(
+        within(row).getByRole("button", { name: "Error details: Trading" }),
+      );
+    expect(within(row).getByRole("group")).toHaveTextContent(
+      "Kraken isn't answering.",
+    );
+  });
+
+  test("a try whose time is long past reads as Failed, not Retrying", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 5, 50) });
+    show(
+      [
+        {
+          ...failedKraken,
+          sync_retry_at: new Date(2026, 10, 20, 5, 45).toISOString(),
+        },
+      ],
+      [],
+    );
+    const row = await rowOf("Trading");
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+    expect(within(row).queryByText("Retrying")).not.toBeInTheDocument();
+  });
+
+  test("with no try to come, the row says Failed as a bank's does", async () => {
+    show([failedKraken], []);
+    const row = await rowOf("Trading");
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+    expect(within(row).queryByText("Retrying")).not.toBeInTheDocument();
+    expect(row).toHaveTextContent("Stale since 5 minutes ago");
+  });
+});
+
 describe("a crypto wallet's row", () => {
   const wallet = {
     ...bankAccount,

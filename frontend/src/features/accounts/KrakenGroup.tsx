@@ -8,6 +8,7 @@ import { buttonClass } from "@/shared/ui/Button";
 import { CARD } from "@/shared/ui/Card";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import { KRAKEN_HEADING_ID } from "./focus";
+import { useSyncOne } from "./useSyncOne";
 import type { SyncTracking } from "./useSyncTracking";
 import type { Account } from "./useAccounts";
 
@@ -15,8 +16,9 @@ import type { Account } from "./useAccounts";
  * Every Kraken account in one card, as a bank connection holds its accounts: their keys live
  * on Admin → Integrations (Manage keys), so this card only links there. A refused key is an
  * alert per account under the header, with its one fix (Replace key, on Integrations); the
- * rows beneath are the same rows as every other account's, deleted through their ⚙. No
- * per-row sync: the page's Sync all, or a new key, syncs them.
+ * rows beneath are the same rows as every other account's, deleted through their ⚙. A row
+ * whose sync failed or was limited offers Sync for itself, as a bank's does (`canSyncAgain`);
+ * otherwise the page's Sync all, or a new key, syncs them.
  */
 export function KrakenGroup({
   accounts,
@@ -30,9 +32,12 @@ export function KrakenGroup({
   const { t } = useTranslation();
   const title = t("settings.providers.kraken");
   const refused = accounts.filter((a) => a.connection_status === "failed");
+  const syncOne = useSyncOne(tracking);
   const handlers: AccountRowHandlers = {
     onManage,
     syncState: (a) => tracking.state(a.id),
+    onSync: syncOne.sync,
+    syncStarting: syncOne.starting,
   };
 
   return (

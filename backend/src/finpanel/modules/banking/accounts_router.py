@@ -184,17 +184,18 @@ async def sync_one(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> AccountSyncRunOut:
-    """Queue a sync of one bank account: the button on a row whose sync failed.
+    """Queue a sync of one account: the button on a row whose sync failed. A bank account
+    syncs through bank sync, an account another module syncs (Kraken's) through its job.
 
-    Sync all's rules and lock: a run already queued or running for the account is handed back
-    instead of a second one, and an account Sync all would leave waiting is a 409 with its
-    `reason` (see `service.sync_one_target`).
+    Sync all's rules and lock: a run of that job already queued or running for the account is
+    handed back instead of a second one, and an account Sync all would leave waiting is a 409
+    with its `reason` (see `service.sync_one_target`).
     """
     await service.lock_sync_all(db, user.household_id)
-    account = await service.sync_one_target(db, user.household_id, account_id)
-    run = (await jobs_service.active_runs_by(db, JOB_NAME, "account_id")).get(str(account.id))
+    job_name, account = await service.sync_one_target(db, user.household_id, account_id)
+    run = (await jobs_service.active_runs_by(db, job_name, "account_id")).get(str(account.id))
     if run is None:
-        run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account.id)})
+        run = await jobs_service.enqueue(db, job_name, {"account_id": str(account.id)})
     await db.commit()
     return AccountSyncRunOut(account_id=account.id, run=jobs_service.run_out(run))
 

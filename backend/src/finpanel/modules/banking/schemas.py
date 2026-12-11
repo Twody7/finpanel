@@ -78,6 +78,9 @@ class AccountOut(BaseModel):
     last_synced_at: datetime | None
     last_sync_status: str | None
     last_sync_error: str | None
+    # When a sync that failed is tried again on its own (a Kraken account Kraken didn't
+    # answer, `external_sync`); None while no try is pending, and for every other account.
+    sync_retry_at: datetime | None = None
     archived_at: datetime | None
     transaction_count: int
     balance: BalanceOut | None

@@ -60,6 +60,16 @@ async def enqueue_once(
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtext("jobs.run_now:" + job_name)))
     )
+    existing = await active_whole_run(session, job_name, registry)
+    return existing if existing is not None else await enqueue(session, job_name, None, registry)
+
+
+async def active_whole_run(
+    session: AsyncSession, job_name: str, registry: JobRegistry = job_registry
+) -> JobRun | None:
+    """The job's whole run (`{}` payload) queued or running, the running one first; None
+    when there is none. A run for one target is not the whole job."""
+    _ensure_registered(job_name, registry)
     q = (
         select(JobRun)
         .where(
@@ -70,8 +80,7 @@ async def enqueue_once(
         .order_by((JobRun.status == "running").desc(), JobRun.created_at, JobRun.id)
         .limit(1)
     )
-    existing = (await session.execute(q)).scalar_one_or_none()
-    return existing if existing is not None else await enqueue(session, job_name, None, registry)
+    return (await session.execute(q)).scalar_one_or_none()
 
 
 async def active_runs_by(

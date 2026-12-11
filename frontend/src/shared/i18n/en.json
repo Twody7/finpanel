@@ -402,7 +402,9 @@
       "manual": "Manual · updated <time>{{relative}}</time>",
       "manualNoBalance": "Manual",
       "lastSynced": "Last synced <time>{{relative}}</time>",
-      "doneExchange": "✓ Synced just now"
+      "doneExchange": "✓ Synced just now",
+      "retrying": "Retrying",
+      "nextTry": "Next try at <time>{{time}}</time>"
     },
     "syncAll": {
       "button": "Sync all",
@@ -2379,8 +2381,9 @@
       "body": "Replace it in Integrations. Its coins and cash stay as last synced."
     },
     "krakenIncomplete": {
-      "title": "Last Kraken sync of {{account}} was incomplete",
-      "body": "Details on its card in Accounts. The next sync tries again."
+      "title": "Last Kraken sync of {{account}} hit a problem",
+      "bodyWith": "{{error}} Press Sync on its row to try again.",
+      "body": "Press Sync on its row to try again."
     },
     "setup": {
       "title": "Finish setting up: {{step}}",
@@ -2667,7 +2670,8 @@
         "disconnected": "Kraken disconnected",
         "disconnectedTip": "Coins stay at their last synced units.",
         "limitedTip": "Kraken is limiting requests. The next sync retries.",
-        "errorTip": "Last Kraken sync incomplete. Details on Accounts.",
+        "errorTip": "Last Kraken sync hit a problem. Details and Sync on Accounts.",
+        "retryingTip": "Kraken isn't answering. finpanel tries again at {{time}}.",
         "tipLabel": "Kraken sync"
       }
     },

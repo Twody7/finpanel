@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -285,3 +286,9 @@ class ExchangeConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # active, or failed: the exchange refused the key (`last_error` says why, never a body).
     status: Mapped[str] = mapped_column(String(10), nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text)
+    # A sync Kraken didn't answer is tried again (`exchange.service`, `investments.kraken_retry`):
+    # when the next try is due, None while none is, and how many tries have run.
+    retry_attempts: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

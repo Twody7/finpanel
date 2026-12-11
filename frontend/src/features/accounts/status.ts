@@ -33,6 +33,22 @@ export function syncTone(account: Account): SyncTone {
   }
 }
 
+/** How long past its time a try may still be on its way (the worker queues due work once a
+ * minute). Older, the try was cut short: nothing says when the next one is. */
+export const RETRY_GRACE_MS = 2 * 60 * 1000;
+
+/**
+ * Whether finpanel is still trying a failed sync again on its own (a Kraken account Kraken
+ * didn't answer: `sync_retry_at`, the overview's `retry_at`). While it is, the row says
+ * Retrying and the bell keeps quiet; once the time is long past, it reads as Failed again.
+ */
+export function retryPending(
+  at: string | null | undefined,
+  now = new Date(),
+): boolean {
+  return !!at && Date.parse(at) > now.getTime() - RETRY_GRACE_MS;
+}
+
 /**
  * Which timestamp a balance display should lead with: a balance row is only written when the
  * amount changes, so a bank account synced hours ago with an unmoved balance would otherwise

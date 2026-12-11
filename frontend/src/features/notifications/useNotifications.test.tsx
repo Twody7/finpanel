@@ -490,9 +490,59 @@ test("a Kraken sync that left something out is a warning naming it, never critic
   expect(note).toMatchObject({
     tone: "warning",
     dismissable: true,
-    body: "No exchange rate for GBP yet: left out of the cash until there is one.",
+    to: "/admin/accounts",
+    title: "Last Kraken sync of Kraken hit a problem",
+    body: "No exchange rate for GBP yet: left out of the cash until there is one. Press Sync on its row to try again.",
   });
   expect(note?.title).not.toMatch(/hasn't synced/);
+});
+
+test("a failed Kraken sync with no error text still points to its row's Sync", async () => {
+  const { result } = setup([], {}, [
+    { ...kraken, last_sync_status: "error", last_sync_error: null },
+  ]);
+  await waitFor(() =>
+    expect(
+      result.current.notifications.some((n) => n.key.startsWith("kraken:")),
+    ).toBe(true),
+  );
+  expect(
+    result.current.notifications.find((n) => n.key.startsWith("kraken:"))?.body,
+  ).toBe("Press Sync on its row to try again.");
+});
+
+test("a Kraken try whose time is long past is a warning again, pointing to Sync", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      last_sync_status: "error",
+      last_sync_error: "Kraken isn't answering.",
+      sync_retry_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    },
+  ]);
+  await waitFor(() =>
+    expect(
+      result.current.notifications.find((n) => n.key.startsWith("kraken:"))
+        ?.body,
+    ).toBe("Kraken isn't answering. Press Sync on its row to try again."),
+  );
+});
+
+test("a Kraken sync finpanel is trying again on its own raises nothing", async () => {
+  const { result } = setup([], {}, [
+    {
+      ...kraken,
+      last_sync_status: "error",
+      last_sync_error: "Kraken isn't answering.",
+      sync_retry_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    },
+    // A failing bank account marks that the queries have settled.
+    { ...account, id: "a2", display_name: "Other", last_sync_status: "error" },
+  ]);
+  await waitFor(() => expect(result.current.critical).toHaveLength(1));
+  expect(
+    result.current.notifications.some((n) => n.key.startsWith("kraken:")),
+  ).toBe(false);
 });
 
 test("a refused Kraken key points to its Replace key on Integrations, not to a bank connection", async () => {

@@ -592,3 +592,25 @@ def test_0019_turns_tours_off_for_people_already_there(pg_url: str) -> None:
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
         command.upgrade(cfg, "head")
+
+
+def test_the_kraken_retries_migration_round_trips(pg_url: str) -> None:
+    """0020 gives each Kraken key's row its retry series: none to begin with."""
+    cfg = _config(pg_url)
+    columns = (
+        "SELECT column_name, data_type, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_name = 'exchange_connection' "
+        "AND column_name IN ('retry_attempts', 'retry_at') ORDER BY column_name"
+    )
+    command.downgrade(cfg, "0019")
+    try:
+        assert _sql(pg_url, columns) == []
+        command.upgrade(cfg, "0020")
+        assert _sql(pg_url, columns) == [
+            ("retry_at", "timestamp with time zone", "YES", None),
+            ("retry_attempts", "smallint", "NO", "'0'::smallint"),
+        ]
+        command.downgrade(cfg, "0019")
+        assert _sql(pg_url, columns) == []
+    finally:
+        command.upgrade(cfg, "head")

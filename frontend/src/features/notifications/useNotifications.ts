@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { consentState, syncTone } from "@/features/accounts/status";
+import {
+  consentState,
+  retryPending,
+  syncTone,
+} from "@/features/accounts/status";
 import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
 import { backupStaleTitle, useBackupStatus } from "@/features/backup/useBackup";
 import {
@@ -153,9 +157,10 @@ export function useNotifications() {
       const tone = syncTone(a);
       if (a.kind === "exchange") {
         // Kraken (Ruling 102): its key is fixed with Replace key on Integrations' Kraken card,
-        // not on a bank connection; a sync that left something out is a warning naming it,
-        // whose details are on the account's row (Accounts); a disconnected one (`revoked`,
-        // tone `disconnected`) raises nothing.
+        // not on a bank connection; a sync that hit a problem is a warning naming it, pointing
+        // to the Sync on the account's row (Accounts); a disconnected one (`revoked`, tone
+        // `disconnected`) raises nothing, nor does one finpanel is trying again on its own
+        // (`sync_retry_at`: its row says when).
         if (tone === "paused") {
           out.push({
             key: `kraken:${a.id}:key:${a.last_synced_at ?? ""}`,
@@ -168,14 +173,18 @@ export function useNotifications() {
             search: { replaceKey: a.id },
             dismissable: false,
           });
-        } else if (tone === "negative") {
+        } else if (tone === "negative" && !retryPending(a.sync_retry_at)) {
           out.push({
             key: `kraken:${a.id}:incomplete:${a.last_synced_at ?? ""}`,
             tone: "warning",
             title: t("notifications.krakenIncomplete.title", {
               account: a.display_name,
             }),
-            body: a.last_sync_error ?? t("notifications.krakenIncomplete.body"),
+            body: a.last_sync_error
+              ? t("notifications.krakenIncomplete.bodyWith", {
+                  error: a.last_sync_error,
+                })
+              : t("notifications.krakenIncomplete.body"),
             to: ACCOUNTS,
             dismissable: true,
           });

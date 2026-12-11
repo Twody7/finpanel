@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import {
   CheckCircle2,
@@ -27,8 +27,9 @@ import { useTrackerName } from "@/features/trackers/api";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
 import { linkSentence } from "@/shared/linkSentence";
+import { clockTime } from "@/features/investments/units";
 import { bankName, isRenamed } from "./names";
-import { syncTone } from "./status";
+import { retryPending, syncTone } from "./status";
 import { isWallet, useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
@@ -36,21 +37,24 @@ export type AccountRowHandlers = {
   onManage: (account: Account) => void;
   /** The in-flight (or just-finished) Sync all run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
-  /** Sync this one account: offered on a bank row whose sync failed (see `canSyncAgain`). */
+  /** Sync this one account: offered on a row whose sync failed (see `canSyncAgain`). */
   onSync?: (account: Account) => void;
   /** Whether that account's Sync is still asking the server for its run. */
   syncStarting?: (account: Account) => boolean;
 };
 
-/** A bank account whose last sync failed while its bank still accepts the connection: one it
- * is worth asking again now. A rate-limited one waits for the automatic sync, and one behind
- * an ended consent has Reconnect on its bank's card. */
+/** An account whose last sync failed while its link still works: one it is worth asking
+ * again now. A bank that rate-limited it waits for the automatic sync, and one behind an ended
+ * consent has Reconnect on its bank's card. Kraken's limit passes in minutes, so a Kraken row
+ * offers Sync after one too; a refused key has Replace key on the Kraken card instead. */
 export function canSyncAgain(a: Account): boolean {
-  return (
-    a.kind === "bank" &&
-    a.connection_status === "active" &&
-    syncTone(a) === "negative"
-  );
+  if (a.archived_at || a.connection_status !== "active") return false;
+  if (a.kind === "bank") return syncTone(a) === "negative";
+  if (a.kind === "exchange")
+    return (
+      a.last_sync_status === "error" || a.last_sync_status === "rate_limited"
+    );
+  return false;
 }
 
 /**
@@ -732,8 +736,46 @@ function StatusCell({
         </span>
       );
     case "negative":
+      // Kraken didn't answer and finpanel tries again on its own: say when, not "Failed".
+      if (
+        account.kind === "exchange" &&
+        account.sync_retry_at &&
+        retryPending(account.sync_retry_at)
+      )
+        return (
+          <FailedStatus
+            account={account}
+            keepTogether
+            badge={<Badge tone="warning">{t("accounts.sync.retrying")}</Badge>}
+            line={
+              <Trans
+                i18nKey="accounts.sync.nextTry"
+                values={{
+                  time: clockTime(new Date(account.sync_retry_at), locale),
+                }}
+                components={{
+                  time: relativeTimeElement(account.sync_retry_at, locale),
+                }}
+              />
+            }
+          />
+        );
       return (
-        <FailedStatus account={account} relative={relative} locale={locale} />
+        <FailedStatus
+          account={account}
+          badge={<Badge tone="danger">{t("accounts.sync.failed")}</Badge>}
+          line={
+            account.last_synced_at && (
+              <Trans
+                i18nKey="accounts.sync.staleSince"
+                values={{ relative }}
+                components={{
+                  time: relativeTimeElement(account.last_synced_at, locale),
+                }}
+              />
+            )
+          }
+        />
       );
     case "paused":
       // The fix (Reconnect) lives on the connection header, once, not on every row.
@@ -753,18 +795,40 @@ function StatusCell({
   }
 }
 
+/** The words after a status badge and the ⓘ: as they are, or as one unit that wraps whole. */
+function AfterBadge({
+  together,
+  children,
+}: {
+  together: boolean;
+  children: ReactNode;
+}) {
+  if (!together) return <>{children}</>;
+  return (
+    <span className="inline-flex items-center gap-x-2 whitespace-nowrap">
+      {children}
+    </span>
+  );
+}
+
 /**
- * "Failed · Stale since …" and an icon button that opens the bank's error below, inside the
- * cell, so opening it grows the row downward and never moves the cells beside it.
+ * "Failed · Stale since …" (or, while Kraken is tried again, "Retrying · Next try at …") and
+ * an icon button that opens the error below, inside the cell, so opening it grows the row
+ * downward and never moves the cells beside it.
  */
 function FailedStatus({
   account,
-  relative,
-  locale,
+  badge,
+  line,
+  keepTogether = false,
 }: {
   account: Account;
-  relative: string;
-  locale: string;
+  badge: ReactNode;
+  /** The muted words beside the badge, if any. */
+  line: ReactNode;
+  /** The words and the ⓘ wrap as one unit, under the badge, never the ⓘ alone ("Next try at
+   * 05:45 ⓘ" on a phone). */
+  keepTogether?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -774,35 +838,27 @@ function FailedStatus({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className={BADGE_LINE}>
-        <Badge tone="danger">{t("accounts.sync.failed")}</Badge>
-        {account.last_synced_at && (
-          <span className="text-xs text-text-muted">
-            <Trans
-              i18nKey="accounts.sync.staleSince"
-              values={{ relative }}
-              components={{
-                time: relativeTimeElement(account.last_synced_at, locale),
-              }}
+        {badge}
+        <AfterBadge together={keepTogether}>
+          {line && <span className="text-xs text-text-muted">{line}</span>}
+          {account.last_sync_error && (
+            <IconButton
+              size="sm"
+              label={label}
+              // Open looks different from closed: the info mark becomes a "fold away" chevron.
+              icon={
+                open ? (
+                  <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                  <Info aria-hidden="true" className="h-4 w-4" />
+                )
+              }
+              aria-expanded={open}
+              aria-controls={open ? errorId : undefined}
+              onClick={() => setOpen((o) => !o)}
             />
-          </span>
-        )}
-        {account.last_sync_error && (
-          <IconButton
-            size="sm"
-            label={label}
-            // Open looks different from closed: the info mark becomes a "fold away" chevron.
-            icon={
-              open ? (
-                <ChevronUp aria-hidden="true" className="h-4 w-4" />
-              ) : (
-                <Info aria-hidden="true" className="h-4 w-4" />
-              )
-            }
-            aria-expanded={open}
-            aria-controls={open ? errorId : undefined}
-            onClick={() => setOpen((o) => !o)}
-          />
-        )}
+          )}
+        </AfterBadge>
       </div>
       {open && account.last_sync_error && (
         // A scroller the keyboard can reach, named for what it holds.
