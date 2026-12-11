@@ -615,6 +615,8 @@ class AccountRow:
     connection: BankConnection | None
     # For an account another module syncs (Kraken's): its link's status (`external_sync`).
     external_status: str | None = None
+    # ... and when a sync of it that failed is tried again on its own, if one is.
+    retry_at: datetime | None = None
 
 
 async def _latest_balances(
@@ -679,9 +681,9 @@ async def list_accounts(
         if connection_ids
         else {}
     )
-    external = await external_sync.connection_statuses(
-        session, [a.id for a in accounts if a.kind == "exchange"]
-    )
+    exchanges = [a.id for a in accounts if a.kind == "exchange"]
+    external = await external_sync.connection_statuses(session, exchanges)
+    retries = await external_sync.retry_times(session, exchanges)
     return [
         AccountRow(
             account=a,
@@ -689,6 +691,7 @@ async def list_accounts(
             transaction_count=int(counts.get(a.id, 0)),
             connection=connections.get(a.connection_id) if a.connection_id else None,
             external_status=external.get(a.id),
+            retry_at=retries.get(a.id),
         )
         for a in accounts
     ]
@@ -732,6 +735,7 @@ def account_view(row: AccountRow) -> AccountOut:
         last_synced_at=a.last_synced_at,
         last_sync_status=a.last_sync_status,
         last_sync_error=a.last_sync_error,
+        sync_retry_at=row.retry_at,
         archived_at=a.archived_at,
         transaction_count=row.transaction_count,
         balance=balance_out(row.balance),
@@ -1506,18 +1510,38 @@ async def lock_sync_all(session: AsyncSession, household_id: uuid.UUID) -> None:
     )
 
 
+# The bank sync job (`banking.jobs`, which imports this module).
+SYNC_JOB = "banking.sync_accounts"
+NOT_SYNCABLE = "This account doesn't sync."
+# An account another module syncs whose key its provider refused (Kraken's): the fix is there.
+REPLACE_KEY = "{provider} refused this account's key: replace it on Integrations first."
+
+
 async def sync_one_target(
     session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
-) -> Account:
-    """The one bank account a row's Sync asks the bank about, under Sync all's rules.
+) -> tuple[str, Account]:
+    """The one account a row's Sync asks about, under Sync all's rules, and the job that syncs
+    it: a bank account through bank sync, an account another module syncs (Kraken's) through
+    that module's job (`external_sync`).
 
     Anything Sync all would leave out is refused with a 409 naming why, so the row can say
     so: `reconnect` (its bank's consent ended; the bank's card holds Reconnect),
-    `rate_limited` (the bank limited it; the next automatic sync retries) and `not_syncable`
-    (manual, archived or disconnected: nothing syncs it). Another household's account is a
-    404, like everywhere else.
+    `rate_limited` (the bank limited it; the next automatic sync retries), `replace_key` (the
+    exchange refused its key; Integrations replaces it) and `not_syncable` (manual, archived
+    or disconnected: nothing syncs it). An exchange's limit passes in minutes, so it is never
+    `rate_limited`. Another household's account is a 404, like everywhere else.
     """
     account = await get_account(session, account_id, household_id)
+    if account.kind == "exchange":
+        job_name, reason = await external_sync.target(session, household_id, account.id)
+        if job_name is not None:
+            return job_name, account
+        if reason == "replace_key":
+            raise Conflict(
+                REPLACE_KEY.format(provider=account.provider_name or "The exchange"),
+                extra={"reason": "replace_key"},
+            )
+        raise Conflict(NOT_SYNCABLE, extra={"reason": "not_syncable"})
     connection_status = (
         await session.scalar(
             select(BankConnection.status).where(BankConnection.id == account.connection_id)
@@ -1530,7 +1554,7 @@ async def sync_one_target(
         or account.archived_at is not None
         or connection_status in (None, "revoked")
     ):
-        raise Conflict("This account doesn't sync.", extra={"reason": "not_syncable"})
+        raise Conflict(NOT_SYNCABLE, extra={"reason": "not_syncable"})
     if connection_status != "active":
         raise Conflict(
             "Its bank's consent has ended: reconnect the bank first.",
@@ -1541,7 +1565,7 @@ async def sync_one_target(
             "The bank is limiting requests for this account: the next automatic sync tries again.",
             extra={"reason": "rate_limited"},
         )
-    return account
+    return SYNC_JOB, account
 
 
 async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> SyncAllTargets:

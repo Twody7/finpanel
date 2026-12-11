@@ -23,7 +23,7 @@ from finpanel.worker.runner import JobContext
 
 log = logging.getLogger("finpanel.banking")
 
-JOB_NAME = "banking.sync_accounts"
+JOB_NAME = service.SYNC_JOB
 
 
 async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:

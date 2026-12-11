@@ -1191,11 +1191,12 @@ export interface paths {
     put?: never;
     /**
      * Sync One
-     * @description Queue a sync of one bank account: the button on a row whose sync failed.
+     * @description Queue a sync of one account: the button on a row whose sync failed. A bank account
+     *     syncs through bank sync, an account another module syncs (Kraken's) through its job.
      *
-     *     Sync all's rules and lock: a run already queued or running for the account is handed back
-     *     instead of a second one, and an account Sync all would leave waiting is a 409 with its
-     *     `reason` (see `service.sync_one_target`).
+     *     Sync all's rules and lock: a run of that job already queued or running for the account is
+     *     handed back instead of a second one, and an account Sync all would leave waiting is a 409
+     *     with its `reason` (see `service.sync_one_target`).
      */
     post: operations["sync_one_api_v1_accounts__account_id__sync_post"];
     delete?: never;
@@ -2718,6 +2719,8 @@ export interface components {
       last_sync_status: string | null;
       /** Last Sync Error */
       last_sync_error: string | null;
+      /** Sync Retry At */
+      sync_retry_at?: string | null;
       /** Archived At */
       archived_at: string | null;
       /** Transaction Count */
@@ -4067,6 +4070,8 @@ export interface components {
       last_sync_status: string | null;
       /** Connected */
       connected: boolean;
+      /** Retry At */
+      retry_at?: string | null;
     };
     /**
      * ExchangeRunOut

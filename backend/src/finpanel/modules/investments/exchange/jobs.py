@@ -1,8 +1,12 @@
 """Kraken's sync: every six hours (as bank accounts are), for every connected Kraken account;
-`{"account_id": ...}` (Sync all, the Investments ↻) syncs just that one. Each account in a
-session of its own, so one account's failure never touches another's. A refused key or no
-answer is the account's sync status (`exchange.service.sync_account`), never the run's
-failure: the next run asks again.
+`{"account_id": ...}` (Sync all, the row's Sync, the Investments ↻) syncs just that one. Each
+account in a session of its own, so one account's failure never touches another's. A refused
+key or no answer is the account's sync status (`exchange.service.sync_account`), never the
+run's failure: the next run asks again.
+
+A sync Kraken didn't answer is tried again: `investments.kraken_retry`, at the date its
+schedule gives (`exchange.service.retry_trigger`), queues `{"account_id": ..., "retry": true}`
+for each account whose try is due.
 """
 
 from __future__ import annotations
@@ -14,12 +18,14 @@ from typing import Any
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.investments.exchange import service
 from finpanel.modules.investments.pricing import service as pricing_service
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.runner import JobContext
 
 log = logging.getLogger("finpanel.investments")
 
 JOB_NAME = service.JOB_NAME
+RETRY_JOB = service.RETRY_JOB
 
 
 def _target(payload: dict[str, Any]) -> uuid.UUID | None:
@@ -34,6 +40,8 @@ def _target(payload: dict[str, Any]) -> uuid.UUID | None:
 
 async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     only = _target(payload)
+    # One of a failed sync's tries (`kraken_retry`): only ever for one account.
+    retry = only is not None and payload.get("retry") is True
     async with ctx.session_factory() as session:
         accounts = [only] if only is not None else await service.connected_accounts(session)
     statuses: dict[str, int] = {}
@@ -49,7 +57,7 @@ async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
                     settings = SettingsService(session, ctx.data_keys)
                     try:
                         synced = await service.sync_account(
-                            session, ctx.data_keys, settings, pricing, account_id
+                            session, ctx.data_keys, settings, pricing, account_id, retry=retry
                         )
                     except Exception as exc:
                         # As bank sync: one account's failure (a dropped connection, a bug)
@@ -84,15 +92,46 @@ async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
     return out
 
 
+async def kraken_retry(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
+    """Queue the sync of each Kraken account whose try is due, as one of its tries. An account
+    whose sync is already queued or running (Sync all, the row's Sync, the six-hourly run) is
+    left to that run, which counts as the try."""
+    queued: list[str] = []
+    skipped: list[str] = []
+    async with ctx.session_factory() as session:
+        due = await service.due_retries(session)
+        whole = await jobs_service.active_whole_run(session, JOB_NAME)
+        active = await jobs_service.active_runs_by(session, JOB_NAME, "account_id")
+        for account_id in due:
+            if whole is not None or str(account_id) in active:
+                skipped.append(str(account_id))
+                continue
+            await jobs_service.enqueue(
+                session, JOB_NAME, {"account_id": str(account_id), "retry": True}
+            )
+            queued.append(str(account_id))
+        await session.commit()
+    return {"status": "ok", "queued": queued, "skipped": skipped}
+
+
 def register() -> None:
     """Idempotent, so the API and the worker can both call it."""
-    if any(d.name == JOB_NAME for d in job_registry.all()):
-        return
-    job_registry.register(
-        JobDescriptor(
-            JOB_NAME,
-            kraken_sync,
-            {"trigger": "interval", "hours": 6},
-            "Sync Kraken balances",
+    known = {d.name for d in job_registry.all()}
+    if JOB_NAME not in known:
+        job_registry.register(
+            JobDescriptor(
+                JOB_NAME,
+                kraken_sync,
+                {"trigger": "interval", "hours": 6},
+                "Sync Kraken balances",
+            )
         )
-    )
+    if RETRY_JOB not in known:
+        job_registry.register(
+            JobDescriptor(
+                RETRY_JOB,
+                kraken_retry,
+                description="Try again to sync a Kraken account Kraken didn't answer",
+                schedule=service.retry_trigger,
+            )
+        )

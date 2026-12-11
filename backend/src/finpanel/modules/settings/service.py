@@ -124,6 +124,12 @@ class SettingsService:
         self._keys = keys
         self._reg = registry
 
+    @property
+    def session(self) -> AsyncSession:
+        """The session it reads and writes through: for a job's `schedule`, which gets only
+        this service, to read the module's own tables in the same transaction."""
+        return self._s
+
     async def _row(self, key: str) -> Setting | None:
         return (
             await self._s.execute(select(Setting).where(Setting.key == key))
