@@ -269,6 +269,78 @@ async def test_an_overdue_try_made_by_another_run_counts_as_the_try(
     assert await _series(app, account_id) == (1, at + timedelta(minutes=15))
 
 
+async def test_a_retry_run_whose_try_another_run_took_leaves_the_series(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange, clock: Clock
+) -> None:
+    """The six-hourly run fails the due try (try 1); the retry run queued for that same try
+    fails seconds later: it is not a second try."""
+    fake_exchange.balances = balances(ZEUR="10")
+    account_id = await _ready(app, logged_in)
+    fake_exchange.error = ExchangeUnavailable("no answer")
+    await _sync(app, account_id)
+    at = clock.at(12)
+    await _sync(app, account_id)
+    assert await _series(app, account_id) == (1, at + timedelta(minutes=15))
+    clock.at(12.5)
+    await _sync(app, account_id, retry=True)
+    assert await _series(app, account_id) == (1, at + timedelta(minutes=15))
+
+
+async def _set_runs(app: FastAPI, job_name: str, status: str) -> None:
+    async with _committed(app) as s:
+        await s.execute(
+            update(JobRun)
+            .where(JobRun.job_name == job_name, JobRun.status.in_(("queued", "running")))
+            .values(status=status, finished_at=datetime.now(UTC))
+        )
+
+
+async def test_a_try_cut_short_is_queued_again(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange, clock: Clock
+) -> None:
+    """A try whose sync never finished (a worker restarted mid-run) leaves its time in the
+    past: once no sync of the account is on its way, the retry job is due again, and the try
+    it queues still counts as one."""
+    fake_exchange.balances = balances(ZEUR="10")
+    account_id = await _ready(app, logged_in)
+    reg = JobRegistry()
+    reg.register(job_registry.get(RETRY))
+    ctx = _ctx(app)
+    real = datetime.now(UTC)
+    # Tries timed from the real clock: the worker compares them with its runs' creation.
+    clock.now = real - timedelta(minutes=11)
+    fake_exchange.error = ExchangeUnavailable("no answer")
+    await _sync(app, account_id)
+    clock.now = real
+
+    def later() -> datetime:
+        return datetime.now(UTC) + timedelta(seconds=1)
+
+    assert await runner.enqueue_due(ctx, later(), reg) == [RETRY]
+    out = await exchange_jobs.kraken_retry(ctx, {})
+    assert out["queued"] == [account_id]
+    await _set_runs(app, RETRY, "success")
+    # Its sync is on its way: nothing more to queue.
+    assert await runner.enqueue_due(ctx, later(), reg) == []
+    # The worker stopped before that sync ran (`fail_interrupted`): the try is due again.
+    await _set_runs(app, SYNC, "failed")
+    trigger = await _trigger(app)
+    assert trigger is not None and datetime.fromisoformat(trigger["run_date"]) <= later()
+    assert await runner.enqueue_due(ctx, later(), reg) == [RETRY]
+    await _set_runs(app, RETRY, "success")
+
+    # A whole run on its way covers the account: not due until it has ended.
+    async with _committed(app) as s:
+        await jobs_service.enqueue(s, SYNC)
+    assert await runner.enqueue_due(ctx, later(), reg) == []
+    await _set_runs(app, SYNC, "success")
+    assert await runner.enqueue_due(ctx, later(), reg) == [RETRY]
+
+    # The try it queues counts: no loop.
+    await _sync(app, account_id, retry=True)
+    assert await _series(app, account_id) == (1, real + timedelta(minutes=15))
+
+
 @pytest.mark.parametrize("outcome", ["ok", "rate_limited", "credentials", "crash"])
 async def test_any_other_outcome_ends_the_series(
     app: FastAPI,

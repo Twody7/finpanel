@@ -923,18 +923,17 @@ CRASHED = "finpanel couldn't finish syncing Kraken."
 _NO_RETRY: dict[str, Any] = {"retry_attempts": 0, "retry_at": None}
 
 
-async def _retry_series(
-    session: AsyncSession, account_id: uuid.UUID, *, unreachable: bool, retry: bool
-) -> None:
+async def _retry_series(session: AsyncSession, account_id: uuid.UUID, *, unreachable: bool) -> None:
     """What a sync's outcome does to the account's tries (`retry_attempts`, `retry_at`).
 
     Only a sync Kraken didn't answer (`ExchangeUnavailable`) is tried again. The first starts
-    the series: a try 10 minutes on. A try that fails the same way sets the next one, 15 then
-    20 minutes on, and after the third there is none (the six-hourly sync is next). Another
-    run failing that way while a try is still to come leaves it be; one after the try was due
-    (the six-hourly run, Sync all or the row's Sync, which the retry job skipped for it)
-    counts as that try. Any other outcome (synced, partly, limited, a refused key, a crash)
-    ends the series. Called under the account's sync lock."""
+    the series: a try 10 minutes on. A run failing that way once the try is due is that try,
+    whichever run it is (the retry job's, or the six-hourly run, Sync all or the row's Sync,
+    which the retry job leaves the account to): it sets the next one, 15 then 20 minutes on,
+    and after the third there is none (the six-hourly sync is next). A run failing that way
+    while the try is still to come leaves it be, a retry run whose try another run already
+    made included: one try is never counted twice. Any other outcome (synced, partly,
+    limited, a refused key, a crash) ends the series. Called under the account's sync lock."""
     if not unreachable:
         values = _NO_RETRY
     else:
@@ -950,7 +949,7 @@ async def _retry_series(
         now = _now()
         if row.retry_at is None:
             values = {"retry_attempts": 0, "retry_at": now + RETRY_AFTER[0]}
-        elif retry or row.retry_at <= now:
+        elif row.retry_at <= now:
             attempts = row.retry_attempts + 1
             values = (
                 {"retry_attempts": attempts, "retry_at": now + RETRY_AFTER[attempts]}
@@ -986,25 +985,62 @@ _PENDING = select(func.min(ExchangeConnection.retry_at)).where(
 )
 
 
+@dataclass(frozen=True)
+class OnTheWay:
+    """The Kraken syncs queued or running: a whole run (every account), and one account's."""
+
+    whole: bool
+    accounts: frozenset[str]
+
+    def covers(self, account_id: uuid.UUID) -> bool:
+        return self.whole or str(account_id) in self.accounts
+
+
+async def syncs_on_the_way(session: AsyncSession) -> OnTheWay:
+    whole = await jobs_service.active_whole_run(session, JOB_NAME)
+    one = await jobs_service.active_runs_by(session, JOB_NAME, "account_id")
+    return OnTheWay(whole is not None, frozenset(one))
+
+
 async def retry_trigger(settings: SettingsService) -> dict[str, Any] | None:
     """`investments.kraken_retry`'s schedule: the earliest try still to queue, else off.
 
-    The worker queues the job once per date after its newest run (`runner.enqueue_due`), so
-    the earliest try queued since that run comes first: a try left behind by a sync that never
-    finished (a worker stopped mid-run) would otherwise hold back every later one. It waits
-    for the six-hourly sync instead."""
+    The worker queues the job once per date after its newest run (`runner.enqueue_due`). A try
+    whose time came before that run and is still set was cut short: its sync never finished
+    (a worker stopped mid-run, the job failed) or the run skipped it for a sync that had
+    already passed the account. Once no sync of the account is on its way, that try is due
+    again, at once (just after that run, so the worker queues the job again); otherwise the
+    earliest try set since that run comes first."""
     session = settings.session
     last = await jobs_service.latest_run(session, RETRY_JOB)
-    at = None
-    if last is not None:
-        at = await session.scalar(_PENDING.where(ExchangeConnection.retry_at > last.created_at))
+    if last is None:
+        at = await session.scalar(_PENDING)
+        return None if at is None else {"trigger": "date", "run_date": at.isoformat()}
+    behind = list(
+        (
+            await session.execute(
+                select(ExchangeConnection.account_id).where(
+                    ExchangeConnection.status == "active",
+                    ExchangeConnection.retry_at <= last.created_at,
+                )
+            )
+        ).scalars()
+    )
+    if behind:
+        on_the_way = await syncs_on_the_way(session)
+        if any(not on_the_way.covers(a) for a in behind):
+            at = last.created_at + timedelta(microseconds=1)
+            return {"trigger": "date", "run_date": at.isoformat()}
+    at = await session.scalar(_PENDING.where(ExchangeConnection.retry_at > last.created_at))
     if at is None:
+        # Only tries a sync on its way will make: shown, never queued again for them.
         at = await session.scalar(_PENDING)
     return None if at is None else {"trigger": "date", "run_date": at.isoformat()}
 
 
 async def due_retries(session: AsyncSession) -> list[uuid.UUID]:
-    """The Kraken accounts whose next try is due, the earliest first."""
+    """The Kraken accounts whose next try is due, the earliest first: a try cut short too
+    (see `retry_trigger`)."""
     rows = await session.execute(
         select(ExchangeConnection.account_id)
         .where(ExchangeConnection.status == "active", ExchangeConnection.retry_at <= _now())
@@ -1024,7 +1060,7 @@ async def record_crash(session: AsyncSession, account_id: uuid.UUID) -> None:
     await banking.record_sync_result(
         session, account_id, status="error", error=CRASHED, synced_at=None
     )
-    await _retry_series(session, account_id, unreachable=False, retry=False)
+    await _retry_series(session, account_id, unreachable=False)
     await session.commit()
 
 
@@ -1034,16 +1070,14 @@ async def sync_account(
     settings: SettingsService,
     pricing: Pricing,
     account_id: uuid.UUID,
-    *,
-    retry: bool = False,
 ) -> Synced | None:
     """Sync one Kraken account: ask Kraken, then apply what it says. One sync of an account at
     a time (`_lock_account`, held from before Kraken is asked to the commit): a second waits,
     then asks Kraken itself, so the newest answer is the one written. A refusal or no answer is
     recorded on the account (and a refused key on its connection) the way bank sync records
-    one, leaving `last_synced_at` where it was; no answer is tried again (`_retry_series`;
-    `retry` says this run is one of those tries). None when there is nothing to sync (no key,
-    a refused one, an archived or deleted account). Commits."""
+    one, leaving `last_synced_at` where it was; no answer is tried again (`_retry_series`).
+    None when there is nothing to sync (no key, a refused one, an archived or deleted
+    account). Commits."""
     await _lock_account(session, account_id)
     account = await banking.find_account(session, account_id)
     connection = (
@@ -1073,7 +1107,7 @@ async def sync_account(
             session, account_id, status="credentials", error=AUTH_REFUSED, synced_at=None
         )
         await _connection_state(session, account_id, "failed", AUTH_REFUSED)
-        await _retry_series(session, account_id, unreachable=False, retry=retry)
+        await _retry_series(session, account_id, unreachable=False)
         await session.commit()
         return Synced(account_id, "credentials")
     try:
@@ -1090,14 +1124,12 @@ async def sync_account(
         )
         if status == "credentials":
             await _connection_state(session, account_id, "failed", error)
-        await _retry_series(
-            session, account_id, unreachable=isinstance(exc, ExchangeUnavailable), retry=retry
-        )
+        await _retry_series(session, account_id, unreachable=isinstance(exc, ExchangeUnavailable))
         await session.commit()
         return Synced(account_id, status)
     result = await apply_balances(session, settings, pricing, account_id, household_id, balances)
     status = await _mark_synced(session, account_id, result)
-    await _retry_series(session, account_id, unreachable=False, retry=retry)
+    await _retry_series(session, account_id, unreachable=False)
     await session.commit()
     await price_new(session, pricing, household_id, result.new_instruments)
     return Synced(account_id, status, result)

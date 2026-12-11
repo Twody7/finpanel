@@ -40,7 +40,8 @@ def _target(payload: dict[str, Any]) -> uuid.UUID | None:
 
 async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     only = _target(payload)
-    # One of a failed sync's tries (`kraken_retry`): only ever for one account.
+    # One of a failed sync's tries (`kraken_retry`): said in the run's result. Whether it
+    # counts as a try is the account's due time's to say (`service._retry_series`).
     retry = only is not None and payload.get("retry") is True
     async with ctx.session_factory() as session:
         accounts = [only] if only is not None else await service.connected_accounts(session)
@@ -57,7 +58,7 @@ async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
                     settings = SettingsService(session, ctx.data_keys)
                     try:
                         synced = await service.sync_account(
-                            session, ctx.data_keys, settings, pricing, account_id, retry=retry
+                            session, ctx.data_keys, settings, pricing, account_id
                         )
                     except Exception as exc:
                         # As bank sync: one account's failure (a dropped connection, a bug)
@@ -89,6 +90,8 @@ async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
     }
     if only is not None:
         out["account_id"] = str(only)
+    if retry:
+        out["retry"] = True
     return out
 
 
@@ -100,10 +103,9 @@ async def kraken_retry(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, A
     skipped: list[str] = []
     async with ctx.session_factory() as session:
         due = await service.due_retries(session)
-        whole = await jobs_service.active_whole_run(session, JOB_NAME)
-        active = await jobs_service.active_runs_by(session, JOB_NAME, "account_id")
+        on_the_way = await service.syncs_on_the_way(session)
         for account_id in due:
-            if whole is not None or str(account_id) in active:
+            if on_the_way.covers(account_id):
                 skipped.append(str(account_id))
                 continue
             await jobs_service.enqueue(
