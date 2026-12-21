@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -11,6 +13,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from finpanel.core.logging import JsonFormatter
 from finpanel.modules.banking.enablebanking import (
     TOKEN_TTL_SECONDS,
     EnableBankingProvider,
@@ -200,6 +203,176 @@ async def test_another_coded_4xx_is_a_configuration_refusal_naming_only_its_code
     assert exc.value.code == "WRONG_REQUEST_PARAMETERS"
     assert "WRONG_REQUEST_PARAMETERS" in str(exc.value)
     assert "secret" not in str(exc.value) and "PT500000" not in str(exc.value)
+
+
+# A real state is `secrets.token_urlsafe(32)`: 43 characters of [A-Za-z0-9_-].
+_STATE = "Xq3v9-Lb_T2mZk7RfYw0aPnE4sHdJc8uGo1iVxQe6tM"
+_REFUSAL_LOGGER = "finpanel.banking"
+
+
+def _auth_request_with_real_state() -> AuthorizationRequest:
+    return replace(_auth_request(), state=_STATE)
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> str:
+    """Every line as the api writes it (JsonFormatter: message and every extra field)."""
+    return "\n".join(JsonFormatter().format(r) for r in caplog.records)
+
+
+def _refusals(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == _REFUSAL_LOGGER]
+
+
+async def _refuse_authorization(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture, body: Any, status: int = 422
+) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json=body)
+
+    with pytest.raises(ProviderMisconfigured):
+        await _provider(private_key_pem, handler).start_authorization(
+            _auth_request_with_real_state()
+        )
+
+
+async def test_a_refused_authorization_logs_which_fields_enable_banking_named(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The exception (and so the screen) carries the code alone; the log says which field, so
+    the operator can tell a consent date over the bank's maximum from a bad redirect URL."""
+    await _refuse_authorization(
+        private_key_pem,
+        caplog,
+        {
+            "code": 422,
+            "message": "Wrong request parameters provided",
+            "error": "WRONG_REQUEST_PARAMETERS",
+            "detail": [
+                {
+                    "loc": ["body", "access", "valid_until"],
+                    "msg": "Validity exceeds the maximum allowed by the ASPSP",
+                    "type": "value_error",
+                }
+            ],
+        },
+    )
+    (record,) = _refusals(caplog)
+    assert record.levelno == logging.WARNING
+    assert record.__dict__["error_code"] == "WRONG_REQUEST_PARAMETERS"
+    assert record.__dict__["status"] == 422
+    assert record.__dict__["reason"] == "Wrong request parameters provided"
+    assert record.__dict__["problems"] == (
+        "body.access.valid_until: Validity exceeds the maximum allowed by the ASPSP (value_error)"
+    )
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        # Echoed whole: in a message, as the input, in the context, as a location.
+        [{"loc": ["body", "state"], "msg": f"Invalid state {_STATE}", "type": "value_error"}],
+        [{"loc": ["body", "state"], "msg": "Invalid", "input": _STATE, "ctx": {"v": _STATE}}],
+        [{"loc": ["body", _STATE], "msg": "Extra field not permitted"}],
+        [{"loc": ["body", "state"], "msg": f"Invalid state '{_STATE}'"}],
+        [{"loc": ["body", "state"], "msg": f'Invalid "state":"{_STATE}"'}],
+        # Echoed in part: cut short, or a slice from its middle.
+        [{"loc": ["body", "state"], "msg": f"Invalid state {_STATE[:12]}..."}],
+        [{"loc": ["body", "state"], "msg": f"Invalid state ...{_STATE[15:23]}..."}],
+        [{"loc": ["body", "state"], "msg": f"Invalid state ...{_STATE[-6:]}"}],
+        # Not the documented shape at all.
+        f"Invalid request: state={_STATE}",
+        {"state": _STATE, "message": f"Invalid state {_STATE}"},
+        {"loc": ["body", "state"], "msg": f"Invalid state {_STATE}"},
+    ],
+)
+async def test_a_refused_authorization_never_logs_the_state_token(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture, detail: Any
+) -> None:
+    """The state is a single-use credential: whoever holds it can finish the connection."""
+    await _refuse_authorization(
+        private_key_pem,
+        caplog,
+        {"error": "WRONG_REQUEST_PARAMETERS", "message": f"Bad {_STATE}", "detail": detail},
+    )
+    assert _refusals(caplog), "the refusal was logged"
+    logged = _logged(caplog)
+    # No piece of it at all: every six characters in a row of the token are absent.
+    for start in range(len(_STATE) - 5):
+        assert _STATE[start : start + 6] not in logged
+
+
+async def test_a_refused_authorization_never_logs_an_iban_or_a_card_number(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _refuse_authorization(
+        private_key_pem,
+        caplog,
+        {
+            "error": "WRONG_REQUEST_PARAMETERS",
+            "message": "Account PT50000201231234567890154 refused",
+            "detail": [{"loc": ["body"], "msg": "Card 4111111111111111 refused"}],
+        },
+    )
+    assert _refusals(caplog), "the refusal was logged"
+    logged = _logged(caplog)
+    assert "PT50000201231234567890154" not in logged
+    assert "4111111111111111" not in logged
+
+
+async def test_a_refusal_log_is_bounded(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _refuse_authorization(
+        private_key_pem,
+        caplog,
+        {
+            "error": "WRONG_REQUEST_PARAMETERS",
+            "message": "m" * 10_000,
+            "detail": [{"loc": ["body", f"f{i}"], "msg": "x" * 10_000} for i in range(500)],
+        },
+    )
+    (record,) = _refusals(caplog)
+    assert len(record.__dict__["reason"]) <= 200
+    assert len(record.__dict__["problems"]) <= 1_200
+    assert "body.f0" in record.__dict__["problems"]
+    assert "body.f5" not in record.__dict__["problems"]
+
+
+async def test_only_a_refused_authorization_is_explained_in_the_log(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Other calls name a session or an account and answer with bank data: they log nothing."""
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            422, json={"error": "WRONG_REQUEST_PARAMETERS", "detail": "date_from SESSION-X"}
+        )
+
+    with pytest.raises(ProviderMisconfigured):
+        await _provider(private_key_pem, handler).create_session("code-1")
+    assert not _refusals(caplog)
+    assert "SESSION-X" not in caplog.text
+
+
+async def test_a_refused_redirect_url_or_credentials_log_nothing_extra(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Those already say exactly what to fix; only an unexplained refusal is logged."""
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400, json={"error": "REDIRECT_URI_NOT_ALLOWED", "detail": f"x {_STATE}"}
+        )
+
+    with pytest.raises(ProviderRedirectNotAllowed):
+        await _provider(private_key_pem, handler).start_authorization(
+            _auth_request_with_real_state()
+        )
+    assert not _refusals(caplog)
 
 
 async def test_a_coded_5xx_is_still_an_outage(private_key_pem: str) -> None:

@@ -9,7 +9,9 @@ of the parsing and algorithm-confusion pitfalls that make a library worth having
 verification.
 
 Nothing in this module ever puts a response body into an exception message. Those bodies
-carry IBANs and counterparty names, and these messages reach logs and the UI.
+carry IBANs and counterparty names, and these messages reach logs and the UI. The one body
+read for the log is a refused authorisation's: its field names and messages, with the state
+taken out whole or in part (`_log_refusal`).
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from finpanel.core.http import request
+from finpanel.core.logging import REDACTED, redact_text
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     AuthorizationStart,
@@ -87,6 +90,20 @@ _ERROR_CODE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 # The application does not list the callback address this instance sent among its allowed
 # redirect URLs (typically after FINPANEL_PUBLIC_URL changed).
 _REDIRECT_NOT_ALLOWED = "REDIRECT_URI_NOT_ALLOWED"
+
+log = logging.getLogger("finpanel.banking")
+
+# A refused authorisation is explained in the log, never on screen: which fields Enable
+# Banking named and what it said of each. Only a location made of field names and a message
+# are read from its `detail`; an echoed `input` or `ctx` is never looked at.
+_MAX_PROBLEMS = 5
+_MAX_PROBLEM_CHARS = 200
+_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+# The values sent that must never be written down (the single-use state) are taken out of
+# what is logged, whole or in part: any run of their alphabet holding six of their characters
+# in a row goes. A field name sharing six characters with a random token is a 1 in 10^9 chance.
+_SECRET_RUN = re.compile(r"[A-Za-z0-9_-]+")
+_SECRET_WINDOW = 6
 
 
 def _b64(raw: bytes) -> str:
@@ -228,6 +245,70 @@ def _entries(body: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
 _MAX_RETRY_AFTER_SECONDS = 3600
 
 
+def _scrub(text: str, secrets: tuple[str, ...]) -> str:
+    """`text` with every piece of `secrets` taken out, then the log's own redaction (IBANs,
+    card numbers, key=value secrets), on one line and cut to length."""
+
+    def hide(match: re.Match[str]) -> str:
+        run = match.group(0)
+        for secret in secrets:
+            for start in range(max(len(run) - _SECRET_WINDOW + 1, 0)):
+                if run[start : start + _SECRET_WINDOW] in secret:
+                    return REDACTED
+        return run
+
+    one_line = " ".join(text.split())
+    # Cut only after the secrets are out: a cut through one would leave a shorter piece.
+    return redact_text(_SECRET_RUN.sub(hide, one_line))[:_MAX_PROBLEM_CHARS]
+
+
+def _problem(item: Any, secrets: tuple[str, ...]) -> str | None:
+    """One `detail` entry as "where: what (type)", or None when there is nothing to read."""
+    if isinstance(item, str):
+        return _scrub(item, secrets) or None
+    if not isinstance(item, dict):
+        return None
+    loc = item.get("loc")
+    where = ""
+    if isinstance(loc, list):
+        where = ".".join(
+            part
+            if isinstance(part, str) and _FIELD.fullmatch(part)
+            else str(part)
+            if isinstance(part, int) and not isinstance(part, bool)
+            else "?"
+            for part in loc[:8]
+        )
+    message = next((item[k] for k in ("msg", "message") if isinstance(item.get(k), str)), "")
+    kind = item.get("type")
+    text = f"{where}: {message}" if where else message
+    if isinstance(kind, str) and _FIELD.fullmatch(kind):
+        text = f"{text} ({kind})"
+    return _scrub(text, secrets) or None
+
+
+def _log_refusal(response: httpx.Response, error_code: str, secrets: tuple[str, ...]) -> None:
+    """Say in the log why Enable Banking refused, scrubbed of `secrets` and bounded."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    detail = body.get("detail")
+    items = detail if isinstance(detail, list) else [detail]
+    problems = [p for p in (_problem(i, secrets) for i in items[:_MAX_PROBLEMS]) if p]
+    reason = body.get("message")
+    log.warning(
+        "Enable Banking refused to start an authorisation",
+        extra={
+            "error_code": _scrub(error_code, secrets),
+            "status": response.status_code,
+            "reason": _scrub(reason, secrets) if isinstance(reason, str) else "",
+            "problems": "; ".join(problems),
+        },
+    )
+
+
 def _error_code(response: httpx.Response) -> str | None:
     """The `error` code of an error response, if it is one; never any other part of the body."""
     try:
@@ -332,7 +413,10 @@ class EnableBankingProvider:
         consent_scope: bool,
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
+        explain_refusal: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
+        """One call. With `explain_refusal` (the values sent that must never be logged), a
+        refusal with a reason (`ProviderMisconfigured`) is explained in the log first."""
         try:
             response = await request(
                 self._client,
@@ -346,7 +430,12 @@ class EnableBankingProvider:
             )
         except httpx.HTTPError as exc:
             raise ProviderUnavailable("Could not reach Enable Banking") from exc
-        self._raise_for_status(response, consent_scope=consent_scope)
+        try:
+            self._raise_for_status(response, consent_scope=consent_scope)
+        except ProviderMisconfigured as exc:
+            if explain_refusal is not None:
+                _log_refusal(response, exc.code, explain_refusal)
+            raise
         if not response.content:
             return {}
         try:
@@ -392,6 +481,7 @@ class EnableBankingProvider:
                 "redirect_url": req.redirect_url,
                 "psu_type": req.psu_type,
             },
+            explain_refusal=(req.state,),
         )
         url = _text(body.get("url"))
         if url is None:
