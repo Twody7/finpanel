@@ -61,6 +61,10 @@ from finpanel.modules.settings.service import DataKeyProvider, Reseal, SecretCol
 # Long enough for a bank's login and SCA, short enough that an abandoned attempt cannot be
 # picked up later.
 AUTHORIZATION_TTL_MINUTES = 10
+# Enable Banking refuses a consent ending past the bank's maximum, by its own clock. Asking for
+# the exact maximum left only the request's latency as slack: a host clock a second fast (a
+# Docker VM after a laptop slept) failed every connection with WRONG_REQUEST_PARAMETERS.
+CONSENT_MARGIN = timedelta(hours=1)
 CALLBACK_PATH = "/api/v1/banking/callback"
 
 
@@ -104,10 +108,10 @@ async def start_authorization(
     """Record the pending attempt and return the provider URL to send the browser to."""
     bank = await find_bank(provider, aspsp_name, aspsp_country)
     now = datetime.now(UTC)
-    # Always the bank's maximum. Every shorter consent costs the household another trip
-    # through the bank's authentication and buys nothing they could weigh, so it is not
-    # offered as a choice.
-    valid_until = now + timedelta(days=bank.max_consent_days)
+    # Always the bank's maximum, less the margin for clock drift. Every shorter consent costs
+    # the household another trip through the bank's authentication and buys nothing they
+    # could weigh, so it is not offered as a choice.
+    valid_until = now + timedelta(days=bank.max_consent_days) - CONSENT_MARGIN
     # 32 random bytes. The raw token travels to the bank and comes back in the redirect;
     # only its digest is stored, so a copy of this table cannot be replayed into a connection.
     state = secrets.token_urlsafe(32)
