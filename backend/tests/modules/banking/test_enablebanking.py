@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import secrets
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -210,12 +211,13 @@ _STATE = "Xq3v9-Lb_T2mZk7RfYw0aPnE4sHdJc8uGo1iVxQe6tM"
 _REFUSAL_LOGGER = "finpanel.banking"
 
 
-def _auth_request_with_real_state() -> AuthorizationRequest:
-    return replace(_auth_request(), state=_STATE)
+def _auth_request_with_real_state(state: str = _STATE) -> AuthorizationRequest:
+    return replace(_auth_request(), state=state)
 
 
 def _logged(caplog: pytest.LogCaptureFixture) -> str:
-    """Every line as the api writes it (JsonFormatter: message and every extra field)."""
+    """Every record through the api's JsonFormatter (message and every extra field), without
+    its handler's RedactionFilter, so the adapter's own scrubbing is proved on its own."""
     return "\n".join(JsonFormatter().format(r) for r in caplog.records)
 
 
@@ -224,7 +226,11 @@ def _refusals(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
 
 
 async def _refuse_authorization(
-    private_key_pem: str, caplog: pytest.LogCaptureFixture, body: Any, status: int = 422
+    private_key_pem: str,
+    caplog: pytest.LogCaptureFixture,
+    body: Any,
+    status: int = 422,
+    state: str = _STATE,
 ) -> None:
     caplog.set_level(logging.DEBUG)
 
@@ -233,8 +239,14 @@ async def _refuse_authorization(
 
     with pytest.raises(ProviderMisconfigured):
         await _provider(private_key_pem, handler).start_authorization(
-            _auth_request_with_real_state()
+            _auth_request_with_real_state(state)
         )
+
+
+def _assert_no_piece_of(state: str, logged: str) -> None:
+    """No piece of it at all: every six characters in a row of the token are absent."""
+    for start in range(len(state) - 5):
+        assert state[start : start + 6] not in logged
 
 
 async def test_a_refused_authorization_logs_which_fields_enable_banking_named(
@@ -277,7 +289,7 @@ async def test_a_refused_authorization_logs_which_fields_enable_banking_named(
         [{"loc": ["body", _STATE], "msg": "Extra field not permitted"}],
         [{"loc": ["body", "state"], "msg": f"Invalid state '{_STATE}'"}],
         [{"loc": ["body", "state"], "msg": f'Invalid "state":"{_STATE}"'}],
-        # Echoed in part: cut short, or a slice from its middle.
+        # Echoed in part: cut short, a slice from its middle, or its last six characters.
         [{"loc": ["body", "state"], "msg": f"Invalid state {_STATE[:12]}..."}],
         [{"loc": ["body", "state"], "msg": f"Invalid state ...{_STATE[15:23]}..."}],
         [{"loc": ["body", "state"], "msg": f"Invalid state ...{_STATE[-6:]}"}],
@@ -297,10 +309,44 @@ async def test_a_refused_authorization_never_logs_the_state_token(
         {"error": "WRONG_REQUEST_PARAMETERS", "message": f"Bad {_STATE}", "detail": detail},
     )
     assert _refusals(caplog), "the refusal was logged"
-    logged = _logged(caplog)
-    # No piece of it at all: every six characters in a row of the token are absent.
-    for start in range(len(_STATE) - 5):
-        assert _STATE[start : start + 6] not in logged
+    _assert_no_piece_of(_STATE, _logged(caplog))
+
+
+# `_STATE` holds a "-", which no field name does, so as a location or a type it is dropped
+# before the scrubber sees it. Without one (about half of real tokens), it is read as a field
+# name and only the scrubber keeps it out. A few fresh tokens too, so no one token's alphabet
+# decides what is tested.
+_DASH_FREE_STATE = _STATE.replace("-", "a")
+_FRESH_STATES = [secrets.token_urlsafe(32) for _ in range(5)]
+
+
+@pytest.mark.parametrize(
+    "state",
+    [_DASH_FREE_STATE, *_FRESH_STATES],
+    ids=["dash-free", *(f"fresh-{i}" for i in range(len(_FRESH_STATES)))],
+)
+async def test_a_state_echoed_as_a_location_or_a_type_is_never_logged(
+    private_key_pem: str, caplog: pytest.LogCaptureFixture, state: str
+) -> None:
+    await _refuse_authorization(
+        private_key_pem,
+        caplog,
+        {
+            "error": "WRONG_REQUEST_PARAMETERS",
+            "detail": [
+                {"loc": ["body", state], "msg": "Extra field not permitted", "type": state},
+                {"loc": ["body", state[6:30]], "msg": "Invalid", "type": state[6:30]},
+            ],
+        },
+        state=state,
+    )
+    (record,) = _refusals(caplog)
+    _assert_no_piece_of(state, _logged(caplog))
+    if state == _DASH_FREE_STATE:
+        # This token did reach the scrubber as a field name and a type, and went there.
+        assert record.__dict__["problems"].startswith(
+            "body.[REDACTED]: Extra field not permitted ([REDACTED])"
+        )
 
 
 async def test_a_refused_authorization_never_logs_an_iban_or_a_card_number(
@@ -343,7 +389,8 @@ async def test_a_refusal_log_is_bounded(
 async def test_only_a_refused_authorization_is_explained_in_the_log(
     private_key_pem: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Other calls name a session or an account and answer with bank data: they log nothing."""
+    """Other calls name a session or an account and answer with bank data: nothing of their
+    answer is logged."""
     caplog.set_level(logging.DEBUG)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -354,25 +401,40 @@ async def test_only_a_refused_authorization_is_explained_in_the_log(
     with pytest.raises(ProviderMisconfigured):
         await _provider(private_key_pem, handler).create_session("code-1")
     assert not _refusals(caplog)
-    assert "SESSION-X" not in caplog.text
+    assert "SESSION-X" not in _logged(caplog)
 
 
-async def test_a_refused_redirect_url_or_credentials_log_nothing_extra(
-    private_key_pem: str, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("status", "error", "raised"),
+    [
+        (400, "REDIRECT_URI_NOT_ALLOWED", ProviderRedirectNotAllowed),
+        (401, "UNAUTHORIZED_ACCESS", ProviderAuthError),
+        (403, "UNAUTHORIZED_ACCESS", ProviderAuthError),
+        (404, "NOT_FOUND", ProviderUnavailable),
+        (429, "TOO_MANY_REQUESTS", ProviderRateLimited),
+        (503, "ASPSP_ERROR", ProviderUnavailable),
+    ],
+)
+async def test_any_other_answer_to_an_authorization_logs_no_explanation(
+    private_key_pem: str,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    error: str,
+    raised: type[Exception],
 ) -> None:
-    """Those already say exactly what to fix; only an unexplained refusal is logged."""
+    """A refused redirect URL or credentials already say what to fix, and a rate limit or an
+    outage is no refusal: only an unexplained refusal is logged."""
     caplog.set_level(logging.DEBUG)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            400, json={"error": "REDIRECT_URI_NOT_ALLOWED", "detail": f"x {_STATE}"}
-        )
+        return httpx.Response(status, json={"error": error, "detail": f"x {_STATE}"})
 
-    with pytest.raises(ProviderRedirectNotAllowed):
+    with pytest.raises(raised):
         await _provider(private_key_pem, handler).start_authorization(
             _auth_request_with_real_state()
         )
     assert not _refusals(caplog)
+    _assert_no_piece_of(_STATE, _logged(caplog))
 
 
 async def test_a_coded_5xx_is_still_an_outage(private_key_pem: str) -> None:

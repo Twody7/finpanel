@@ -94,14 +94,16 @@ _REDIRECT_NOT_ALLOWED = "REDIRECT_URI_NOT_ALLOWED"
 log = logging.getLogger("finpanel.banking")
 
 # A refused authorisation is explained in the log, never on screen: which fields Enable
-# Banking named and what it said of each. Only a location made of field names and a message
-# are read from its `detail`; an echoed `input` or `ctx` is never looked at.
+# Banking named and what it said of each. From `detail`, only each entry's location (field
+# names and indices), message and type are read, or the entry itself when it is a string; the
+# body's top-level `message` is logged as the reason. An echoed `input` or `ctx` is never read.
 _MAX_PROBLEMS = 5
 _MAX_PROBLEM_CHARS = 200
 _FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 # The values sent that must never be written down (the single-use state) are taken out of
 # what is logged, whole or in part: any run of their alphabet holding six of their characters
-# in a row goes. A field name sharing six characters with a random token is a 1 in 10^9 chance.
+# in a row goes. Six characters of a word match part of a random 43-character token about once
+# in 2x10^9 (a longer word, a few times more often), and then only that word is over-redacted.
 _SECRET_RUN = re.compile(r"[A-Za-z0-9_-]+")
 _SECRET_WINDOW = 6
 
