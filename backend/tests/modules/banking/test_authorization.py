@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -66,14 +67,36 @@ async def test_starting_an_authorization_stores_only_a_hash_of_the_state(
     assert row.state_hash == hashlib.sha256(state.encode()).hexdigest()
     assert state not in row.state_hash
     assert row.consumed_at is None
-    # Always the bank's maximum consent validity (Mock ASPSP reports 180 days); there is no
-    # shorter option to choose, so this is the only value the row can hold.
-    assert (row.requested_valid_until - row.created_at).days == 180
+    # The bank's maximum consent validity (Mock ASPSP reports 180 days) less an hour: there is
+    # no shorter option to choose, so this is the only value the row can hold.
+    asked = row.requested_valid_until - row.created_at
+    assert asked == pytest.approx(timedelta(days=180, hours=-1), abs=timedelta(seconds=30))
     # Ten minutes, with a wide tolerance on purpose: expires_at is computed from Python's
     # clock while created_at is Postgres's func.now() (transaction start), so the difference
     # carries scheduling and transaction latency. The window still catches the error this
     # assertion exists for — a wrong unit, minutes for seconds or 600 for 600000.
     assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(600, abs=30)
+
+
+async def test_the_consent_asked_for_stops_short_of_the_banks_maximum(
+    banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """Enable Banking refuses a `valid_until` past the bank's maximum, measured on its own
+    clock. Asking for the exact maximum left only the request's latency as slack, so a host
+    clock a second ahead failed every connection with WRONG_REQUEST_PARAMETERS."""
+    before = datetime.now(UTC)
+    r = await banking_client.post(
+        "/api/v1/banking/authorizations",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"aspsp_name": "Mock ASPSP", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    after = datetime.now(UTC)
+    assert r.status_code == 201
+    (request,) = provider.started
+    maximum = timedelta(days=180)
+    # A clock up to an hour ahead still lands inside the bank's maximum.
+    assert before + maximum - timedelta(hours=1) <= request.valid_until
+    assert request.valid_until <= after + maximum - timedelta(hours=1)
 
 
 async def test_an_unknown_bank_is_a_404(banking_client: httpx.AsyncClient, csrf_token: str) -> None:
