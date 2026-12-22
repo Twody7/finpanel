@@ -78,11 +78,18 @@ test("a first visit offers the tour; Start, Next, a click step, then End tour is
   );
   await expect(step("Rules")).toBeVisible();
 
+  // Reload only once the tour is stored as seen, or the page can offer it again.
+  const seen = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      r.url().endsWith("/api/v1/auth/tours/expenses"),
+  );
   await page
     .getByRole("dialog", { name: "Expenses tour" })
     .getByRole("button", { name: "End tour" })
     .click();
   await expect(step("Rules")).toBeHidden();
+  expect((await seen).ok()).toBe(true);
 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Expenses" })).toBeVisible();

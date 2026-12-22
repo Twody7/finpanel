@@ -154,11 +154,18 @@ test("fresh instance: bootstrap + TOTP -> wizard -> TOTP set up again -> login -
     .getByRole("button", { name: /^revoke/i })
     .first()
     .click();
-  // Revoking is confirmed in a dialog before it happens.
+  // Revoking is confirmed in a dialog before it happens. The other browser reloads only once
+  // the revoke has answered, or it can still be let in.
+  const revoked = page.waitForResponse(
+    (r) =>
+      r.request().method() === "DELETE" &&
+      /\/api\/v1\/auth\/sessions\/[^/]+$/.test(r.url()),
+  );
   await page
     .getByRole("dialog")
     .getByRole("button", { name: /^revoke$/i })
     .click();
+  expect((await revoked).ok()).toBe(true);
   await p2.reload();
   await expect(p2).toHaveURL(/\/login/);
   await other.close();

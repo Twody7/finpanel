@@ -22,6 +22,13 @@
       "enabled": false
     },
     {
+      "description": "The backend image's Python moves by hand, with pyproject.toml's requires-python, ruff's target-version and mypy's python_version, once every locked wheel exists for it (psycopg-binary had none for 3.15). Renovate keeps proposing the 3.12 image's digest.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
       "description": "The backup image (deploy/backup/Dockerfile) runs the same Postgres as the db service: move their digests together.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
