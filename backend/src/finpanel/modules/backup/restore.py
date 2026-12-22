@@ -733,20 +733,34 @@ async def drop_leftovers(database_url: str, key: bytes) -> list[str]:
             try:
                 await scratch.drop(admin, name)
             except Exception:  # noqa: BLE001 - logged; the next start tries again
-                log.warning("could not drop a database a restore left", extra={"db": name})
+                log.warning(
+                    "could not drop a database a restore left",
+                    exc_info=True,
+                    extra={"db": name, "sessions": await _sessions(admin, name)},
+                )
             else:
                 dropped.append(name)
         for role in await scratch.leftover_roles(admin, live):
             try:
                 await scratch.drop_role(admin, role)
             except Exception:  # noqa: BLE001 - logged; the next start tries again
-                log.warning("could not drop a restore's loader role", extra={"role": role})
+                log.warning(
+                    "could not drop a restore's loader role", exc_info=True, extra={"role": role}
+                )
         return dropped
     except Exception:  # noqa: BLE001 - never stop the api from starting over this
         log.warning("could not drop the databases earlier restores left", exc_info=True)
         return []
     finally:
         await admin.dispose()
+
+
+async def _sessions(admin: AsyncEngine, name: str) -> list[str]:
+    """The sessions on `name` for a warning; an empty list when they can't be read."""
+    try:
+        return await scratch.sessions(admin, name)
+    except Exception:  # noqa: BLE001 - only a detail of the warning it is for
+        return []
 
 
 async def _live_opens(database_url: str, key: bytes) -> bool:

@@ -325,6 +325,37 @@ async def test_leftovers_go_past_one_that_cant(
         await _admin(url, f'DROP DATABASE IF EXISTS "{stuck}"', f'DROP ROLE IF EXISTS "{other}"')
 
 
+async def test_a_leftover_that_wont_drop_logs_why_and_who_holds_it(
+    restore_db: MakeDb, app_role: AppRole, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A leftover finpanel's role owns, held open by a session the role may not end (the
+    superuser's), stays: the warning carries the server's error and the sessions on it, so
+    the next start's log says what kept it."""
+    url = await _legacy(restore_db)
+    live = scratch.live_name(url)
+    await dbrole.ensure(url, scratch.with_role(url, app_role.name, None), app_role.password_file)
+    app_url = app_role.url(url)
+    held = f"{live}_restore_{'a' * 12}"
+    admin = scratch.admin_engine(app_url)
+    try:
+        await scratch.create(admin, held)
+    finally:
+        await admin.dispose()
+    holder = make_engine(scratch.with_database(url, held))
+    try:
+        async with holder.connect() as c:
+            await c.execute(text("select 1"))
+            with caplog.at_level(logging.WARNING, logger="finpanel.backup"):
+                assert await restore.drop_leftovers(app_url, base64.b64decode(MASTER_KEY)) == []
+        (record,) = [r for r in caplog.records if getattr(r, "db", None) == held]
+        assert record.exc_info is not None
+        assert "permission denied to terminate process" in str(record.exc_info[1])
+        assert record.sessions == [make_url(url).username]
+    finally:
+        await holder.dispose()
+        await _admin(url, f'DROP DATABASE IF EXISTS "{held}" WITH (FORCE)')
+
+
 async def test_two_runs_at_once_agree_on_one_password(
     restore_db: MakeDb, app_role: AppRole
 ) -> None:
