@@ -155,6 +155,21 @@ async def drop(admin: AsyncEngine, name: str) -> None:
         await c.execute(text(f"DROP DATABASE IF EXISTS {_ident(name)} WITH (FORCE)"))
 
 
+async def sessions(admin: AsyncEngine, name: str) -> list[str]:
+    """The role of each session on database `name` (no queries, no addresses), what a drop
+    that failed can log about what held it. A session with no role is the server's own (an
+    autovacuum worker, say); the server shows finpanel's role no more than that of another's."""
+    async with admin.connect() as c:
+        rows = await c.execute(
+            text(
+                "select coalesce(usename, 'server process') from pg_stat_activity "
+                "where datname = :n and pid <> pg_backend_pid() order by 1"
+            ),
+            {"n": name},
+        )
+        return list(rows.scalars())
+
+
 def scram_verifier(password: str, *, salt: bytes | None = None, iterations: int = 4096) -> str:
     """The SCRAM-SHA-256 verifier PostgreSQL stores for `password` (RFC 5802/7677), so CREATE
     and ALTER ROLE never carry the password itself into the server's statement log."""
