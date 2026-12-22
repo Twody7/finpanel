@@ -182,8 +182,15 @@ test("keeps the household's search engine", async ({ page }) => {
   await page.goto("/admin/integrations");
   const card = page.getByRole("region", { name: "Web search" });
   await card.getByLabel("Search engine").selectOption("duckduckgo");
+  // The select shows the choice before it is stored: reload only once the save has answered,
+  // or the page can read the old engine back.
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      r.url().endsWith("/api/v1/settings/expenses.search_engine"),
+  );
   await card.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(card.getByLabel("Search engine")).toHaveValue("duckduckgo");
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   await expect(
     page
