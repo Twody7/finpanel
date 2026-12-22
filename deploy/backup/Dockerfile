@@ -1,7 +1,7 @@
 # The one-shot backup and restore tool behind the `backup` and `restore` compose services.
 # Same image as the db service, so pg_dump and psql match the server exactly: this digest and
 # docker-compose.yml's db image move together (Renovate groups them, .github/renovate.json).
-FROM postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
 # The image ships no openssl binary. Alpine's is OpenSSL 3 (not LibreSSL) and has -pbkdf2;
 # the version check fails the build should that ever change. The upgrade pulls in fixed
 # packages, as the web image does.
