@@ -53,6 +53,9 @@ _OTHER_USER = re.compile(r'role ".*" does not exist')
 _ERROR_LINE = re.compile(r"\b(?:ERROR|FATAL|PANIC|error):")
 _QUOTED = re.compile(r"\"[^\"]*(?:\"|$)|'[^']*(?:'|$)")
 _RENAME_TRIES = 10
+# PostgreSQL's insufficient_privilege, and what `sessions` calls a session with no role.
+INSUFFICIENT_PRIVILEGE = "42501"
+SERVER_PROCESS = "server process"
 # The longest line a backup may hold. pg_dump writes one row of COPY data, or one statement's
 # line, per line: finpanel's longest are far below this. A longer one is refused rather than
 # held whole in the api's memory.
@@ -151,8 +154,23 @@ async def create(admin: AsyncEngine, name: str) -> None:
 
 
 async def drop(admin: AsyncEngine, name: str) -> None:
-    async with admin.connect() as c:
-        await c.execute(text(f"DROP DATABASE IF EXISTS {_ident(name)} WITH (FORCE)"))
+    """FORCE ends the sessions finpanel's role may end. PostgreSQL 16 refuses it to a role
+    that isn't superuser while one of the server's own processes is on the database, an
+    autovacuum worker that came to tidy a restore's leftover (FORCE's check reads its missing
+    role as one finpanel's may not signal), though a plain DROP ends autovacuum itself and
+    waits for it. So when only the server's own processes are left, the plain DROP goes
+    ahead; a session of a role finpanel's may not end (a superuser's) still stops it."""
+    statement = f"DROP DATABASE IF EXISTS {_ident(name)}"
+    try:
+        async with admin.connect() as c:
+            await c.execute(text(f"{statement} WITH (FORCE)"))
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) != INSUFFICIENT_PRIVILEGE:
+            raise
+        if any(held != SERVER_PROCESS for held in await sessions(admin, name)):
+            raise
+        async with admin.connect() as c:
+            await c.execute(text(statement))
 
 
 async def sessions(admin: AsyncEngine, name: str) -> list[str]:
@@ -162,10 +180,10 @@ async def sessions(admin: AsyncEngine, name: str) -> list[str]:
     async with admin.connect() as c:
         rows = await c.execute(
             text(
-                "select coalesce(usename, 'server process') from pg_stat_activity "
+                "select coalesce(usename, :server) from pg_stat_activity "
                 "where datname = :n and pid <> pg_backend_pid() order by 1"
             ),
-            {"n": name},
+            {"n": name, "server": SERVER_PROCESS},
         )
         return list(rows.scalars())
 

@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from finpanel.core.db import make_engine
 from finpanel.core.migrations import head_revision, run_migrations
@@ -353,6 +354,44 @@ async def test_a_leftover_that_wont_drop_logs_why_and_who_holds_it(
         assert record.sessions == [make_url(url).username]
     finally:
         await holder.dispose()
+        await _admin(url, f'DROP DATABASE IF EXISTS "{held}" WITH (FORCE)')
+
+
+async def test_a_leftover_only_the_servers_own_process_holds_still_drops(
+    restore_db: MakeDb, app_role: AppRole, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PostgreSQL 16 refuses DROP ... WITH (FORCE) to a role that isn't superuser while an
+    autovacuum worker is on the database, though a plain DROP ends autovacuum itself. Here a
+    superuser's session gets FORCE's real refusal, then leaves, and the server is left
+    reporting only its own process, as it does an autovacuum worker: the drop goes through."""
+    url = await _legacy(restore_db)
+    live = scratch.live_name(url)
+    await dbrole.ensure(url, scratch.with_role(url, app_role.name, None), app_role.password_file)
+    held = f"{live}_old_{'1' * 14}"
+    admin = scratch.admin_engine(app_role.url(url))
+    holder = make_engine(scratch.with_database(url, held))
+    c: AsyncConnection | None = None
+    seen = scratch.sessions
+
+    async def the_server_alone(engine: AsyncEngine, name: str) -> list[str]:
+        assert c is not None
+        assert await seen(engine, name) == [make_url(url).username]
+        await c.close()
+        await holder.dispose()
+        return [scratch.SERVER_PROCESS]
+
+    try:
+        await scratch.create(admin, held)
+        c = await holder.connect()
+        await c.execute(text("select 1"))
+        monkeypatch.setattr(scratch, "sessions", the_server_alone)
+        await scratch.drop(admin, held)
+        assert not await scratch.exists(admin, held)
+    finally:
+        if c is not None:
+            await c.close()
+        await holder.dispose()
+        await admin.dispose()
         await _admin(url, f'DROP DATABASE IF EXISTS "{held}" WITH (FORCE)')
 
 
