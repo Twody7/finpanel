@@ -6,9 +6,20 @@
     "docker:pinDigests"
   ],
   "constraints": { "pnpm": "^9" },
-  "lockFileMaintenance": { "enabled": true },
+  "schedule": ["* 0-5 * * 1"],
+  "lockFileMaintenance": { "enabled": true, "schedule": ["* 0-5 * * 1"] },
   "vulnerabilityAlerts": { "labels": ["security"] },
   "packageRules": [
+    {
+      "description": "Minor and patch updates, digests and pins arrive together, once a week (the schedule above): one PR to test and merge instead of one per release. The postgres image group below stays its own PR, since make test-backup checks it. Security fixes don't wait for the schedule (vulnerabilityAlerts).",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "weekly updates"
+    },
+    {
+      "description": "A major upgrade is a piece of work of its own (code to change, not a version to bump): it waits on the Dependency Dashboard until it is ticked there, then opens its PR.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "frontend/package.json's pnpm.overrides are security floors (`pkg@<fixed>: fixed`): each lifts only the vulnerable versions some dependency still pulls in. Moving a target forces that version on every package matched, across majors too (brace-expansion 2 to 5), and seroval and seroval-plugins must move as a pair. They are changed by hand, with the advisory that made them.",
       "matchDepTypes": ["pnpm.overrides"],
